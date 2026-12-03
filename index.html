@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Téléchargez Gestion Plus pour Windows, Mac ou Chromebook. Découvrez les logiciels de la gamme PGI Plus.">
-  <title>Gestion Plus — Téléchargement | PGI Plus</title>
+  <meta name="description" content="Téléchargez Gestion Plus et Projet Plus pour Windows, Mac ou Chromebook. Découvrez les logiciels de la gamme PGI Plus.">
+  <title>Gestion Plus et Projet Plus — Téléchargements | PGI Plus</title>
   <link rel="stylesheet" href="site/accueil.css">
 </head>
 <body>
@@ -13,7 +13,8 @@
     <div class="wrap top-inner">
       <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">P+</span> PGI Plus</a>
       <nav aria-label="Navigation principale">
-        <a href="#telecharger">Télécharger</a>
+        <a href="#telecharger">Gestion Plus</a>
+        <a href="#projet-plus">Projet Plus</a>
         <a href="#logiciels">Les logiciels</a>
         <a href="#aide">Aide</a>
       </nav>
@@ -43,8 +44,8 @@
 
     <section class="wrap section" id="telecharger" aria-labelledby="titre-telecharger">
       <div class="section-heading">
-        <h2 id="titre-telecharger">Choisissez votre appareil</h2>
-        <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest">Voir la dernière version</a>
+        <h2 id="titre-telecharger">Télécharger Gestion Plus</h2>
+        <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest">Voir la dernière version de Gestion Plus</a>
       </div>
       <div class="platforms">
         <article class="card platform">
@@ -65,6 +66,31 @@
       </div>
     </section>
 
+    <section class="wrap section" id="projet-plus" aria-labelledby="titre-projet-plus">
+      <div class="section-heading">
+        <h2 id="titre-projet-plus">Télécharger Projet Plus</h2>
+        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/projet-plus-v1.0.0">Voir la version d’essai</a>
+      </div>
+      <p>Organisez vos projets et suivez vos tâches dans un tableau Kanban.</p>
+      <div class="platforms">
+        <article class="card platform">
+          <div class="card-heading"><h3>Windows</h3><span class="format">.exe</span></div>
+          <p>Pour les PC Intel ou AMD 64 bits. Ouvrez l’installateur et suivez les étapes à l’écran.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.0.0/ProjetPlus-Windows-Setup.exe">Projet Plus pour Windows <span aria-hidden="true">↓</span></a>
+        </article>
+        <article class="card platform">
+          <div class="card-heading"><h3>Mac</h3><span class="format">.dmg</span></div>
+          <p>Pour les Mac Intel et Apple Silicon. Ouvrez le disque, puis <strong>Installer Projet Plus.pkg</strong>.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.0.0/ProjetPlus-macOS.dmg">Projet Plus pour Mac <span aria-hidden="true">↓</span></a>
+        </article>
+        <article class="card platform">
+          <div class="card-heading"><h3>Chromebook</h3><span class="format">.deb</span></div>
+          <p>Pour les Chromebook 64 bits. Activez <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a>, puis ouvrez le fichier depuis Fichiers.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.0.0/ProjetPlus-Chromebook-Autonome.deb">Projet Plus pour Chromebook <span aria-hidden="true">↓</span></a>
+        </article>
+      </div>
+    </section>
+
     <section class="suite" id="logiciels" aria-labelledby="titre-logiciels">
       <div class="wrap section">
         <h2 id="titre-logiciels">Les logiciels PGI Plus</h2>
@@ -76,8 +102,9 @@
           <article class="card product">
             <h3>Risk Plus</h3><p>Gestion des risques</p><span class="soon">Arrive bientôt</span>
           </article>
-          <article class="card product">
-            <h3>Projet Plus</h3><p>Gestion de projet</p><span class="soon">Arrive bientôt</span>
+          <article class="card product available">
+            <h3>Projet Plus</h3><p>Gestion de projet</p>
+            <a href="#projet-plus">Télécharger <span aria-hidden="true">↗</span></a>
           </article>
           <article class="card product">
             <h3>Paye Plus</h3><p>Gestion de la paie</p><span class="soon">Arrive bientôt</span>
@@ -103,7 +130,7 @@
           <summary>Sur Windows</summary>
           <ol>
             <li>Si SmartScreen affiche « Windows a protégé votre ordinateur », choisissez <strong>Informations complémentaires → Exécuter quand même</strong>, si cette option est proposée.</li>
-            <li>Si seul le format EXE est refusé, essayez <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-Windows-x64.msi">l’installateur Windows MSI</a>.</li>
+            <li>Si seul le format EXE est refusé, essayez le fichier MSI de <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-Windows-x64.msi">Gestion Plus</a> ou de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.0.0/ProjetPlus-Windows-x64.msi">Projet Plus</a>.</li>
           </ol>
           <p>Si la politique de votre établissement bloque l’installation, demandez à votre administrateur de valider le logiciel et conservez les protections de Windows. <a href="https://learn.microsoft.com/fr-fr/windows/apps/package-and-deploy/smartscreen-reputation">Consulter l’aide Microsoft</a></p>
         </details>
