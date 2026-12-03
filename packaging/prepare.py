@@ -128,11 +128,19 @@ def prepare_windows():
     feature = add(product, "Feature", Id="ComptaPlus", Title="Compta Plus", Level="1")
     target = add(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     appdata = add(target, "Directory", Id="LocalAppDataFolder")
-    programs = add(appdata, "Directory", Id="LocalPrograms", Name="Programs")
-    install = add(programs, "Directory", Id="INSTALLFOLDER", Name="Compta Plus")
+    install = add(appdata, "Directory", Id="INSTALLFOLDER", Name="Compta Plus")
     file_ids = {}
 
     def add_tree(source, parent):
+        directory_id = parent.attrib["Id"]
+        component_id = "Files_" + directory_id
+        relative = source.relative_to(stage).as_posix()
+        guid = uuid.uuid5(uuid.NAMESPACE_URL, f"fr.comptaplus.app/windows-directory/{relative}")
+        component = add(parent, "Component", Id=component_id, Guid=f"{{{guid}}}", Win64="yes")
+        add(component, "RegistryValue", Root="HKCU", Key="Software\\Compta Plus\\Installer\\Folders",
+            Name=directory_id, Type="integer", Value="1", KeyPath="yes")
+        add(component, "RemoveFolder", Id="Remove_" + directory_id, On="uninstall")
+        add(feature, "ComponentRef", Id=component_id)
         for path in sorted(source.iterdir()):
             rel = path.relative_to(stage).as_posix()
             if path.is_dir():
@@ -141,12 +149,9 @@ def prepare_windows():
                 directory = add(parent, "Directory", Id=identifier("D", rel), Name=path.name)
                 add_tree(path, directory)
             else:
-                component_id = identifier("C", rel)
-                component = add(parent, "Component", Id=component_id, Guid="*", Win64="yes")
                 file_id = identifier("F", rel)
-                add(component, "File", Id=file_id, Name=path.name, KeyPath="yes", Source=str(path))
+                add(component, "File", Id=file_id, Name=path.name, Source=str(path))
                 file_ids[rel] = file_id
-                add(feature, "ComponentRef", Id=component_id)
 
     add_tree(stage, install)
     menu = add(target, "Directory", Id="ProgramMenuFolder")

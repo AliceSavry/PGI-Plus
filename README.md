@@ -1,10 +1,10 @@
-# Compta Plus
+# Gestion Plus
 
-Compta Plus est une application de gestion commerciale pour les clients, les devis, les factures et les stocks. Les dossiers de travail sont conservés localement.
+Gestion Plus est une application de gestion commerciale pour les clients, les devis, les factures et les stocks. Les dossiers de travail sont conservés localement.
 
 ## Installation
 
-Les fichiers d’installation sont disponibles dans l’onglet **Releases** du dépôt.
+Les fichiers d’installation sont disponibles sur la [page de téléchargement](https://alicesavry.github.io/PGI-Plus/).
 
 - **Windows 64 bits**. Ouvrir `ComptaPlus-Windows-Setup.exe`.
 - **Mac Intel ou Apple Silicon**. Ouvrir `ComptaPlus-macOS.dmg`, puis `Installer Compta Plus.pkg` dans le disque monté.
@@ -20,7 +20,7 @@ Sur [GitHub](https://github.com/AliceSavry/PGI-Plus), connectez-vous et choisiss
 
 Un envoi sur `main` qui modifie l’application ou les scripts d’installation déclenche la construction de Windows, macOS et Chromebook. GitHub publie une nouvelle version quand les trois constructions réussissent. Vous pouvez aussi lancer **Publier les installateurs** dans l’onglet **Actions**.
 
-Pour publier la page de téléchargement, ouvrez **Settings → Pages**, choisissez **Deploy from a branch**, puis `main` et `/docs`. Les boutons de [la page](docs/index.html) pointent vers la dernière version, donc leurs adresses ne changent pas après une mise à jour.
+GitHub Pages publie [la page d’accueil](index.html) depuis la racine de `main`. Ses boutons pointent vers la dernière version et gardent la même adresse après une mise à jour.
 
 ## Code source
 
