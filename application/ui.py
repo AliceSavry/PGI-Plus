@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Compta Plus - interface OpenLine (tkinter, sans dependance externe)."""
+"""Gestion Plus - interface OpenLine (tkinter, sans dependance externe)."""
 from __future__ import annotations
 
 import calendar
@@ -270,6 +270,26 @@ def draw_icon(canvas, name, cx, cy, size=18, color=WHITE, width=1.6):
     elif name == "chevron":
         c.create_line(x0 + 4, cy - 3, cx, cy + 2, fill=color, width=width)
         c.create_line(cx, cy + 2, x1 - 4, cy - 3, fill=color, width=width)
+    elif name == "chevron_left":
+        c.create_line(x1 - 4, y0 + 3, x0 + 4, cy, fill=color, width=width)
+        c.create_line(x0 + 4, cy, x1 - 4, y1 - 3, fill=color, width=width)
+    elif name == "chevron_right":
+        c.create_line(x0 + 4, y0 + 3, x1 - 4, cy, fill=color, width=width)
+        c.create_line(x1 - 4, cy, x0 + 4, y1 - 3, fill=color, width=width)
+    elif name == "menu":
+        for offset in (-4, 0, 4):
+            c.create_line(x0 + 1, cy + offset, x1 - 1, cy + offset,
+                          fill=color, width=width)
+    elif name == "expand":
+        c.create_line(x0 + 2, cy, x1 - 2, cy, fill=color, width=width)
+        c.create_line(x0 + 2, cy, x0 + 7, cy - 5, fill=color, width=width)
+        c.create_line(x0 + 2, cy, x0 + 7, cy + 5, fill=color, width=width)
+        c.create_line(x1 - 2, cy - 6, x1 - 2, cy + 6, fill=color, width=width)
+    elif name == "collapse":
+        c.create_line(x0 + 2, cy, x1 - 2, cy, fill=color, width=width)
+        c.create_line(x1 - 2, cy, x1 - 7, cy - 5, fill=color, width=width)
+        c.create_line(x1 - 2, cy, x1 - 7, cy + 5, fill=color, width=width)
+        c.create_line(x0 + 2, cy - 6, x0 + 2, cy + 6, fill=color, width=width)
     elif name == "calendar":
         c.create_rectangle(x0 + 1, y0 + 3, x1 - 1, y1 - 1, outline=color, width=width)
         c.create_line(x0 + 1, y0 + 7, x1 - 1, y0 + 7, fill=color, width=width)
@@ -975,27 +995,78 @@ def section_title(parent, text, sub=None):
     return box
 
 
+_SCROLL_WHEEL_INSTALLED = False
+
+
+def _scroll_wheel_router(event):
+    """Une seule liaison globale : on route la molette vers la zone survolée.
+
+    Évite d'empiler une liaison à chaque reconstruction du menu (le menu est
+    reconstruit à chaque ouverture de groupe) tout en gardant le défilement
+    sur les libellés enfants, là où le pointeur se trouve réellement.
+    """
+    try:
+        widget = event.widget.winfo_containing(event.x_root, event.y_root)
+    except (AttributeError, KeyError, tk.TclError):
+        return None
+    while widget is not None:
+        if isinstance(widget, ScrollFrame):
+            widget._wheel(event)
+            return "break"
+        widget = getattr(widget, "master", None)
+    return None
+
+
 class ScrollFrame(tk.Frame):
-    def __init__(self, parent, bg=BG, pad=0):
+    """Zone défilante qui répond au trackpad Mac, à la molette et au clavier.
+
+    Le facteur 120 de Windows ne vaut pas sur macOS : un trackpad y envoie
+    des deltas de 1 à 10, et l'ancien calcul ``delta / 120`` les arrondissait
+    à zéro. La barre latérale ne défilait donc jamais sur un Mac. On convertit
+    maintenant le delta en pixels, avec un pas adapté aux petits deltas.
+    """
+
+    WHEEL_PIXELS = 10          # macOS / trackpad : un petit delta = 10 px
+    WHEEL_NOTCH_PIXELS = 60    # Windows : une encoche de 120 = 60 px
+    LINUX_PIXELS = 45          # boutons 4/5 de X11
+
+    def __init__(self, parent, bg=BG, pad=0, always_show=False):
         super().__init__(parent, bg=bg)
+        self._always_show = bool(always_show)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
         self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.vsb.set)
+        # La barre du menu reste visible : sur un petit écran, on voit tout de
+        # suite qu'il reste des entrées sous le pli (et on peut la faire glisser).
+        # Les autres zones gardent leur barre discrète, affichée au besoin.
+        # L'ordre d'empilement compte : la barre d'abord, sinon le canevas
+        # extensible lui prend toute la largeur et elle devient invisible.
+        if self._always_show:
+            self.vsb.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.vsb.pack(side="right", fill="y")
         self.body = tk.Frame(self.canvas, bg=bg)
         self._win = self.canvas.create_window((pad, pad), window=self.body, anchor="nw")
         self.body.bind("<Configure>", self._on_body)
         self.canvas.bind("<Configure>", self._on_canvas)
-        self.canvas.bind("<Enter>", lambda e=None: self._bind_wheel(True))
-        self.canvas.bind("<Leave>", lambda e=None: self._bind_wheel(False))
+        # Une seule liaison pour toute l'application : le pointeur est presque
+        # toujours au-dessus d'un libellé enfant, pas du canevas.
+        global _SCROLL_WHEEL_INSTALLED
+        if not _SCROLL_WHEEL_INSTALLED:
+            for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                try:
+                    self.bind_all(sequence, _scroll_wheel_router, add="+")
+                except tk.TclError:
+                    pass
+            _SCROLL_WHEEL_INSTALLED = True
 
     def _on_body(self, _=None):
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        if self._always_show:
+            return
         try:
             needed = self.body.winfo_reqheight() > self.canvas.winfo_height() + 2
             if needed and not self.vsb.winfo_ismapped():
-                self.vsb.pack(side="right", fill="y")
+                self.vsb.pack(side="right", fill="y", before=self.canvas)
             elif not needed and self.vsb.winfo_ismapped():
                 self.vsb.pack_forget()
         except tk.TclError:
@@ -1004,14 +1075,77 @@ class ScrollFrame(tk.Frame):
     def _on_canvas(self, event):
         self.canvas.itemconfigure(self._win, width=max(1, event.width - 2))
 
-    def _bind_wheel(self, on):
-        if on:
-            self.canvas.bind_all("<MouseWheel>", self._wheel)
-        else:
-            self.canvas.unbind_all("<MouseWheel>")
+    def _contains_pointer(self, event):
+        try:
+            widget = self.winfo_containing(event.x_root, event.y_root)
+        except (KeyError, tk.TclError, AttributeError):
+            return False
+        while widget is not None:
+            if widget is self or widget is self.canvas:
+                return True
+            widget = getattr(widget, "master", None)
+        return False
+
+    @classmethod
+    def wheel_pixels(cls, delta, num=None):
+        """Convertit un évènement de molette en déplacement vertical en pixels."""
+        if num == 4:
+            return -cls.LINUX_PIXELS
+        if num == 5:
+            return cls.LINUX_PIXELS
+        if not delta:
+            return 0
+        if abs(delta) >= 120:
+            return int(-delta / 120.0 * cls.WHEEL_NOTCH_PIXELS)
+        # macOS : petits deltas, éventuellement fractionnaires.
+        return int(-delta * cls.WHEEL_PIXELS)
+
+    def scroll_pixels(self, dy):
+        """Fait défiler de ``dy`` pixels (négatif = vers le haut)."""
+        if not dy:
+            return
+        try:
+            box = self.canvas.bbox("all")
+            if not box:
+                return
+            total = max(1, box[3] - box[1])
+            view = max(1, self.canvas.winfo_height())
+            top = self.canvas.canvasy(0)
+            target = min(max(0.0, top + dy), max(0.0, total - view))
+            self.canvas.yview_moveto(target / float(total))
+        except (tk.TclError, ZeroDivisionError):
+            pass
 
     def _wheel(self, event):
-        self.canvas.yview_scroll(int(-event.delta / 120), "units")
+        if not self._contains_pointer(event):
+            return "break"
+        dy = self.wheel_pixels(getattr(event, "delta", 0), getattr(event, "num", None))
+        self.scroll_pixels(dy)
+        return "break"
+
+
+def _scroll_canvas(canvas, dy):
+    """Fait défiler un canevas de ``dy`` pixels, sans sortir de sa zone.
+
+    Renvoie True si la position a réellement changé, afin que l'appelant
+    puisse consommer l'évènement de molette.
+    """
+    if not dy:
+        return False
+    try:
+        box = canvas.bbox("all")
+        if not box:
+            return False
+        total = max(1, box[3] - box[1])
+        view = max(1, canvas.winfo_height())
+        top = canvas.canvasy(0)
+        target = min(max(0.0, top + dy), max(0.0, total - view))
+        if abs(target - top) < 0.5:
+            return False
+        canvas.yview_moveto(target / float(total))
+        return True
+    except (tk.TclError, ZeroDivisionError):
+        return False
 
 
 def clear(widget):
@@ -1040,6 +1174,27 @@ class GestionPlusApp:
         self.tabs = []
         self.active_tab = 0
         self.nav_expanded = {k: True for k in ("gedeon", "sales", "purchases", "products", "payments", "settings")}
+        # Largeur / repli du menu : réglage propre au dossier, conservé d'une
+        # session à l'autre. 220 px est la largeur d'origine ; le menu peut
+        # être réduit en rail d'icônes ou étiré jusqu'à 380 px.
+        nav_cfg = {}
+        try:
+            saved_nav = self.dossier.settings.get("ui_nav")
+            if isinstance(saved_nav, dict):
+                nav_cfg = saved_nav
+        except Exception:
+            nav_cfg = {}
+        try:
+            self.nav_width = max(190, min(380, int(nav_cfg.get("width", 220))))
+        except (TypeError, ValueError):
+            self.nav_width = 220
+        self.nav_collapsed = bool(nav_cfg.get("collapsed", False))
+        self._nav_drawer = None
+        self._nav_auto_collapsed = False
+        self._nav_drag = None
+        self._nav_resize_job = None
+        self._nav_scroll = None
+        self._nav_group_headers = {}
         self.tree = None
         self.list_rows = {}
         self.list_meta = {}
@@ -1111,10 +1266,24 @@ class GestionPlusApp:
         root.bind("<F5>", lambda e: self.refresh())
         root.bind("<Control-s>", lambda e: self.shortcut_save())
         root.bind("<Control-p>", lambda e: self.shortcut_print())
-        root.bind("<Escape>", lambda e: self.close_current_tab())
+        root.bind("<Control-m>", lambda e: self.toggle_nav_collapsed())
+        try:
+            root.bind("<Command-m>", lambda e: self.toggle_nav_collapsed())
+        except tk.TclError:
+            pass
+        root.bind("<Escape>", lambda e: self.on_escape())
+        root.bind("<Configure>", self._on_root_configure, add="+")
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         if not self.screenshot_mode:
             self._enable_file_drop()
+        # Sur Mac, un abonnement Calendrier déjà accepté doit retrouver son
+        # adresse au démarrage suivant, même si la fenêtre Agenda n'est pas
+        # ouverte tout de suite.
+        if sys.platform == "darwin" and not self.screenshot_mode:
+            try:
+                self.root.after(1200, self._restore_calendar_feed)
+            except tk.TclError:
+                pass
 
     # ------------------------------------------------------------------
     # styles
@@ -1210,7 +1379,9 @@ class GestionPlusApp:
         body.grid(row=1, column=0, sticky="nsew")
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(1, weight=1)
-        self.nav = tk.Frame(body, bg=CARD, width=220, highlightbackground=BORDER,
+        self.body = body
+        start_width = 62 if self.nav_collapsed else self.nav_width
+        self.nav = tk.Frame(body, bg=CARD, width=start_width, highlightbackground=BORDER,
                             highlightthickness=1)
         self.nav.grid(row=0, column=0, sticky="nsw")
         self.nav.grid_propagate(False)
@@ -1240,7 +1411,7 @@ class GestionPlusApp:
         self.status_dossier_label = tk.Label(status, text="", bg="#0F1E30", fg="#8194A8", font=_font(8))
         self.status_dossier_label.pack(side="left", padx=24)
         self._update_status_identity()
-        tk.Label(status, text="Compta Plus 1.0   •   Administrateur", bg="#0F1E30",
+        tk.Label(status, text="Gestion Plus 1.0   •   Administrateur", bg="#0F1E30",
                  fg="#8194A8", font=_font(8)).pack(side="right", padx=12)
         self._build_nav()
 
@@ -1252,9 +1423,12 @@ class GestionPlusApp:
         logo.create_text(16, 16, text="GP", fill="white", font=_font(12, True))
         name = tk.Frame(self.header, bg=NAVY)
         name.pack(side="left", pady=5)
-        tk.Label(name, text="Compta Plus", bg=NAVY, fg=WHITE, font=_font(12, True)).pack(anchor="w")
+        tk.Label(name, text="Gestion Plus", bg=NAVY, fg=WHITE, font=_font(12, True)).pack(anchor="w")
         tk.Label(name, text="Gestion commerciale", bg=NAVY, fg="#8FA6BE", font=_font(7)).pack(anchor="w")
         tk.Frame(self.header, bg="#2C4462", width=1, height=26).pack(side="left", padx=12, pady=9)
+        icon_button(self.header, "menu", self.toggle_nav_collapsed,
+                    "Afficher / masquer le menu (Ctrl+M)", size=30,
+                    bg=NAVY, fg="#D9E3EF").pack(side="left", padx=3)
         icon_button(self.header, "grid", self.quick_menu, "Actions rapides (Damier)",
                     size=30, bg=NAVY, fg="#D9E3EF").pack(side="left", padx=3)
         icon_button(self.header, "home", lambda: self.open_screen("dashboard"),
@@ -1309,7 +1483,7 @@ class GestionPlusApp:
         # actions a droite
         right = tk.Frame(self.header, bg=NAVY)
         right.pack(side="right", padx=(0, 8))
-        icon_button(right, "sparkle", self.open_assistant, "Assistant Compta Plus",
+        icon_button(right, "sparkle", self.open_assistant, "Assistant Gestion Plus",
                     size=30, bg=NAVY, fg="#D9E3EF").pack(side="left", padx=2)
         icon_button(right, "download", lambda: self.open_screen("backup"),
                     "Données complémentaires", size=30, bg=NAVY, fg="#D9E3EF").pack(side="left", padx=2)
@@ -1351,76 +1525,521 @@ class GestionPlusApp:
             self.search_var.set(self._search_placeholder)
             self.search_entry.configure(fg="#8EA5BC")
 
+    def _nav_definition(self):
+        """Les domaines et écrans du menu, dans l'ordre d'affichage.
+
+        Une seule définition alimente le menu normal, le rail replié et le
+        menu développé : les trois restent donc toujours synchronisés.
+        """
+        return [
+            ("gedeon", "GEDéon", "grid", [
+                ("gedeon", "Tous les documents", None),
+                ("wordcraft", "Wordcraft · Documents", len(self.dossier.data.get("wordcraft_docs") or [])),
+                ("gridcraft", "Gridcraft · Tableurs", len(self.dossier.data.get("gridcraft_docs") or [])),
+                ("deckcraft", "Deckcraft · Présentations", len(self.dossier.data.get("deckcraft_decks") or [])),
+            ]),
+            ("sales", "Clients | Ventes", "users", [
+                ("customers", "Clients | Prospects", self._client_count()),
+                ("planning", "Planification", self._planning_week_count()),
+                ("sales_docs", "Documents de vente", None),
+                ("commitments_clients", "Échéancier clients", None),
+                ("reminders", "Relances", None),
+                ("cgv", "Conditions générales (CGV)", None),
+            ]),
+            ("purchases", "Fournisseurs | Achats", "truck", [
+                ("suppliers", "Fournisseurs", None),
+                ("purchase_docs", "Documents d'achat", None),
+                ("expenses", "Portail des dépenses", None),
+                ("replenish", "Réapprovisionnement", len(self.dossier.replenishable_items())),
+            ]),
+            ("products", "Produits | Stocks", "box", [
+                ("items", "Articles", None),
+                ("families", "Familles & tarifs", None),
+                ("stock", "Stocks & mouvements", None),
+                ("inventory", "Inventaire", None),
+            ]),
+            ("payments", "Règlements | Comptabilité", "euro", [
+                ("commitments", "Échéancier", None),
+                ("settlements", "Règlements", None),
+                ("bank", "Remises en banque", None),
+                ("fec", "Export FEC", None),
+                ("analytics", "Sections analytiques", None),
+            ]),
+            ("settings", "Paramètres", "gear", [
+                ("settings", "Paramètres société", None),
+                ("option_lists", "Options & listes", None),
+                ("colleagues", "Intervenants", len(self.dossier.active_colleagues())),
+                ("doc_designer", "Éditeur de documents", None),
+                ("compliance", "Conformité RFE", None),
+                ("ebp_bridge", "Compatibilité EBP", None),
+                ("backup", "Sauvegarde", None),
+            ]),
+        ]
+
     def _build_nav(self):
+        previous = None
+        nav_scroll = getattr(self, "_nav_scroll", None)
+        if nav_scroll is not None:
+            try:
+                previous = nav_scroll.canvas.yview()
+            except tk.TclError:
+                previous = None
+        if getattr(self, "nav_grip", None) is not None:
+            try:
+                self.nav_grip.destroy()
+            except tk.TclError:
+                pass
+            self.nav_grip = None
         clear(self.nav)
+        self._nav_scroll = None
+        self._nav_group_headers = {}
+        if self.nav_collapsed:
+            self._build_nav_rail()
+        else:
+            self._build_nav_full()
+        self._apply_nav_width()
+        if previous and self._nav_scroll is not None:
+            try:
+                self._restore_nav_scroll(previous)
+            except tk.TclError:
+                pass
+        if not self.nav_collapsed:
+            # Poignée de redimensionnement posée juste à droite du menu, pour
+            # ne jamais recouvrir la barre de défilement du menu.
+            grip = tk.Canvas(self.body, width=7, bg=BG, highlightthickness=0,
+                             cursor="sb_h_double_arrow")
+            grip.place(x=self.nav_width, y=0, relheight=1.0)
+            try:
+                grip.tk.call("raise", grip._w)
+            except tk.TclError:
+                pass
+
+            def paint(active=False):
+                try:
+                    grip.delete("all")
+                    height = max(40, grip.winfo_height())
+                    grip.create_line(1, 0, 1, height, fill="#D6E0EA", width=1)
+                    color = ORANGE if active else "#A9BCCF"
+                    middle = height // 2
+                    grip.create_line(3, middle - 19, 3, middle + 19,
+                                     fill=color, width=2)
+                    for offset in (-9, 0, 9):
+                        grip.create_oval(1, middle + offset - 2,
+                                         5, middle + offset + 2,
+                                         fill=color, outline="")
+                except tk.TclError:
+                    pass
+
+            grip.bind("<Configure>", lambda e: paint(False))
+            grip.bind("<Enter>", lambda e: paint(True))
+            grip.bind("<Leave>", lambda e: paint(False))
+            grip.bind("<Button-1>", self._nav_drag_start)
+            grip.bind("<B1-Motion>", self._nav_drag_move)
+            grip.bind("<ButtonRelease-1>", self._nav_drag_end)
+            grip.bind("<Double-Button-1>", lambda e: self.set_nav_width(220))
+            tooltip(grip, "Glisser pour élargir le menu · double-clic : "
+                          "largeur d'origine")
+            self.nav_grip = grip
+        else:
+            self.nav_grip = None
+
+    def _build_nav_full(self):
         top = tk.Frame(self.nav, bg=CARD)
-        top.pack(fill="x", padx=12, pady=(12, 6))
-        tk.Label(top, text="NAVIGATION", bg=CARD, fg="#8A9AAB", font=_font(7, True)).pack(side="left")
-        icon_button(top, "chevron", lambda: None, "Replier", size=20, bg=CARD,
-                    fg=MUTED, hover="#EEF3F8").pack(side="right")
-        bottom = tk.Frame(self.nav, bg=CARD_ALT, highlightbackground=BORDER, highlightthickness=1)
-        bottom.pack(side="bottom", fill="x", padx=10, pady=8)
+        top.pack(fill="x", padx=10, pady=(8, 4))
+        tk.Label(top, text="NAVIGATION", bg=CARD, fg="#8A9AAB",
+                 font=_font(7, True)).pack(side="left", padx=(2, 0))
+        icon_button(top, "chevron_left", lambda: self.set_nav_collapsed(True),
+                    "Replier le menu et gagner de la place", size=22, bg=CARD,
+                    fg="#5C7187", hover="#8FA6BE").pack(side="right")
+        icon_button(top, "chevron_right", self.open_nav_drawer,
+                    "Développer le menu en grand", size=22, bg=CARD,
+                    fg="#5C7187", hover="#8FA6BE").pack(side="right", padx=(0, 2))
+        bottom = tk.Frame(self.nav, bg=CARD_ALT, highlightbackground=BORDER,
+                          highlightthickness=1)
+        bottom.pack(side="bottom", fill="x", padx=8, pady=7)
         row = tk.Frame(bottom, bg=CARD_ALT)
-        row.pack(fill="x", padx=9, pady=(6, 2))
+        row.pack(fill="x", padx=8, pady=(6, 2))
         sh = tk.Canvas(row, width=18, height=18, bg=CARD_ALT, highlightthickness=0)
         sh.pack(side="left")
         draw_icon(sh, "shield", 9, 9, 14, GREEN)
         tk.Label(row, text="Base locale", bg=CARD_ALT, fg=TEXT,
                  font=_font(8, True)).pack(side="left", padx=5)
-        tk.Label(bottom, text="Données portables · 1 clic",
-                 bg=CARD_ALT, fg=MUTED, font=_font(7)).pack(anchor="w", padx=10)
-        ttk.Button(bottom, text="Sauvegarder", style="Ghost.TButton",
-                   command=self.do_backup).pack(fill="x", padx=9, pady=(6, 2))
-        ttk.Button(bottom, text="Fermer le dossier", style="Ghost.TButton",
-                   command=self.close_dossier).pack(fill="x", padx=9, pady=(0, 6))
-        holder = ScrollFrame(self.nav, bg=CARD, pad=0)
+        actions = tk.Frame(bottom, bg=CARD_ALT)
+        actions.pack(fill="x", padx=7, pady=(2, 6))
+        save = ttk.Button(actions, text="Sauvegarder", style="Ghost.TButton",
+                          command=self.do_backup)
+        save.pack(side="left", fill="x", expand=True)
+        close = ttk.Button(actions, text="Fermer", style="Ghost.TButton",
+                           command=self.close_dossier)
+        close.pack(side="left", fill="x", expand=True, padx=(5, 0))
+        tooltip(close, "Fermer le dossier et revenir à l'accueil")
+        holder = ScrollFrame(self.nav, bg=CARD, pad=0, always_show=True)
         holder.pack(fill="both", expand=True)
+        self._nav_scroll = holder
         body = holder.body
-        # tableau de bord
         self._nav_item(body, "dashboard", "Tableau de bord", "home", level=0,
                        count=None)
-        self._nav_group(body, "gedeon", "GEDéon", "grid", [
-            ("gedeon", "Tous les documents", None),
-            ("wordcraft", "Wordcraft · Documents", len(self.dossier.data.get("wordcraft_docs") or [])),
-            ("gridcraft", "Gridcraft · Tableurs", len(self.dossier.data.get("gridcraft_docs") or [])),
-            ("deckcraft", "Deckcraft · Présentations", len(self.dossier.data.get("deckcraft_decks") or [])),
-        ])
-        self._nav_group(body, "sales", "Clients | Ventes", "users", [
-            ("customers", "Clients | Prospects", self._client_count()),
-            ("planning", "Planification", self._planning_week_count()),
-            ("sales_docs", "Documents de vente", None),
-            ("commitments_clients", "Échéancier clients", None),
-            ("reminders", "Relances", None),
-            ("cgv", "Conditions générales (CGV)", None),
-        ])
-        self._nav_group(body, "purchases", "Fournisseurs | Achats", "truck", [
-            ("suppliers", "Fournisseurs", None),
-            ("purchase_docs", "Documents d'achat", None),
-            ("expenses", "Portail des dépenses", None),
-            ("replenish", "Réapprovisionnement", len(self.dossier.replenishable_items())),
-        ])
-        self._nav_group(body, "products", "Produits | Stocks", "box", [
-            ("items", "Articles", None),
-            ("families", "Familles & tarifs", None),
-            ("stock", "Stocks & mouvements", None),
-            ("inventory", "Inventaire", None),
-        ])
-        self._nav_group(body, "payments", "Règlements | Comptabilité", "euro", [
-            ("commitments", "Échéancier", None),
-            ("settlements", "Règlements", None),
-            ("bank", "Remises en banque", None),
-            ("fec", "Export FEC", None),
-            ("analytics", "Sections analytiques", None),
-        ])
-        self._nav_group(body, "settings", "Paramètres", "gear", [
-            ("settings", "Paramètres société", None),
-            ("option_lists", "Options & listes", None),
-            ("colleagues", "Intervenants", len(self.dossier.active_colleagues())),
-            ("doc_designer", "Éditeur de documents", None),
-            ("compliance", "Conformité RFE", None),
-            ("ebp_bridge", "Compatibilité EBP", None),
-            ("backup", "Sauvegarde", None),
-        ])
+        for key, label, icon, items in self._nav_definition():
+            self._nav_group(body, key, label, icon, items)
+
+    def _build_nav_rail(self):
+        """Menu replié en rail d'icônes : chaque pixel rendu au contenu."""
+        top = tk.Frame(self.nav, bg=CARD, height=40)
+        top.pack(fill="x", pady=(4, 0))
+        top.pack_propagate(False)
+        icon_button(top, "chevron_right", lambda: self.set_nav_collapsed(False),
+                    "Déplier le menu (Ctrl+M)", size=26, bg=CARD,
+                    fg="#5C7187", hover="#8FA6BE").pack(pady=6)
+        tk.Frame(self.nav, bg=BORDER, height=1).pack(fill="x", padx=9)
+        holder = ScrollFrame(self.nav, bg=CARD, pad=0)
+        holder.pack(fill="both", expand=True)
+        self._nav_scroll = holder
+        body = holder.body
+        groups = [("dashboard", "Tableau de bord", "home")]
+        groups += [(key, label, icon) for key, label, icon, _items
+                   in self._nav_definition()]
+        for key, label, icon in groups:
+            active = self._nav_domain_active(key)
+            bg = ORANGE_SOFT if active else CARD
+            row = tk.Frame(body, bg=bg, height=46, cursor="hand2")
+            row.pack(fill="x")
+            row.pack_propagate(False)
+            c = tk.Canvas(row, width=40, height=46, bg=bg, highlightthickness=0)
+            c.pack(expand=True)
+            draw_icon(c, icon, 20, 23, 17, ORANGE_DARK if active else "#4A5D72")
+            for widget in (row, c):
+                widget.bind("<Button-1>", lambda e, k=key: self._rail_open(k))
+                widget.bind("<Enter>", lambda e, r=row: r.configure(bg="#F1F6FB"))
+                widget.bind("<Leave>", lambda e, r=row, b=bg: r.configure(bg=b))
+            tooltip(row, label)
+            tooltip(c, label)
+        foot = tk.Frame(self.nav, bg=CARD_ALT, highlightbackground=BORDER,
+                        highlightthickness=1)
+        foot.pack(side="bottom", fill="x", padx=6, pady=6)
+        icon_button(foot, "download", self.do_backup, "Sauvegarder",
+                    size=24, bg=CARD_ALT, fg="#5C7187",
+                    hover="#8FA6BE").pack(pady=3)
+        icon_button(foot, "chevron_right", self.toggle_nav_drawer, "Menu développé",
+                    size=24, bg=CARD_ALT, fg="#5C7187",
+                    hover="#8FA6BE").pack(pady=(0, 3))
+
+    def _nav_domain_active(self, key):
+        if key == "dashboard":
+            return self.screen == "dashboard"
+        for group, _label, _icon, items in self._nav_definition():
+            if group == key:
+                return any(screen == self.screen for screen, _text, _count in items)
+        return False
+
+    def _rail_open(self, key):
+        if key == "dashboard":
+            self.open_screen("dashboard")
+            return
+        self.nav_collapsed = False
+        self._nav_auto_collapsed = False
+        # Ouvre le domaine cliqué et referme les autres : sur un petit écran
+        # c'est ce qui laisse le plus de place aux écrans métier.
+        for group, _label, _icon, _items in self._nav_definition():
+            self.nav_expanded[group] = (group == key)
+        self._save_nav_prefs()
+        self._build_nav()
+        self._scroll_nav_group(key)
+
+    def _restore_nav_scroll(self, yview):
+        try:
+            if self._nav_scroll is not None:
+                self._nav_scroll.canvas.yview_moveto(yview[0])
+        except (tk.TclError, IndexError):
+            pass
+
+    def _scroll_nav_group(self, key):
+        header = self._nav_group_headers.get(key)
+        if header is None:
+            return
+
+        def reveal():
+            try:
+                body = self._nav_scroll.body
+                total = max(1, body.winfo_reqheight())
+                self._nav_scroll.canvas.yview_moveto(max(0, header.winfo_y() - 6) / total)
+            except (tk.TclError, AttributeError):
+                pass
+        try:
+            self.nav.update_idletasks()
+            reveal()
+        except tk.TclError:
+            pass
+
+    def dispose(self):
+        """Annule les travaux différés avant la fermeture de la fenêtre."""
+        feed = getattr(self, "_calendar_feed", None)
+        if feed is not None:
+            try:
+                feed.stop()
+            except Exception:
+                pass
+            self._calendar_feed = None
+        if self._nav_resize_job:
+            try:
+                self.root.after_cancel(self._nav_resize_job)
+            except tk.TclError:
+                pass
+            self._nav_resize_job = None
+        self.close_nav_drawer()
+        # Les aperçus et mises en page planifient des « after » : on les
+        # annule tous pour que la fermeture de Tk ne produise pas d'erreurs.
+        try:
+            for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+                try:
+                    self.root.after_cancel(job)
+                except tk.TclError:
+                    pass
+        except tk.TclError:
+            pass
+
+    def _apply_nav_width(self):
+        width = 62 if self.nav_collapsed else self.nav_width
+        try:
+            self.nav.configure(width=width)
+            grip = getattr(self, "nav_grip", None)
+            if grip is not None:
+                grip.place_configure(x=width, y=0, relheight=1.0)
+        except tk.TclError:
+            return
+        self._position_nav_drawer()
+
+    def set_nav_width(self, width):
+        try:
+            width = max(190, min(380, int(width)))
+        except (TypeError, ValueError):
+            return
+        self.nav_width = width
+        if not self.nav_collapsed:
+            self._apply_nav_width()
+        self._save_nav_prefs()
+
+    def set_nav_collapsed(self, collapsed, auto=False):
+        collapsed = bool(collapsed)
+        if collapsed == self.nav_collapsed:
+            self._apply_nav_width()
+            return
+        self.nav_collapsed = collapsed
+        # Repli automatique (fenêtre étroite) : on le distingue d'un choix
+        # manuel pour pouvoir redéployer le menu quand la fenêtre s'élargit.
+        self._nav_auto_collapsed = bool(auto and collapsed)
+        if collapsed:
+            self.close_nav_drawer()
+        self._save_nav_prefs()
+        self._build_nav()
+
+    def toggle_nav_collapsed(self):
+        self.set_nav_collapsed(not self.nav_collapsed)
+
+    def _nav_drag_start(self, event):
+        if self.nav_collapsed:
+            return
+        self._nav_drag = (event.x_root, self.nav_width)
+
+    def _nav_drag_move(self, event):
+        if not self._nav_drag or self.nav_collapsed:
+            return
+        start_x, start_w = self._nav_drag
+        width = max(190, min(380, start_w + (event.x_root - start_x)))
+        self.nav_width = width
+        self._apply_nav_width()
+
+    def _nav_drag_end(self, _event=None):
+        if self._nav_drag is None:
+            return
+        self._nav_drag = None
+        self._save_nav_prefs()
+
+    def _save_nav_prefs(self):
+        try:
+            self.dossier.settings["ui_nav"] = {
+                "width": int(self.nav_width),
+                "collapsed": bool(self.nav_collapsed),
+            }
+            if not self.demo and getattr(self.dossier, "autosave", False):
+                self.dossier.save()
+        except Exception:
+            pass
+
+    def _on_root_configure(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        if self.screenshot_mode:
+            return
+        try:
+            if self._nav_resize_job:
+                self.root.after_cancel(self._nav_resize_job)
+        except (tk.TclError, AttributeError):
+            pass
+        try:
+            self._nav_resize_job = self.root.after(220, self._auto_adjust_nav)
+        except tk.TclError:
+            self._nav_resize_job = None
+
+    def _auto_adjust_nav(self):
+        self._nav_resize_job = None
+        try:
+            width = self.root.winfo_width()
+        except tk.TclError:
+            return
+        if width <= 1 or width > 2400:
+            return
+        if width < 1120 and not self.nav_collapsed and self._nav_drawer is None:
+            self.set_nav_collapsed(True, auto=True)
+        elif width >= 1240 and self.nav_collapsed and self._nav_auto_collapsed:
+            self.set_nav_collapsed(False)
+
+    # -- menu développé (petits écrans, Mac) ---------------------------
+    def toggle_nav_drawer(self):
+        if self._nav_drawer is not None:
+            self.close_nav_drawer()
+        else:
+            self.open_nav_drawer()
+
+    def open_nav_drawer(self):
+        if self._nav_drawer is not None:
+            self._nav_drawer.lift()
+            return
+        try:
+            body_w = max(1, self.body.winfo_width())
+            body_h = max(1, self.body.winfo_height())
+        except tk.TclError:
+            return
+        width = min(410, max(320, body_w - 40)) if body_w > 1 else 360
+        height = body_h if body_h > 1 else 620
+        panel = tk.Frame(self.body, bg=CARD, highlightbackground="#9FB2C6",
+                         highlightthickness=1)
+        panel.place(x=0, y=0, width=width, height=height)
+        panel.lift()
+        self._nav_drawer = panel
+        head = tk.Frame(panel, bg=NAVY, height=46)
+        head.pack(fill="x")
+        head.pack_propagate(False)
+        tk.Label(head, text="MENU", bg=NAVY, fg=WHITE,
+                 font=_font(11, True)).pack(side="left", padx=(14, 8))
+        tk.Label(head, text="Toutes les entrées", bg=NAVY, fg="#9FB3C8",
+                 font=_font(8)).pack(side="left")
+        icon_button(head, "close", self.close_nav_drawer, "Fermer le menu",
+                    size=26, bg=NAVY, fg="#D9E3EF").pack(side="right", padx=8)
+        icon_button(head, "chevron_left", lambda: self.set_nav_collapsed(True),
+                    "Replier le menu dans la barre", size=26, bg=NAVY,
+                    fg="#D9E3EF").pack(side="right", padx=2)
+        search_box = tk.Frame(panel, bg="#F2F6FB", height=34)
+        search_box.pack(fill="x", padx=10, pady=7)
+        search_box.pack_propagate(False)
+        search_icon = tk.Canvas(search_box, width=26, height=34, bg="#F2F6FB",
+                                highlightthickness=0)
+        search_icon.place(x=0, y=0)
+        draw_icon(search_icon, "search", 13, 17, 13, "#8A9AAB")
+        self._nav_drawer_query = tk.StringVar()
+        entry = tk.Entry(search_box, textvariable=self._nav_drawer_query, bg="#F2F6FB",
+                         fg=TEXT, relief="flat", font=_font(9), bd=0)
+        entry.pack(side="left", fill="both", expand=True, padx=(26, 6), pady=6)
+        entry.bind("<KeyRelease>", lambda e: self._fill_nav_drawer())
+        self._nav_drawer_entry = entry
+        holder = ScrollFrame(panel, bg=CARD, pad=0, always_show=True)
+        holder.pack(fill="both", expand=True)
+        self._nav_drawer_scroll = holder
+        foot = tk.Frame(panel, bg=CARD_ALT, highlightbackground=BORDER,
+                        highlightthickness=1)
+        foot.pack(fill="x")
+        ttk.Button(foot, text="Sauvegarder", style="Ghost.TButton",
+                   command=self.do_backup).pack(side="left", fill="x", expand=True,
+                                                padx=(8, 4), pady=7)
+        ttk.Button(foot, text="Fermer le dossier", style="Ghost.TButton",
+                   command=self.close_dossier).pack(side="left", fill="x",
+                                                    expand=True, padx=(0, 8), pady=7)
+        self._fill_nav_drawer()
+        try:
+            entry.focus_set()
+        except tk.TclError:
+            pass
+
+    def _fill_nav_drawer(self):
+        holder = getattr(self, "_nav_drawer_scroll", None)
+        if holder is None:
+            return
+        query = ""
+        try:
+            query = _plain_text(self._nav_drawer_query.get()).strip()
+        except (tk.TclError, AttributeError):
+            pass
+        body = holder.body
+        clear(body)
+        rows = 0
+        if not query or "tableau de bord".find(query) >= 0:
+            self._nav_item(body, "dashboard", "Tableau de bord", "home", level=0,
+                           height=31, font_size=9, drawer=True)
+            rows += 1
+        for key, label, icon, items in self._nav_definition():
+            matching = [(screen, text, count) for screen, text, count in items
+                        if not query or query in _plain_text(text)]
+            group_match = not query or query in _plain_text(label)
+            if query and not matching and not group_match:
+                continue
+            heading = tk.Frame(body, bg="#F7FAFD", height=30, cursor="hand2")
+            heading.pack(fill="x", pady=(5, 0))
+            heading.pack_propagate(False)
+            hc = tk.Canvas(heading, width=26, height=30, bg="#F7FAFD",
+                           highlightthickness=0)
+            hc.pack(side="left", padx=(10, 2))
+            draw_icon(hc, icon, 13, 15, 14, "#5C7187")
+            tk.Label(heading, text=label, bg="#F7FAFD", fg="#344A64",
+                     font=_font(9, True)).pack(side="left")
+            heading.bind("<Button-1>", lambda e, k=key: self._drawer_open_group(k))
+            rows += 1
+            for screen, text, count in (matching if query else items):
+                self._nav_item(body, screen, text, None, level=1, count=count,
+                               height=30, font_size=9, drawer=True)
+                rows += 1
+        if not rows:
+            tk.Label(body, text="Aucune entrée ne correspond.", bg=CARD, fg=MUTED,
+                     font=_font(9)).pack(pady=18)
+
+    def _drawer_open_group(self, key):
+        self.close_nav_drawer()
+        self.nav_collapsed = False
+        for group, _label, _icon, _items in self._nav_definition():
+            self.nav_expanded[group] = (group == key)
+        self._save_nav_prefs()
+        self._build_nav()
+        self._scroll_nav_group(key)
+
+    def _position_nav_drawer(self):
+        if self._nav_drawer is None:
+            return
+        try:
+            body_w = max(1, self.body.winfo_width())
+            body_h = max(1, self.body.winfo_height())
+            width = min(410, max(320, body_w - 40)) if body_w > 1 else 360
+            self._nav_drawer.place_configure(x=0, y=0, width=width,
+                                             height=body_h if body_h > 1 else 620)
+        except tk.TclError:
+            pass
+
+    def close_nav_drawer(self):
+        if self._nav_drawer is None:
+            return
+        try:
+            self._nav_drawer.destroy()
+        except tk.TclError:
+            pass
+        self._nav_drawer = None
+        try:
+            self._nav_drawer_scroll = None
+            self._nav_drawer_entry = None
+        except AttributeError:
+            pass
+
+    def on_escape(self):
+        if self._nav_drawer is not None:
+            self.close_nav_drawer()
+            return
+        self.close_current_tab()
 
     def _client_count(self):
         return len([p for p in self.dossier.partners if p.get("kind") == "customer"])
@@ -1436,14 +2055,18 @@ class GestionPlusApp:
 
     def _nav_group(self, parent, key, label, icon, items):
         header = tk.Frame(parent, bg=CARD, cursor="hand2")
-        header.pack(fill="x", pady=(5, 0))
+        header.pack(fill="x", pady=(4, 0))
+        self._nav_group_headers[key] = header
         left = tk.Frame(header, bg=CARD)
         left.pack(side="left", fill="x", expand=True)
         ic = tk.Canvas(left, width=24, height=28, bg=CARD, highlightthickness=0)
         ic.pack(side="left", padx=(12, 2))
         draw_icon(ic, icon, 12, 14, 14, "#5C7187")
-        tk.Label(left, text=label, bg=CARD, fg="#40536A", font=_font(-10, True),
-                 anchor="w").pack(side="left", padx=2)
+        has_active = any(screen == self.screen for screen, _text, _count in items)
+        lbl = tk.Label(left, text=label, bg=CARD,
+                       fg=ORANGE_DARK if has_active else "#40536A",
+                       font=_font(-10, True), anchor="w")
+        lbl.pack(side="left", padx=2)
         chev = tk.Canvas(header, width=18, height=28, bg=CARD, highlightthickness=0)
         chev.pack(side="right", padx=5)
         opened = self.nav_expanded.get(key, False)
@@ -1451,47 +2074,69 @@ class GestionPlusApp:
             chev.create_line(7, 13, 11, 17, 15, 13, fill="#8A9AAB", width=1.4)
         else:
             chev.create_line(7, 16, 11, 12, 15, 16, fill="#8A9AAB", width=1.4)
-        header.bind("<Button-1>", lambda e, k=key: self._toggle_nav(k))
-        left.bind("<Button-1>", lambda e, k=key: self._toggle_nav(k))
-        for child in left.winfo_children():
-            child.bind("<Button-1>", lambda e, k=key: self._toggle_nav(k))
+        for widget in (header, left, ic, lbl, chev):
+            widget.bind("<Button-1>", lambda e, k=key: self._toggle_nav(k))
+        for widget in (header, left, ic, lbl):
+            widget.bind("<Enter>", lambda e, w=widget: w.configure(bg="#F4F7FA"))
+            widget.bind("<Leave>", lambda e, w=widget: w.configure(bg=CARD))
         if opened:
             for screen, text, count in items:
                 active = self.screen == screen
-                self._nav_item(parent, screen, text, None, level=1, count=count, active=active)
+                self._nav_item(parent, screen, text, None, level=1, count=count,
+                               active=active)
 
     def _toggle_nav(self, key):
         self.nav_expanded[key] = not self.nav_expanded.get(key, False)
         self._build_nav()
 
-    def _nav_item(self, parent, screen, label, icon, level=0, count=None, active=None):
+    def _nav_item(self, parent, screen, label, icon, level=0, count=None,
+                  active=None, height=29, font_size=8, drawer=False):
         active = self.screen == screen if active is None else active
         if screen == "commitments" and label == "Relances":
             active = self.screen == "reminders"
+        if screen == "commitments_clients" and self.screen == "commitments":
+            active = True
         bg = ORANGE_SOFT if active else CARD
-        row = tk.Frame(parent, bg=bg, height=29, cursor="hand2")
+        row = tk.Frame(parent, bg=bg, height=height, cursor="hand2")
         row.pack(fill="x")
         row.pack_propagate(False)
         if active:
             tk.Frame(row, bg=ORANGE, width=3).pack(side="left", fill="y")
             tk.Frame(row, bg=bg, width=5).pack(side="left")
         elif level == 1:
-            tk.Frame(row, bg=CARD, width=8).pack(side="left")
+            tk.Frame(row, bg=bg, width=8).pack(side="left")
+        ic = None
         if icon:
-            ic = tk.Canvas(row, width=24, height=29, bg=bg, highlightthickness=0)
+            ic = tk.Canvas(row, width=24, height=height, bg=bg, highlightthickness=0)
             ic.pack(side="left", padx=(10 if level == 0 else 0, 2))
-            draw_icon(ic, icon, 12, 14, 14, ORANGE_DARK if active else "#5C7187")
-        lbl = tk.Label(row, text=label, bg=bg, fg=ORANGE_DARK if active else "#4A5D72",
-                       font=_font(8, active), anchor="w")
-        lbl.pack(side="left", padx=(26 if level == 1 and not icon else 0, 4), fill="x", expand=True)
+            draw_icon(ic, icon, 12, height / 2, 14,
+                      ORANGE_DARK if active else "#5C7187")
+        lbl = tk.Label(row, text=label, bg=bg,
+                       fg=ORANGE_DARK if active else "#4A5D72",
+                       font=_font(font_size, active), anchor="w")
+        lbl.pack(side="left", padx=(26 if level == 1 and not icon else 0, 4),
+                 fill="x", expand=True)
+        count_label = None
         if count:
-            tk.Label(row, text=str(count), bg=bg, fg=ORANGE_DARK if active else MUTED,
-                     font=_font(7, True)).pack(side="right", padx=10)
-        for widget in (row, lbl):
-            widget.bind("<Button-1>", lambda e, s=screen: self.open_screen(s))
-        if level == 1:
-            row.bind("<Enter>", lambda e, r=row: r.configure(bg="#F4F7FA"))
-            row.bind("<Leave>", lambda e, r=row, b=bg: r.configure(bg=b))
+            count_label = tk.Label(row, text=str(count), bg=bg,
+                                   fg=ORANGE_DARK if active else MUTED,
+                                   font=_font(max(7, font_size - 1), True))
+            count_label.pack(side="right", padx=10)
+
+        def go(_event=None):
+            if drawer and self._nav_drawer is not None:
+                self.close_nav_drawer()
+            self.open_screen(screen)
+
+        for widget in (row, lbl) + ((ic,) if ic is not None else ()) \
+                + ((count_label,) if count_label is not None else ()):
+            widget.bind("<Button-1>", go)
+        for widget in (row, lbl) + ((ic,) if ic is not None else ()) \
+                + ((count_label,) if count_label is not None else ()):
+            widget.bind("<Enter>",
+                        lambda e, w=widget: w.configure(bg="#F4F7FA" if not active else ORANGE_SOFT))
+            widget.bind("<Leave>",
+                        lambda e, w=widget: w.configure(bg=bg))
 
     def _build_action_strip(self):
         clear(self.action)
@@ -1533,7 +2178,7 @@ class GestionPlusApp:
             "gedeon": ("GEDéon", "Documents et classeurs classés par dossier"),
             "doc_editor": (self._editor_title(), "Fiche document"),
         }
-        title, sub = titles.get(self.screen, ("Compta Plus", ""))
+        title, sub = titles.get(self.screen, ("Gestion Plus", ""))
         box = tk.Frame(left, bg=CARD)
         box.pack(side="left", padx=10)
         tk.Label(box, text=title, bg=CARD, fg=TEXT, font=_font(13, True), anchor="w").pack(anchor="w")
@@ -1996,6 +2641,7 @@ class GestionPlusApp:
                 self._dc_save()
         except Exception:
             pass
+        self.dispose()
         self.dossier.save()
         self.root.destroy()
 
@@ -2781,12 +3427,47 @@ class GestionPlusApp:
         top.pack(fill="x", padx=10, pady=(7, 0))
         self._list_count_label = tk.Label(top, text="", bg=CARD, fg=MUTED, font=_font(8))
         self._list_count_label.pack(side="left")
-        tk.Label(top, text="Astuce : double-cliquez pour ouvrir, clic droit pour les actions",
+        multi_keys = ("customers", "suppliers", "items", "sales_docs",
+                      "purchase_docs", "expenses", "commitments", "settlements")
+        multi = list_key in multi_keys
+        tk.Label(top, text=("Astuce : double-clic pour ouvrir · Ctrl+clic / Maj+clic "
+                            "pour sélectionner plusieurs lignes" if multi
+                            else "Astuce : double-cliquez pour ouvrir, clic droit pour les actions"),
                  bg=CARD, fg="#A0ADBB", font=_font(7)).pack(side="right")
+        # Barre de sélection multiple : totaliser plusieurs pièces, relancer
+        # plusieurs factures ou changer le statut de plusieurs fiches en un
+        # seul geste. Les totaux viennent des mêmes montants que la liste.
+        batch = tk.Frame(table_card, bg=CARD_ALT)
+        batch.pack(fill="x", padx=10, pady=(3, 0))
+        self._list_batch_label = tk.Label(batch, text="Aucune ligne sélectionnée",
+                                          bg=CARD_ALT, fg=MUTED, font=_font(8, True),
+                                          padx=6, pady=4)
+        self._list_batch_label.pack(side="left")
+        self._list_batch_buttons = []
+        if multi:
+            def batch_button(text, command):
+                button = ttk.Button(batch, text=text, style="Ghost.TButton",
+                                    command=command)
+                button.pack(side="right", padx=3, pady=2)
+                self._list_batch_buttons.append(button)
+
+            batch_button("Tout sélectionner", self._batch_select_all)
+            if list_key in ("customers", "suppliers"):
+                batch_button("Réactiver", lambda: self._batch_partner_status(0))
+                batch_button("Bloquer", lambda: self._batch_partner_status(2))
+                batch_button("En sommeil", lambda: self._batch_partner_status(1))
+            elif list_key == "items":
+                batch_button("Réactiver", lambda: self._batch_item_status(0))
+                batch_button("Mettre en sommeil", lambda: self._batch_item_status(1))
+            elif list_key == "sales_docs":
+                batch_button("Exporter la sélection", self._batch_export_csv)
+                batch_button("Relancer la sélection", self._batch_reminder)
+            elif list_key in ("purchase_docs", "expenses"):
+                batch_button("Exporter la sélection", self._batch_export_csv)
         columns = [(c["key"], c["label"], c["width"], "w") for c in self.views[list_key]["columns"]
                    if c.get("visible", True)]
         frame, tree = self._make_table(table_card, columns, height=15,
-                                       multi=list_key in ("commitments", "settlements"),
+                                       multi=multi,
                                        fit=False)
         frame.pack(fill="both", expand=True, padx=10, pady=(5, 4))
         self.tree = tree
@@ -3070,7 +3751,13 @@ class GestionPlusApp:
             total += row.get("sum", 0)
         self._list_count_label.configure(text=f"{len(rows)} enregistrement(s)")
         self._list_footer.configure(text=f"{len(rows)} ligne(s) affichée(s)")
+        self._list_total = total
         self._list_footer_right.configure(text=f"Total : {money(total)}" if total else "")
+        if getattr(self, "_list_batch_label", None) is not None:
+            try:
+                self._list_batch_label.configure(text="Aucune ligne sélectionnée", fg=MUTED)
+            except tk.TclError:
+                pass
         pending = self._pending_reveal
         if pending and pending[0] == list_key:
             target = str(pending[1])
@@ -3113,6 +3800,183 @@ class GestionPlusApp:
                 n += 1
         if n:
             self._list_footer_right.configure(text=f"Sélection : {n} · {money(total)}")
+        else:
+            total_all = getattr(self, "_list_total", 0)
+            self._list_footer_right.configure(
+                text=f"Total : {money(total_all)}" if total_all else "")
+        label = getattr(self, "_list_batch_label", None)
+        if label is not None:
+            try:
+                if n:
+                    label.configure(text=f"Sélection : {n} ligne(s) · total {money(total)}",
+                                    fg=ORANGE_DARK)
+                else:
+                    label.configure(text="Aucune ligne sélectionnée", fg=MUTED)
+            except tk.TclError:
+                pass
+
+    # -- sélection multiple ------------------------------------------------
+    def _batch_selected_rows(self):
+        if not self.tree:
+            return []
+        return [self.list_rows[iid] for iid in self.tree.selection()
+                if iid in self.list_rows]
+
+    def _batch_select_all(self):
+        if not self.tree:
+            return
+        iids = list(self.tree.get_children())
+        if not iids:
+            return
+        self.tree.selection_set(iids)
+        if hasattr(self, "_current_list_key"):
+            self._update_list_footer(self._current_list_key)
+
+    def _batch_partner_status(self, state):
+        rows = [row for row in self._batch_selected_rows() if row.get("id")]
+        if not rows:
+            self.toast("Sélectionnez au moins une fiche.", "error")
+            return
+        for row in rows:
+            self.dossier.set_partner_status(row["id"], state)
+        self.toast(f"{len(rows)} fiche(s) passée(s) en {status_label(state).lower()}.")
+        self._refresh_list()
+
+    def _batch_item_status(self, state):
+        rows = [row for row in self._batch_selected_rows() if row.get("id")]
+        if not rows:
+            self.toast("Sélectionnez au moins un article.", "error")
+            return
+        changed = 0
+        for row in rows:
+            item = self.dossier.item(row["id"])
+            if not item:
+                continue
+            item["active_state"] = int(state)
+            item["updated"] = model.today().isoformat()
+            changed += 1
+        if changed:
+            self.dossier.log("Statut d'articles modifié",
+                             f"{changed} article(s) · {status_label(state)}")
+            self.dossier.save()
+        self.toast(f"{changed} article(s) mis en {status_label(state).lower()}.")
+        self._refresh_list()
+
+    def _batch_export_csv(self):
+        """Exporte les lignes cochées (et seulement elles) en CSV."""
+        rows = self._batch_selected_rows()
+        if not rows:
+            self.toast("Sélectionnez au moins une ligne.", "error")
+            return
+        list_key = getattr(self, "_current_list_key", "liste")
+        columns = []
+        if self.tree is not None:
+            columns = [str(self.tree.heading(col, "text")) for col in self.tree["columns"]]
+        path = filedialog.asksaveasfilename(
+            title="Exporter la sélection", defaultextension=".csv",
+            initialfile=f"{list_key}-selection.csv",
+            filetypes=[("Fichier CSV", "*.csv"), ("Tous les fichiers", "*.*")])
+        if not path:
+            return
+        try:
+            import csv as _csv
+            with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+                writer = _csv.writer(fh, delimiter=";")
+                writer.writerow(columns)
+                for row in rows:
+                    writer.writerow(list(row.get("values") or []))
+            self.toast(f"{len(rows)} ligne(s) exportée(s).")
+        except OSError as exc:
+            messagebox.showerror("Export", str(exc), parent=self.root)
+
+    def _batch_reminder(self):
+        """Relance groupée : une lettre récapitule les factures cochées."""
+        rows = [row for row in self._batch_selected_rows()
+                if row.get("doc_id")]
+        if not rows:
+            self.toast("Sélectionnez au moins une facture.", "error")
+            return
+        candidates = {c["commitment"].get("doc_id"): c
+                      for c in self.dossier.reminder_candidates()}
+        selected = []
+        total = 0.0
+        for row in rows:
+            doc = self.dossier.doc(row["doc_id"])
+            if not doc or model.is_quote(doc.get("type")):
+                continue
+            commitment = next((c for c in self.dossier.commitments
+                               if c.get("doc_id") == doc["id"]
+                               and model.parse_number(c.get("remaining")) > 0), None)
+            if not commitment:
+                continue
+            candidate = candidates.get(doc["id"])
+            if not candidate:
+                due = model.parse_date(commitment.get("due_date"), model.today())
+                days = max(0, (model.today() - due).days)
+                candidate = {"commitment": commitment, "partner": self.dossier.partner(
+                    commitment.get("partner_id")) or {},
+                    "days": days, "level": model.reminder_next_level(
+                        commitment.get("last_reminder_level"),
+                        self.dossier.reminder_settings()["not_increment_level"]),
+                    "sending_mode_label": self.dossier.reminder_sending_mode_label()}
+            selected.append(candidate)
+            total += model.parse_number(commitment.get("remaining"))
+        if not selected:
+            self.toast("Aucune des pièces cochées n'a d'échéance ouverte à relancer.", "info")
+            return
+        win = tk.Toplevel(self.root)
+        win.title("Relance groupée")
+        win.configure(bg=CARD)
+        win.transient(self.root)
+        win.grab_set()
+        tk.Label(win, text="Relance groupée", bg=CARD, fg=TEXT,
+                 font=_font(13, True)).pack(anchor="w", padx=18, pady=(14, 2))
+        tk.Label(win, text=f"{len(selected)} facture(s) · {money(total)} restant dû",
+                 bg=CARD, fg=MUTED, font=_font(9)).pack(anchor="w", padx=18)
+        preview = tk.Text(win, width=92, height=16, bg="#FBFCFE", fg=TEXT,
+                          relief="flat", highlightbackground=BORDER,
+                          highlightthickness=1, font=_font(9), padx=12, pady=10)
+        preview.pack(fill="both", expand=True, padx=18, pady=8)
+        partner_names = sorted({(c.get("partner") or {}).get("name", "")
+                                for c in selected if c.get("partner")})
+        lines = ["Objet : relance de factures impayées", ""]
+        lines.append("Madame, Monsieur,")
+        lines.append("")
+        lines.append("Sauf erreur de notre part, les factures suivantes restent impayées :")
+        lines.append("")
+        for candidate in selected:
+            commitment = candidate["commitment"]
+            lines.append(f"  • {commitment.get('doc_number')} du "
+                         f"{model.fr_date(commitment.get('date'))} — échéance "
+                         f"{model.fr_date(commitment.get('due_date'))} — "
+                         f"{money(commitment.get('remaining'))}")
+        lines += ["", f"Total restant dû : {money(total)}", "",
+                  "Nous vous remercions de bien vouloir procéder au règlement dans "
+                  "les meilleurs délais.", ""]
+        if partner_names:
+            lines.insert(2, "À l'attention de " + ", ".join(partner_names))
+            lines.insert(3, "")
+        preview.insert("1.0", "\n".join(lines))
+        def generate():
+            for candidate in selected:
+                commitment = candidate["commitment"]
+                level = model.clamp_reminder_level(candidate.get("level", 1))
+                commitment["last_reminder_level"] = level
+                commitment["last_reminder_date"] = model.iso(model.today())
+                commitment["reminder_count"] = int(
+                    model.parse_number(commitment.get("reminder_count"))) + 1
+                self.dossier.log(
+                    "Relance groupée générée",
+                    f"{commitment.get('doc_number')} - {money(commitment.get('remaining'))}"
+                    f" - niveau {level}",
+                    commitment.get("id", ""))
+            self.dossier.save()
+            win.destroy()
+            self.toast(f"{len(selected)} relance(s) générée(s) et journalisée(s).")
+        ttk.Button(win, text="Générer les relances", style="Accent.TButton",
+                   command=generate).pack(side="right", padx=18, pady=(0, 12))
+        ttk.Button(win, text="Annuler", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", padx=(0, 4), pady=(0, 12))
 
     def _selected_row(self):
         if not self.tree:
@@ -3648,6 +4512,8 @@ class GestionPlusApp:
             for it in self.dossier.items:
                 if it.get("archived") and not show_archived:
                     continue
+                if int(it.get("active_state", 0) or 0) != 0 and not show_archived:
+                    continue
                 if getattr(self, "_stock_alert_var", None) and self._stock_alert_var.get():
                     if parse_number(it.get("real_stock")) > parse_number(it.get("reorder_level")):
                         continue
@@ -3671,7 +4537,7 @@ class GestionPlusApp:
                 if not self._row_matches(key, values, values):
                     continue
                 tag = "warning" if it.get("manage_stock") and parse_number(it.get("real_stock")) <= parse_number(it.get("reorder_level")) else ""
-                if it.get("archived"):
+                if it.get("archived") or int(it.get("active_state", 0) or 0) != 0:
                     tag = "muted"
                 rows.append({"id": it["id"], "values": [values[c["key"]] for c in self.views[key]["columns"] if c.get("visible", True)],
                              "sum": self.dossier.stock_value(it), "tags": [tag] if tag else []})
@@ -4096,16 +4962,22 @@ class GestionPlusApp:
             self._planning_sync_lock = False
 
     def _planning_update_selection_bar(self):
-        label = self._planning_sel_label
-        button = self._planning_sel_button
+        slots = self._planning_selected_slots()
+        report = self.dossier.planning_invoice_selection(
+            [s.get("id") for s in slots])
+        edit = getattr(self, "_planning_edit_button", None)
+        try:
+            if edit is not None and edit.winfo_exists():
+                edit.configure(state=("normal" if slots else "disabled"))
+        except tk.TclError:
+            pass
+        label = getattr(self, "_planning_sel_label", None)
+        button = getattr(self, "_planning_sel_button", None)
         try:
             if not label or not label.winfo_exists():
                 return
         except tk.TclError:
             return
-        slots = self._planning_selected_slots()
-        report = self.dossier.planning_invoice_selection(
-            [s.get("id") for s in slots])
         if slots:
             hours = sum(self.dossier.planning_duration_hours(s) for s in slots)
             parts = [f"{len(slots)} créneau(x) sélectionné(s)",
@@ -4117,7 +4989,7 @@ class GestionPlusApp:
             text = " · ".join(parts)
         else:
             text = ("Cochez les créneaux, ou « Tout cocher » en haut, "
-                    "puis facturez la sélection.")
+                    "puis modifiez ou facturez la sélection.")
         try:
             label.configure(text=text)
             if button is not None and button.winfo_exists():
@@ -5140,6 +6012,14 @@ class GestionPlusApp:
                              "double-clic pour ouvrir · clic droit → Changer le statut"),
                  bg=BG, fg="#9AA8B7", font=_font(7)).pack(side="right")
 
+    def _planning_bulk_edit_button(self, parent):
+        """Bouton « Modifier la sélection… » : statut, formateur, produit, client."""
+        button = ttk.Button(parent, text="Modifier la sélection…",
+                            style="Ghost.TButton",
+                            command=self.open_planning_bulk_edit_form)
+        self._planning_edit_button = button
+        return button
+
     def _planning_transfer_button(self, parent):
         """Bouton « Transférer… » : devis, contrat de prestation, sous-traitance."""
         button = ttk.Button(parent, text="Transférer…", style="Ghost.TButton")
@@ -5242,18 +6122,21 @@ class GestionPlusApp:
         bar.pack(fill="x", padx=10, pady=(5, 0))
         selection_box = tk.Frame(bar, bg=CARD_ALT)
         selection_box.pack(fill="x", padx=8, pady=5)
-        tk.Label(selection_box, text="Sélection : facturer ou transférer", bg=CARD_ALT,
-                 fg=TEXT, font=_font(8, True)).pack(side="left")
+        tk.Label(selection_box, text="Sélection : modifier ou facturer",
+                 bg=CARD_ALT, fg=TEXT, font=_font(8, True)).pack(side="left")
         self._planning_select_all_widget(selection_box).pack(side="left", padx=(10, 4))
         self._planning_sel_label = tk.Label(
             selection_box, text="", bg=CARD_ALT, fg=MUTED, font=_font(8),
             anchor="w", justify="left")
-        self._planning_sel_label.pack(side="left", padx=8, fill="x", expand=True)
         self._planning_transfer_button(selection_box).pack(side="right", padx=(0, 5))
+        self._planning_bulk_edit_button(selection_box).pack(side="right", padx=(0, 5))
         self._planning_sel_button = ttk.Button(
             selection_box, text="Facturer la sélection", style="Accent.TButton",
             command=lambda: self.invoice_selected_planning(require_selection=True))
         self._planning_sel_button.pack(side="right")
+        # Le libellé de sélection est posé en dernier : il prend la place
+        # restante sans jamais pousser les boutons hors de la barre.
+        self._planning_sel_label.pack(side="left", padx=8, fill="x", expand=True)
         self._planning_update_selection_bar()
         canvas = tk.Canvas(c, bg=CARD, highlightthickness=0, bd=0)
         canvas.pack(fill="both", expand=True, padx=10, pady=(2, 6))
@@ -5280,6 +6163,7 @@ class GestionPlusApp:
                    command=lambda: self.invoice_selected_planning(
                        require_selection=True)).pack(side="right")
         self._planning_transfer_button(top).pack(side="right", padx=(0, 5))
+        self._planning_bulk_edit_button(top).pack(side="right", padx=(0, 5))
         self._planning_select_all_widget(top).pack(side="right", padx=(0, 10))
         columns = [("date", "Date", 78, "w"), ("time", "Horaire", 92, "w"),
                    ("duration", "Durée", 55, "e"), ("client", "Client", 170, "w"),
@@ -5305,7 +6189,7 @@ class GestionPlusApp:
             alert = ("Erreur" if indicator >= 2 else
                      "Avertissement" if indicator == 1 else
                      "Conflit" if conflict else "")
-            amount = parse_number(slot.get("quantity")) * parse_number(slot.get("unit_price"))
+            amount = self.dossier.planning_slot_net_amount(slot)
             invoice = slot.get("invoice_number") or (
                 "À facturer" if slot.get("status") == "Réalisé"
                 and slot.get("to_invoice", True) else "—")
@@ -5345,6 +6229,7 @@ class GestionPlusApp:
         self._planning_update_footer()
         self._planning_sync_list_selection()
         self._planning_sync_all_check()
+        self._planning_update_selection_bar()
 
     def _build_planning_period(self, parent):
         """Vue Période : deux dates, les sessions et la facturation groupée.
@@ -5431,20 +6316,21 @@ class GestionPlusApp:
         bar.pack(fill="x", padx=10, pady=(2, 0))
         selection_box = tk.Frame(bar, bg=CARD_ALT)
         selection_box.pack(fill="x", padx=8, pady=5)
-        tk.Label(selection_box, text="Sélection : facturer ou transférer", bg=CARD_ALT,
-                 fg=TEXT, font=_font(8, True)).pack(side="left")
+        tk.Label(selection_box, text="Sélection : modifier ou facturer",
+                 bg=CARD_ALT, fg=TEXT, font=_font(8, True)).pack(side="left")
         self._planning_select_all_widget(selection_box).pack(side="left", padx=(10, 4))
         self._planning_sel_label = tk.Label(
             selection_box, text="", bg=CARD_ALT, fg=MUTED, font=_font(8),
             anchor="w", justify="left")
-        self._planning_sel_label.pack(side="left", padx=8, fill="x", expand=True)
         self._planning_transfer_button(selection_box).pack(side="right", padx=(0, 5))
+        self._planning_bulk_edit_button(selection_box).pack(side="right", padx=(0, 5))
         self._planning_sel_button = ttk.Button(
             selection_box, text="Facturer la sélection", style="Accent.TButton",
             command=lambda: self.invoice_selected_planning(require_selection=True))
         self._planning_sel_button.pack(side="right")
         ttk.Button(selection_box, text="Sélectionner la période", style="Ghost.TButton",
                    command=self.select_planning_period).pack(side="right", padx=4)
+        self._planning_sel_label.pack(side="left", padx=8, fill="x", expand=True)
         self._planning_update_selection_bar()
         # Table de la période.
         columns = [("check", "", 34, "center"), ("date", "Date", 80, "w"),
@@ -5470,8 +6356,7 @@ class GestionPlusApp:
         for i, slot in enumerate(slots):
             partner = self.dossier.partner(slot.get("client_id")) or {}
             item = self.dossier.item(slot.get("item_id")) or {}
-            amount = (self.dossier.planning_invoice_quantity(slot)
-                      * parse_number(slot.get("unit_price")))
+            amount = self.dossier.planning_slot_net_amount(slot)
             invoice = slot.get("invoice_number") or (
                 "À facturer" if self.dossier.planning_invoice_selection(
                     [slot.get("id")]).get("eligible") else "—")
@@ -5503,7 +6388,7 @@ class GestionPlusApp:
         self._planning_period_summary = tk.Label(
             foot, text=(f"{len(slots)} créneau(x) · "
                         f"{number_fr(sum(self.dossier.planning_duration_hours(s) for s in slots), 1)} h · "
-                        f"{money(sum(self.dossier.planning_invoice_quantity(s) * parse_number(s.get('unit_price')) for s in slots))} HT · "
+                        f"{money(sum(self.dossier.planning_slot_net_amount(s) for s in slots))} HT · "
                         f"{len(bound.get('groups', {}))} client(s)"),
             bg=CARD_ALT, fg=MUTED, font=_font(8), padx=10, pady=6)
         self._planning_period_summary.pack(side="left")
@@ -5553,8 +6438,7 @@ class GestionPlusApp:
             slots = [r["slot"] for r in rows]
         hours = sum(self.dossier.planning_duration_hours(s) for s in slots
                     if s.get("status") != "Annulé")
-        total = sum(self.dossier.planning_invoice_quantity(s)
-                    * parse_number(s.get("unit_price")) for s in slots)
+        total = sum(self.dossier.planning_slot_net_amount(s) for s in slots)
         try:
             self._planning_footer.configure(
                 text=(f"{len(slots)} créneau(x) · {number_fr(hours, 1)} h · "
@@ -5954,6 +6838,9 @@ class GestionPlusApp:
         selected_ids = self._planning_selection_ids()
         if len(selected_ids) > 1 and sid in selected_ids:
             menu.add_command(
+                label=f"Modifier la sélection ({len(selected_ids)} créneaux)…",
+                command=self.open_planning_bulk_edit_form)
+            menu.add_command(
                 label=f"Facturer la sélection ({len(selected_ids)} créneaux)",
                 command=lambda: self._planning_confirm_invoice(selected_ids))
         if not slot.get("invoice_id") and slot.get("status") != "Annulé":
@@ -6250,6 +7137,226 @@ class GestionPlusApp:
         }
         return win
 
+    def open_planning_bulk_edit_form(self):
+        """Modifie en masse le statut, le formateur, le produit ou le client.
+
+        Demande de la personne (2026) : cocher plusieurs créneaux dans
+        l'agenda puis changer d'un coup leur statut, leur formateur, leur
+        produit / service ou leur client. Seuls les champs cochés sont
+        appliqués ; les dates, horaires, notes et montants restent inchangés.
+        Les conflits sont annoncés une seule fois avant l'application.
+        """
+        slots = self._planning_selected_slots()
+        if not slots:
+            self.toast("Cochez d'abord les créneaux à modifier.", "info")
+            return None
+        slot_ids = [slot.get("id") for slot in slots]
+        win, body, footer = self._form_window(
+            "Modifier plusieurs créneaux",
+            f"{len(slots)} créneau(x) sélectionné(s) · cochez les champs à appliquer",
+            900, 660, "calendar", ORANGE)
+        # Rappel de ce qui est sélectionné : la personne voit les créneaux
+        # qu'elle s'apprête à modifier, sans revenir à l'agenda.
+        preview = tk.Frame(body, bg=CARD, highlightbackground=BORDER,
+                           highlightthickness=1)
+        preview.pack(fill="x")
+        tk.Label(preview, text=f"{len(slots)} créneau(x) sélectionné(s)",
+                 bg=CARD, fg=TEXT, font=_font(11, True)).pack(
+                     anchor="w", padx=12, pady=(9, 2))
+        for slot in slots[:6]:
+            partner = self.dossier.partner(slot.get("client_id")) or {}
+            item = self.dossier.item(slot.get("item_id")) or {}
+            tk.Label(
+                preview,
+                text=(f"{slot.get('number', '')} · {fr_date(slot.get('date'))} "
+                      f"{slot.get('start', '')}–{slot.get('end', '')} · "
+                      f"{partner.get('name', slot.get('client_id', ''))} · "
+                      f"{item.get('caption', slot.get('item_id', ''))} · "
+                      f"{slot.get('status', '')}"),
+                bg=CARD, fg=MUTED, font=_font(8), anchor="w").pack(
+                    anchor="w", padx=16)
+        if len(slots) > 6:
+            tk.Label(preview, text=f"… et {len(slots) - 6} autre(s) créneau(x)",
+                     bg=CARD, fg="#9AA8B7", font=_font(8)).pack(
+                         anchor="w", padx=16, pady=(0, 6))
+        else:
+            tk.Frame(preview, bg=CARD, height=6).pack(fill="x")
+
+        fields = tk.Frame(body, bg=CARD, highlightbackground=BORDER,
+                          highlightthickness=1)
+        fields.pack(fill="x", pady=(8, 0))
+        tk.Label(fields, text="Champs à modifier", bg=CARD, fg=TEXT,
+                 font=_font(11, True)).pack(anchor="w", padx=12, pady=(9, 0))
+        tk.Label(fields, text=("Seuls les champs cochés changent. Les dates, horaires, "
+                               "notes et montants sont conservés."),
+                 bg=CARD, fg=MUTED, font=_font(8)).pack(anchor="w", padx=12,
+                                                        pady=(2, 4))
+
+        def common(key):
+            values = {str(slot.get(key) or "") for slot in slots}
+            return values.pop() if len(values) == 1 else ""
+
+        def same(key):
+            return len({str(slot.get(key) or "") for slot in slots}) == 1
+
+        statuses = list(model.PLANNING_STATUSES)
+        status_var = tk.StringVar(
+            value=common("status") or str(slots[0].get("status") or "Réservé"))
+        colleagues = self._planning_colleagues()
+        none_label = "Aucun (non affecté)"
+        colleague_values = [none_label] + colleagues
+        colleague_var = tk.StringVar(
+            value=common("colleague") or none_label)
+        item_values = list(dict.fromkeys(
+            [self._planning_item_label(it["id"]) for it in self._planning_items()]
+            + [self._planning_item_label(slot.get("item_id"))
+               for slot in slots if slot.get("item_id")]))
+        common_item = common("item_id")
+        item_var = tk.StringVar(
+            value=(self._planning_item_label(common_item) if common_item
+                   else self._planning_item_label(slots[0].get("item_id"))))
+        client_values = list(dict.fromkeys(
+            [self._planning_client_label(p["id"]) for p in self._planning_clients()]
+            + [self._planning_client_label(slot.get("client_id"))
+               for slot in slots if slot.get("client_id")]))
+        common_client = common("client_id")
+        client_var = tk.StringVar(
+            value=(self._planning_client_label(common_client) if common_client
+                   else self._planning_client_label(slots[0].get("client_id"))))
+
+        status_apply = tk.BooleanVar(value=False)
+        colleague_apply = tk.BooleanVar(value=False)
+        item_apply = tk.BooleanVar(value=False)
+        client_apply = tk.BooleanVar(value=False)
+
+        def add_row(title, apply_var, value_var, values, hint_text):
+            row = tk.Frame(fields, bg=CARD)
+            row.pack(fill="x", padx=12, pady=4)
+            combo = ttk.Combobox(row, textvariable=value_var, values=values,
+                                 state="disabled", width=46, font=_font(9))
+
+            def toggle():
+                try:
+                    combo.configure(state=("readonly" if apply_var.get()
+                                           else "disabled"))
+                except tk.TclError:
+                    pass
+
+            ttk.Checkbutton(row, text=title, variable=apply_var,
+                            command=toggle).pack(side="left")
+            combo.pack(side="left", padx=(8, 8))
+            tk.Label(row, text=hint_text, bg=CARD, fg="#9AA8B7",
+                     font=_font(7)).pack(side="left")
+            return combo
+
+        add_row("Statut", status_apply, status_var, statuses,
+                f"actuel : {status_var.get()}" if same("status")
+                else "actuels : plusieurs")
+        add_row("Formateur", colleague_apply, colleague_var, colleague_values,
+                f"actuel : {colleague_var.get()}" if same("colleague")
+                else "actuels : plusieurs")
+        add_row("Produit / service", item_apply, item_var, item_values,
+                "le prix de vente du produit choisi est repris")
+        add_row("Client", client_apply, client_var, client_values,
+                "la réservation est déplacée vers ce client")
+
+        def apply():
+            try:
+                changes = {}
+                if status_apply.get():
+                    changes["status"] = status_var.get()
+                if colleague_apply.get():
+                    label = colleague_var.get()
+                    changes["colleague"] = ("" if label == none_label else label)
+                if item_apply.get():
+                    changes["item_id"] = item_var.get().split(" — ")[0].strip()
+                if client_apply.get():
+                    changes["client_id"] = client_var.get().split(" — ")[0].strip()
+            except tk.TclError:
+                return
+            if not changes:
+                self.toast("Cochez au moins un champ à modifier.", "info")
+                return
+            if "item_id" in changes and not self.dossier.item(changes["item_id"]):
+                messagebox.showwarning(
+                    "Modifier plusieurs créneaux",
+                    "Sélectionnez un produit ou un service.", parent=win)
+                return
+            if "client_id" in changes and not self.dossier.partner(
+                    changes["client_id"]):
+                messagebox.showwarning(
+                    "Modifier plusieurs créneaux",
+                    "Sélectionnez un client.", parent=win)
+                return
+            conflicts = self.dossier.planning_bulk_conflicts(slot_ids, changes)
+            force = False
+            if conflicts:
+                unique = list(dict.fromkeys(
+                    conflict.get("message", "") for conflict in conflicts))
+                if not messagebox.askyesno(
+                        "Conflits de réservation",
+                        "Ces modifications créent des conflits :\n\n"
+                        + "\n".join("• " + text for text in unique[:8])
+                        + "\n\nAppliquer quand même ? Les conflits resteront "
+                          "signalés dans l'agenda.",
+                        parent=win):
+                    return
+                force = True
+            saved = 0
+            errors = []
+            new_item = self.dossier.item(changes.get("item_id")) or {}
+            for slot in slots:
+                if all(str(slot.get(key) or "") == str(value or "")
+                       for key, value in changes.items()):
+                    continue
+                payload = dict(slot)
+                payload.update(changes)
+                if ("item_id" in changes
+                        and changes["item_id"] != str(slot.get("item_id") or "")
+                        and new_item):
+                    # Comme la fiche d'un créneau : changer de produit
+                    # reprend le prix de vente du nouveau produit, sans
+                    # toucher à la quantité déjà saisie.
+                    payload["unit_price"] = new_item.get("sale_price_ht", 0)
+                ok, message, _sid = self.dossier.save_planning_slot(
+                    payload, slot.get("id"), force=force)
+                if ok:
+                    saved += 1
+                else:
+                    errors.append(f"{slot.get('number', '')} : {message}")
+            if errors:
+                messagebox.showerror(
+                    "Modifier plusieurs créneaux",
+                    f"{saved} créneau(x) modifié(s).\n\n"
+                    + "\n".join(errors[:8]), parent=win)
+                if not saved:
+                    return
+            win.destroy()
+            self._planning_refresh()
+            if saved:
+                self.toast(f"{saved} créneau(x) modifié(s).", "ok")
+            else:
+                self.toast("Aucun créneau à modifier : les valeurs sont déjà "
+                           "celles choisies.", "info")
+
+        ttk.Button(footer, text=f"Appliquer aux {len(slots)} créneaux",
+                   style="Accent.TButton", command=apply).pack(
+                       side="right", padx=(4, 16), pady=10)
+        ttk.Button(footer, text="Annuler", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", padx=4, pady=10)
+        tk.Label(footer, text=("Un créneau déjà facturé refuse un changement de "
+                               "client ou de produit."),
+                 bg=CARD, fg=MUTED, font=_font(8)).pack(side="left", padx=14)
+        win._compta_bulk_edit = {
+            "slots": slots, "ids": list(slot_ids),
+            "status_apply": status_apply, "status": status_var,
+            "colleague_apply": colleague_apply, "colleague": colleague_var,
+            "item_apply": item_apply, "item": item_var,
+            "client_apply": client_apply, "client": client_var,
+            "apply": apply, "none_label": none_label,
+        }
+        return win
+
     def open_planning_slot_form(self, slot_id=None, defaults=None):
         slot = self.dossier.planning_slot(slot_id) if slot_id else None
         is_new = slot is None
@@ -6302,6 +7409,9 @@ class GestionPlusApp:
         location_var = tk.StringVar(value=slot.get("location", ""))
         quantity_var = tk.StringVar(value=number_fr(slot.get("quantity") or 0, 2))
         price_var = tk.StringVar(value=number_fr(slot.get("unit_price") or 0, 2))
+        cost_var = tk.StringVar(
+            value=("" if slot.get("hourly_cost") in (None, "")
+                   else number_fr(slot.get("hourly_cost"), 2)))
         source_var = tk.StringVar(
             value=("Durée réalisée" if slot.get("quantity_source") == "achieved"
                    else "Durée prévue"))
@@ -6494,10 +7604,24 @@ class GestionPlusApp:
                                    hint="règle ScheduleEvent")
         achieved_field = self._field(tab2, "Durée réalisée (h)", achieved_var, 3, 1,
                                      hint="si différente de la durée prévue")
+        auto_line = tk.Frame(tab2, bg=CARD)
+        auto_line.grid(row=4, column=0, columnspan=2, sticky="w", padx=16, pady=(4, 0))
         auto_check = ttk.Checkbutton(
-            tab2, text="Calculer la quantité à partir de la durée choisie",
+            auto_line, text="Calculer la quantité à partir de la durée choisie",
             variable=auto_qty_var)
-        auto_check.grid(row=4, column=0, columnspan=2, sticky="w", padx=16, pady=(4, 0))
+        auto_check.pack(side="left")
+        # Coût horaire : HourlyCostPrice est un decimal? de l'original. Vide
+        # signifie « non connu » et laisse CostAmount / PredictedCostAmount
+        # nuls, comme UpdateCostAmount 0x060100C1.
+        tk.Label(auto_line, text="Coût horaire (€)", bg=CARD, fg=MUTED,
+                 font=_font(8)).pack(side="left", padx=(18, 4))
+        cost_entry = tk.Entry(auto_line, textvariable=cost_var, width=10,
+                              bg=WHITE, fg=TEXT, relief="flat",
+                              highlightbackground=BORDER, highlightthickness=1,
+                              justify="right", font=_font(9))
+        cost_entry.pack(side="left")
+        tk.Label(auto_line, text="vide = coût non connu", bg=CARD, fg="#9AA8B7",
+                 font=_font(7)).pack(side="left", padx=(6, 0))
         self._field(tab2, "Statut du créneau", status_var, 5, 0, kind="combo",
                     values=model.PLANNING_STATUSES)
         if is_new:
@@ -6554,7 +7678,7 @@ class GestionPlusApp:
         if slot.get("invoice_id"):
             for widget in (date_field, start_field, end_field, client_field,
                            item_field, quantity_field, price_field, source_field,
-                           achieved_field, auto_check, alarm_check,
+                           achieved_field, auto_check, cost_entry, alarm_check,
                            alarm_value_widget, alarm_type_widget):
                 try:
                     widget.configure(state="disabled")
@@ -6605,10 +7729,17 @@ class GestionPlusApp:
             ht = qty * price
             ttc = ht * (1 + vat / 100.0)
             dur = current_duration()
+            cost_text = ""
+            if str(cost_var.get()).strip():
+                hourly_cost = parse_number(cost_var.get())
+                # Formules de l'original : le coût de la quantité et le coût
+                # prévu de la durée, tous deux Quantity/Heures × Coût horaire.
+                cost_text = (f" · Coût quantité {money(qty * hourly_cost)}"
+                             f" · Coût prévu {money(dur * hourly_cost)}")
             summary.configure(
                 text=(f"Durée {number_fr(dur, 2)} h · Quantité {number_fr(qty, 2)} · "
                       f"Montant HT {money(ht)} · TVA {number_fr(vat, 1)} % · "
-                      f"TTC {money(ttc)}"))
+                      f"TTC {money(ttc)}{cost_text}"))
             if item is None:
                 return
         def update_recap(*_):
@@ -6652,7 +7783,7 @@ class GestionPlusApp:
                     text="Renseignez une date et une heure de début valides "
                          "pour calculer le rappel.")
 
-        for var in (start_var, end_var, quantity_var, price_var):
+        for var in (start_var, end_var, quantity_var, price_var, cost_var):
             var.trace_add("write", update_summary)
         for var in (client_var, item_var, date_var, start_var, end_var):
             var.trace_add("write", update_recap)
@@ -6713,6 +7844,7 @@ class GestionPlusApp:
                 "event_type": type_var.get(), "mode": mode_var.get(),
                 "location": location_var.get(), "notes": notes_text.get("1.0", "end-1c"),
                 "quantity": quantity_var.get(), "unit_price": price_var.get(),
+                "hourly_cost": cost_var.get(),
                 "quantity_source": ("achieved"
                                     if source_var.get() == "Durée réalisée"
                                     else "planned"),
@@ -6796,6 +7928,7 @@ class GestionPlusApp:
             "date": date_var, "start": start_var, "end": end_var,
             "client": client_var, "item": item_var, "colleague": colleague_var,
             "status": status_var, "quantity": quantity_var, "price": price_var,
+            "hourly_cost": cost_var,
             "repeat": repeat_var, "to_invoice": to_invoice_var,
             "quantity_source": source_var, "achieved_hours": achieved_var,
             "quantity_from_duration": auto_qty_var,
@@ -6941,7 +8074,7 @@ class GestionPlusApp:
     def _planning_subcontract_choice(self, report):
         """Demande qui est le sous-traitant et qui est le donneur d'ordres.
 
-        Par défaut le client est le donneur d'ordres et Compta Plus est le
+        Par défaut le client est le donneur d'ordres et Gestion Plus est le
         sous-traitant ; le choix inverse reste possible et peut être mémorisé
         sur la fiche du client.
         """
@@ -6953,7 +8086,7 @@ class GestionPlusApp:
             names.append(partner.get("name") or client_id)
         client_label = names[0] if len(names) == 1 else f"les {len(names)} clients concernés"
         company_name = ((self.dossier.settings.get("company") or {}).get("name")
-                        or "Compta Plus")
+                        or "Gestion Plus")
         win = tk.Toplevel(self.root)
         win.title("Contrat de sous-traitance — qui fait quoi ?")
         win.transient(self.root)
@@ -7113,8 +8246,7 @@ class GestionPlusApp:
                  "« Réalisé » (clic droit) pour le préparer."),
                 parent=self.root)
             return
-        total = sum(self.dossier.planning_invoice_quantity(s)
-                    * parse_number(s.get("unit_price")) for s in pending)
+        total = sum(self.dossier.planning_slot_net_amount(s) for s in pending)
         clients = {s.get("client_id") for s in pending}
         if not messagebox.askyesno(
                 "Facturer les sessions",
@@ -7427,7 +8559,7 @@ class GestionPlusApp:
                     partner.get("name", slot.get("client_id", "")),
                     item.get("caption", slot.get("item_id", "")),
                     number_fr(qty, 2),
-                    money(qty * parse_number(slot.get("unit_price")))),
+                    money(self.dossier.planning_slot_net_amount(slot))),
                     tags=["odd" if i % 2 else "even"])
             count = len(report["eligible"])
             preview_title.configure(
@@ -7506,11 +8638,16 @@ class GestionPlusApp:
         if not slots:
             self.toast("Aucun créneau à exporter.", "info")
             return
-        path = filedialog.asksaveasfilename(
-            parent=self.root, title="Exporter la planification vers Excel",
-            defaultextension=".xlsx", initialfile="planification-compta-plus.xlsx",
-            filetypes=[("Classeur Excel", "*.xlsx"), ("Fichier CSV", "*.csv"),
-                       ("Tous les fichiers", "*.*")])
+        try:
+            path = self._calendar_run(
+                filedialog.asksaveasfilename,
+                title="Exporter la planification vers Excel",
+                defaultextension=".xlsx",
+                initialfile="planification-compta-plus.xlsx",
+                filetypes=[("Classeur Excel", "*.xlsx"), ("Fichier CSV", "*.csv"),
+                           ("Tous les fichiers", "*.*")])
+        except Exception as exc:
+            return self._calendar_error("Export de la planification", exc)
         if not path:
             return
         headers = ["Numéro", "Date", "Début", "Fin", "Durée (h)",
@@ -7616,9 +8753,10 @@ class GestionPlusApp:
             "Agenda & synchronisation",
             "iCalendar pour Google Agenda, Outlook et Apple Calendrier, "
             "CSV Google et dossier partagé",
-            900, 790, "calendar", BLUE)
+            900, 790, "calendar", BLUE, modal=False)
         self._calendar_dialog = win
         win.protocol("WM_DELETE_WINDOW", lambda: self._close_calendar_dialog(win))
+        is_mac = sys.platform == "darwin"
 
         def close_dialog():
             self._close_calendar_dialog(win)
@@ -7626,7 +8764,7 @@ class GestionPlusApp:
         intro = tk.Frame(body, bg=BLUE_SOFT, highlightbackground="#C9DAFF",
                          highlightthickness=1)
         intro.pack(fill="x", pady=(0, 9))
-        tk.Label(intro, text=("Vos créneaux restent dans Compta Plus. L'agenda "
+        tk.Label(intro, text=("Vos créneaux restent dans Gestion Plus. L'agenda "
                               "exporté est un fichier standard, lisible par Google "
                               "Agenda, Outlook / 365, Apple Calendrier et Thunderbird."),
                  bg=BLUE_SOFT, fg=NAVY, font=_font(8), wraplength=820,
@@ -7656,7 +8794,41 @@ class GestionPlusApp:
             ttk.Button(line, text=button, style="Ghost.TButton",
                        command=command).pack(side="right", padx=(8, 0))
 
-        export = section("1 · Exporter vers un agenda",
+        if is_mac:
+            mac = section("1 · Calendrier sur ce Mac",
+                          "L'abonnement fait apparaître les créneaux dans Calendrier "
+                          "et Calendrier les actualise seul, sans compte ni envoi "
+                          "sur Internet.")
+            action_row(mac, "Abonnement automatique",
+                       "Ouvre Calendrier avec l'adresse locale du planning. "
+                       "Confirmez l'abonnement une fois : les nouveaux créneaux et "
+                       "les changements d'horaires suivront ensuite.",
+                       "S'abonner…", self.subscribe_apple_calendar)
+            action_row(mac, "Envoyer la planification maintenant",
+                       "Ouvre Calendrier avec un fichier .ics à importer tout de "
+                       "suite, sans passer par un dossier partagé.",
+                       "Envoyer…", self.send_to_apple_calendar)
+            feed_line = tk.Frame(mac, bg=CARD_ALT, highlightbackground=BORDER,
+                                 highlightthickness=1)
+            feed_line.pack(fill="x", padx=12, pady=(2, 8))
+            self._calendar_feed_var = tk.StringVar(value="")
+            tk.Label(feed_line, textvariable=self._calendar_feed_var, bg=CARD_ALT,
+                     fg=TEXT, font=_font(7), anchor="w", justify="left",
+                     wraplength=610).pack(side="left", fill="x", expand=True,
+                                          padx=8, pady=6)
+            ttk.Button(feed_line, text="Copier l'adresse", style="Ghost.TButton",
+                       command=self.copy_calendar_feed_url).pack(side="right",
+                                                                padx=(4, 8), pady=4)
+            feed = getattr(self, "_calendar_feed", None)
+            if feed is not None and feed.running:
+                self._calendar_feed_var.set("Abonnement actif : " + feed.webcal_url)
+            else:
+                self._calendar_feed_var.set(
+                    "Aucun abonnement pour l'instant. « S'abonner » crée "
+                    "l'adresse locale et l'ouvre dans Calendrier.")
+
+        export_number = 2 if is_mac else 1
+        export = section(f"{export_number} · Exporter vers un agenda",
                           "Le fichier est écrit sur cet ordinateur ; aucune donnée n'est envoyée.")
         action_row(export, "iCalendar (.ics) — recommandé",
                    "Format commun à Google Agenda, Outlook, Apple Calendrier, "
@@ -7676,7 +8848,8 @@ class GestionPlusApp:
                    "pour Excel, LibreOffice ou un tableur en ligne.",
                    "Exporter", self.export_planning)
 
-        sync = section("2 · Importer et synchroniser",
+        sync_number = 3 if is_mac else 2
+        sync = section(f"{sync_number} · Importer et synchroniser",
                        "Les modifications faites dans l'agenda externe sont reprises "
                        "par UID. Un créneau déjà facturé n'est jamais modifié.")
         action_row(sync, "Importer un fichier .ics",
@@ -7687,26 +8860,54 @@ class GestionPlusApp:
                    "Agenda Google publié (adresse secrète au format iCal), flux "
                    "Outlook ou CalDAV accessible en lecture : l'application "
                    "télécharge l'agenda puis le fusionne.",
-                   "Saisir l'adresse…", self.import_planning_url)
+                   "Saisir l'adresse…", self._calendar_show_url_bar)
         action_row(sync, "Synchroniser un dossier partagé",
                    "Déposez compta-plus-planning.ics dans un dossier Google Drive, "
-                   "OneDrive, Dropbox ou réseau : Compta Plus le relit puis le "
+                   "OneDrive, Dropbox ou réseau : Gestion Plus le relit puis le "
                    "réécrit à chaque synchronisation.",
                    "Choisir un dossier…", self.sync_planning_folder)
 
-        link_box = tk.Frame(body, bg=CARD_ALT, highlightbackground=BORDER,
-                            highlightthickness=1)
-        link_box.pack(fill="x", pady=(0, 7))
-        link_inner = tk.Frame(link_box, bg=CARD_ALT)
-        link_inner.pack(fill="x", padx=12, pady=8)
-        tk.Label(link_inner, text="Ouvrir un agenda en ligne", bg=CARD_ALT,
-                 fg=TEXT, font=_font(8, True)).pack(side="left")
-        ttk.Button(link_inner, text="Google Agenda", style="Ghost.TButton",
-                   command=lambda: webbrowser.open("https://calendar.google.com/")
-                   ).pack(side="right", padx=3)
-        ttk.Button(link_inner, text="Outlook", style="Ghost.TButton",
-                   command=lambda: webbrowser.open("https://outlook.live.com/calendar/")
-                   ).pack(side="right", padx=3)
+        # Saisie de l'adresse dans la fenêtre elle-même : sur macOS, une boîte
+        # simpledialog ouverte par-dessus une fenêtre déjà modale disparaît
+        # parfois complètement (bug de focus de Tk Aqua).
+        self._calendar_url_var = tk.StringVar()
+        self._calendar_url_frame = tk.Frame(sync, bg=CARD_ALT,
+                                            highlightbackground=BORDER,
+                                            highlightthickness=1)
+        url_inner = tk.Frame(self._calendar_url_frame, bg=CARD_ALT)
+        url_inner.pack(fill="x", padx=9, pady=7)
+        tk.Label(url_inner, text="Adresse iCalendar", bg=CARD_ALT, fg=TEXT,
+                 font=_font(8, True)).pack(anchor="w")
+        url_entry = ttk.Entry(url_inner, textvariable=self._calendar_url_var)
+        url_entry.pack(fill="x", pady=(3, 5))
+        url_buttons = tk.Frame(url_inner, bg=CARD_ALT)
+        url_buttons.pack(fill="x")
+        self._calendar_url_entry = url_entry
+        ttk.Button(url_buttons, text="Annuler", style="Ghost.TButton",
+                   command=self._calendar_hide_url_bar).pack(side="right", padx=3)
+        ttk.Button(url_buttons, text="Importer", style="Accent.TButton",
+                   command=self._calendar_submit_url).pack(side="right", padx=3)
+        self._calendar_url_hint = tk.StringVar(
+            value="Collez l'adresse secrète iCal de Google Agenda, un flux Outlook "
+                  "ou une adresse webcal://.")
+        tk.Label(url_inner, textvariable=self._calendar_url_hint, bg=CARD_ALT,
+                 fg=MUTED, font=_font(7), anchor="w", justify="left",
+                 wraplength=790).pack(anchor="w", pady=(4, 0))
+
+        if not is_mac:
+            link_box = tk.Frame(body, bg=CARD_ALT, highlightbackground=BORDER,
+                                highlightthickness=1)
+            link_box.pack(fill="x", pady=(0, 7))
+            link_inner = tk.Frame(link_box, bg=CARD_ALT)
+            link_inner.pack(fill="x", padx=12, pady=8)
+            tk.Label(link_inner, text="Ouvrir un agenda en ligne", bg=CARD_ALT,
+                     fg=TEXT, font=_font(8, True)).pack(side="left")
+            ttk.Button(link_inner, text="Google Agenda", style="Ghost.TButton",
+                       command=lambda: webbrowser.open("https://calendar.google.com/")
+                       ).pack(side="right", padx=3)
+            ttk.Button(link_inner, text="Outlook", style="Ghost.TButton",
+                       command=lambda: webbrowser.open("https://outlook.live.com/calendar/")
+                       ).pack(side="right", padx=3)
 
         status_box = tk.Frame(body, bg=CARD_ALT, highlightbackground=BORDER,
                               highlightthickness=1)
@@ -7719,6 +8920,10 @@ class GestionPlusApp:
             stamp = str(sync_info["last_sync"])[:16].replace("T", " ")
             self._calendar_status_var.set(
                 f"Dernière synchronisation : {stamp} · {sync_info.get('folder', '')}")
+        elif is_mac and getattr(self, "_calendar_feed", None) is not None:
+            self._calendar_status_var.set(
+                "Abonnement Calendrier actif. Cliquez sur « S'abonner » pour "
+                "ouvrir l'adresse dans Calendrier.")
         else:
             self._calendar_status_var.set(
                 "Aucun échange pour l'instant. Exportez un .ics ou choisissez un "
@@ -7737,7 +8942,12 @@ class GestionPlusApp:
             "import": self.import_planning_ics,
             "import_url": self.import_planning_url,
             "sync": self.sync_planning_folder,
+            "subscribe": self.subscribe_apple_calendar,
+            "apple": self.send_to_apple_calendar,
+            "feed_url": self.copy_calendar_feed_url,
         }
+        if is_mac:
+            self.root.after(50, lambda: self._refresh_calendar_feed_label())
         return win
 
     def _close_calendar_dialog(self, win):
@@ -7750,10 +8960,294 @@ class GestionPlusApp:
         except tk.TclError:
             pass
         self._calendar_dialog = None
+        self._calendar_url_frame = None
+        self._calendar_url_entry = None
+        self._calendar_feed_var = None
+
+    # -- fenêtres de dialogue : compatibilité macOS ----------------------
+    def _calendar_window(self):
+        win = getattr(self, "_calendar_dialog", None)
+        try:
+            if win is not None and win.winfo_exists():
+                return win
+        except tk.TclError:
+            pass
+        return None
+
+    def _calendar_parent(self):
+        """Fenêtre à donner comme parent aux sélecteurs du système.
+
+        Sur macOS, un sélecteur natif attaché à la fenêtre principale derrière
+        une fenêtre modale peut rester inerte. On l'attache donc à la fenêtre
+        Agenda elle-même.
+        """
+        return self._calendar_window() or self.root
+
+    def _calendar_focus(self):
+        win = self._calendar_window()
+        if win is None:
+            return
+        try:
+            win.update_idletasks()
+            win.lift()
+            win.focus_force()
+        except tk.TclError:
+            pass
+
+    def _calendar_run(self, function, **options):
+        """Ouvre un dialogue système sans grab résiduel, puis rend le focus.
+
+        Le grab d'une fenêtre Tk retient les évènements sur macOS ; on le
+        relâche juste le temps du sélecteur natif, et on le rend ensuite.
+        """
+        parent = self._calendar_parent()
+        options.setdefault("parent", parent)
+        grabbed = None
+        try:
+            if parent is not self.root and parent.grab_current() is parent:
+                parent.grab_release()
+                grabbed = parent
+        except tk.TclError:
+            grabbed = None
+        try:
+            return function(**options)
+        finally:
+            if grabbed is not None:
+                try:
+                    grabbed.grab_set()
+                except tk.TclError:
+                    pass
+            try:
+                self.root.update_idletasks()
+            except tk.TclError:
+                pass
+            self._calendar_focus()
+            self._refresh_calendar_feed_label()
+
+    def _calendar_error(self, title, exc):
+        message = str(exc) or title
+        try:
+            messagebox.showerror(title, message, parent=self._calendar_parent())
+        except tk.TclError:
+            pass
+        self._set_calendar_status(f"{title} : {message}")
+        return None
+
+    def _calendar_show_url_bar(self):
+        bar = getattr(self, "_calendar_url_frame", None)
+        if bar is None:
+            # Appel hors de la fenêtre Agenda (script, test) : on garde
+            # l'ancien dialogue simple, avec le focus restauré ensuite.
+            return self.import_planning_url()
+        try:
+            clip = self.root.clipboard_get()
+        except tk.TclError:
+            clip = ""
+        if clip and clip.strip().lower().startswith(
+                ("http://", "https://", "webcal://")):
+            self._calendar_url_var.set(clip.strip())
+        bar.pack(fill="x", padx=12, pady=(0, 8))
+        try:
+            self._calendar_url_entry.focus_set()
+            self._calendar_url_entry.selection_range(0, "end")
+        except (AttributeError, tk.TclError):
+            pass
+        return None
+
+    def _calendar_hide_url_bar(self):
+        bar = getattr(self, "_calendar_url_frame", None)
+        if bar is not None:
+            try:
+                bar.pack_forget()
+            except tk.TclError:
+                pass
+
+    def _calendar_submit_url(self):
+        url = self._calendar_url_var.get().strip()
+        if not url:
+            self._calendar_url_hint.set(
+                "Collez une adresse http(s):// ou webcal:// avant d'importer.")
+            return None
+        report = self.import_planning_url(url)
+        if report is not None and not report.get("errors"):
+            self._calendar_hide_url_bar()
+        return report
+
+    # -- abonnement Calendrier (macOS) -----------------------------------
+    def _calendar_sync_info(self):
+        info = self.dossier.data.get("calendar_sync")
+        if not isinstance(info, dict):
+            info = {}
+            self.dossier.data["calendar_sync"] = info
+        return info
+
+    def _ensure_calendar_feed(self, notify=True):
+        """Démarre (ou réutilise) le petit serveur iCalendar local."""
+        if sys.platform != "darwin":
+            return None
+        feed = getattr(self, "_calendar_feed", None)
+        if feed is not None and feed.running:
+            return feed
+        info = self._calendar_sync_info()
+        token = str(info.get("feed_token") or "")
+        try:
+            port = int(info.get("feed_port") or 8767)
+        except (TypeError, ValueError):
+            port = 8767
+        feed = calendar_sync.CalendarFeed(
+            lambda: self.dossier.planning_export_ics(), token=token or None)
+        try:
+            feed.start(port)
+        except OSError:
+            try:
+                feed.start(0)
+            except OSError as exc:
+                if notify:
+                    self._calendar_error(
+                        "Abonnement Calendrier",
+                        "Impossible de publier l'agenda local : " + str(exc))
+                return None
+        info["feed_token"] = feed.token
+        info["feed_port"] = feed.port
+        info["feed_enabled"] = True
+        try:
+            self.dossier.save()
+        except Exception:
+            pass
+        self._calendar_feed = feed
+        try:
+            self.root.after(30, self._refresh_calendar_feed_label)
+        except tk.TclError:
+            pass
+        if notify and port and feed.port != port:
+            self.toast("Le port 8767 était occupé : nouvelle adresse d'abonnement.",
+                       "info")
+        return feed
+
+    def _restore_calendar_feed(self):
+        """Relance l'abonnement au démarrage, s'il avait été activé."""
+        if sys.platform != "darwin" or self.screenshot_mode:
+            return
+        info = self.dossier.data.get("calendar_sync") or {}
+        if info.get("feed_enabled"):
+            self._ensure_calendar_feed(notify=False)
+
+    def _refresh_calendar_feed_label(self):
+        var = getattr(self, "_calendar_feed_var", None)
+        if var is None:
+            return
+        feed = getattr(self, "_calendar_feed", None)
+        try:
+            if feed is not None and feed.running:
+                var.set("Abonnement actif : " + feed.webcal_url
+                        + "  ·  Gestion Plus doit rester ouvert pour les mises à jour.")
+            else:
+                var.set("Aucun abonnement pour l'instant. « S'abonner » crée "
+                        "l'adresse locale et l'ouvre dans Calendrier.")
+        except tk.TclError:
+            pass
+
+    def subscribe_apple_calendar(self):
+        """Ouvre Calendrier sur l'adresse d'abonnement locale (Mac)."""
+        if sys.platform != "darwin":
+            self.toast("L'abonnement Calendrier est disponible sur Mac.", "info")
+            return None
+        try:
+            feed = self._ensure_calendar_feed()
+            if feed is None:
+                return None
+            url = feed.webcal_url
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(url)
+            except tk.TclError:
+                pass
+            result = None
+            for command in (["open", url],
+                            ["open", "-b", "com.apple.iCal", url]):
+                try:
+                    result = subprocess.run(command, capture_output=True,
+                                            text=True, timeout=20)
+                except (OSError, subprocess.SubprocessError):
+                    result = None
+                    continue
+                if result.returncode == 0:
+                    break
+            opened = bool(result is not None and result.returncode == 0)
+            self._refresh_calendar_feed_label()
+            if opened:
+                self.toast("Calendrier va demander de confirmer l'abonnement "
+                           "(l'adresse est aussi dans le presse-papiers).")
+            else:
+                messagebox.showinfo(
+                    "Abonnement Calendrier",
+                    "Ouvrez Calendrier → Fichier → Nouvel abonnement au calendrier, "
+                    "puis collez l'adresse copiée :\n\n" + url,
+                    parent=self._calendar_parent())
+            self._set_calendar_status(
+                "Abonnement Calendrier : " + url +
+                "\nCalendrier actualise l'agenda tant que Gestion Plus est ouvert. "
+                "Vous pouvez changer la fréquence dans Calendrier → Réglages.")
+            return url
+        except Exception as exc:
+            return self._calendar_error("Abonnement Calendrier", exc)
+
+    def copy_calendar_feed_url(self):
+        if sys.platform != "darwin":
+            self.toast("L'abonnement Calendrier est disponible sur Mac.", "info")
+            return None
+        try:
+            feed = self._ensure_calendar_feed()
+            if feed is None:
+                return None
+            url = feed.webcal_url
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(url)
+            except tk.TclError:
+                pass
+            self.toast("Adresse d'abonnement copiée : collez-la dans Calendrier.")
+            self._set_calendar_status("Adresse d'abonnement Calendrier : " + url)
+            return url
+        except Exception as exc:
+            return self._calendar_error("Abonnement Calendrier", exc)
+
+    def send_to_apple_calendar(self):
+        """Écrit un .ics et l'ouvre directement dans Calendrier (Mac)."""
+        if sys.platform != "darwin":
+            self.toast("L'envoi vers Calendrier est disponible sur Mac.", "info")
+            return None
+        try:
+            slots = self._planning_all_slots()
+            if not slots:
+                self.toast("Aucun créneau à envoyer.", "info")
+                return None
+            folder = os.path.join(model.data_dir(), "exports")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(
+                folder, "planification-%s.ics" % dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(self.dossier.planning_export_ics(slots))
+            result = subprocess.run(["open", "-b", "com.apple.iCal", path],
+                                    capture_output=True, text=True, timeout=20)
+            if result.returncode != 0:
+                result = subprocess.run(["open", path], capture_output=True,
+                                        text=True, timeout=20)
+            if result.returncode != 0:
+                raise RuntimeError((result.stderr or result.stdout or "").strip()
+                                   or "Calendrier n'a pas pu être ouvert.")
+            self.toast(f"Calendrier s'ouvre : confirmez l'ajout de {len(slots)} "
+                       "créneau(x).")
+            self._set_calendar_status(
+                f"Planification envoyée à Calendrier ({len(slots)} créneau(x)) : "
+                f"{os.path.basename(path)}")
+            return path
+        except Exception as exc:
+            return self._calendar_error("Envoi vers Calendrier", exc)
 
     def _calendar_export_path(self, title, extension, initialfile, filetypes):
-        return filedialog.asksaveasfilename(
-            parent=self.root, title=title, defaultextension=extension,
+        return self._calendar_run(
+            filedialog.asksaveasfilename, title=title, defaultextension=extension,
             initialfile=initialfile, filetypes=filetypes)
 
     def export_planning_ics(self, slots=None):
@@ -7761,18 +9255,17 @@ class GestionPlusApp:
         if not selected:
             self.toast("Aucun créneau à exporter.", "info")
             return None
-        path = self._calendar_export_path(
-            "Exporter l'agenda iCalendar", ".ics",
-            f"planification-{today():%Y%m%d}.ics",
-            [("Agenda iCalendar", "*.ics *.ical"), ("Tous les fichiers", "*.*")])
-        if not path:
-            return None
         try:
+            path = self._calendar_export_path(
+                "Exporter l'agenda iCalendar", ".ics",
+                f"planification-{today():%Y%m%d}.ics",
+                [("Agenda iCalendar", "*.ics *.ical"), ("Tous les fichiers", "*.*")])
+            if not path:
+                return None
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(self.dossier.planning_export_ics(selected))
-        except OSError as exc:
-            messagebox.showerror("Export impossible", str(exc), parent=self.root)
-            return None
+        except Exception as exc:
+            return self._calendar_error("Export de l'agenda", exc)
         message = (f"Agenda iCalendar exporté : {os.path.basename(path)} "
                    f"({len(selected)} créneau(x)).")
         self.toast(message)
@@ -7786,18 +9279,17 @@ class GestionPlusApp:
         if not selected:
             self.toast("Aucun créneau à exporter.", "info")
             return None
-        path = self._calendar_export_path(
-            "Exporter pour Google Agenda / Outlook", ".csv",
-            f"planification-google-{today():%Y%m%d}.csv",
-            [("Fichier CSV", "*.csv"), ("Tous les fichiers", "*.*")])
-        if not path:
-            return None
         try:
+            path = self._calendar_export_path(
+                "Exporter pour Google Agenda / Outlook", ".csv",
+                f"planification-google-{today():%Y%m%d}.csv",
+                [("Fichier CSV", "*.csv"), ("Tous les fichiers", "*.*")])
+            if not path:
+                return None
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(self.dossier.planning_export_google_csv(selected))
-        except OSError as exc:
-            messagebox.showerror("Export impossible", str(exc), parent=self.root)
-            return None
+        except Exception as exc:
+            return self._calendar_error("Export Google Agenda", exc)
         message = (f"CSV Google Agenda exporté : {os.path.basename(path)} "
                    f"({len(selected)} créneau(x)).")
         self.toast(message)
@@ -7810,18 +9302,17 @@ class GestionPlusApp:
         if not selected:
             self.toast("Aucun créneau à exporter.", "info")
             return None
-        path = self._calendar_export_path(
-            "Créer la page Google Agenda", ".html",
-            f"planification-google-{today():%Y%m%d}.html",
-            [("Page HTML", "*.html *.htm"), ("Tous les fichiers", "*.*")])
-        if not path:
-            return None
         try:
+            path = self._calendar_export_path(
+                "Créer la page Google Agenda", ".html",
+                f"planification-google-{today():%Y%m%d}.html",
+                [("Page HTML", "*.html *.htm"), ("Tous les fichiers", "*.*")])
+            if not path:
+                return None
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(self.dossier.planning_export_google_html(selected))
-        except OSError as exc:
-            messagebox.showerror("Export impossible", str(exc), parent=self.root)
-            return None
+        except Exception as exc:
+            return self._calendar_error("Page Google Agenda", exc)
         message = (f"Page Google Agenda créée : {os.path.basename(path)} "
                    f"({len(selected)} lien(s)).")
         self.toast(message)
@@ -7830,57 +9321,67 @@ class GestionPlusApp:
         return path
 
     def import_planning_ics(self, path=None):
-        if not path:
-            path = filedialog.askopenfilename(
-                parent=self.root, title="Importer un agenda (.ics)",
-                filetypes=[("Agendas iCalendar", "*.ics *.ical *.ifb *.vcs"),
-                           ("Tous les fichiers", "*.*")])
-        if not path:
-            return None
-        report = self.dossier.planning_import_file(path)
-        self._after_calendar_report(report, f"Import de {os.path.basename(path)}")
-        return report
+        try:
+            if not path:
+                path = self._calendar_run(
+                    filedialog.askopenfilename, title="Importer un agenda (.ics)",
+                    filetypes=[("Agendas iCalendar", "*.ics *.ical *.ifb *.vcs"),
+                               ("Tous les fichiers", "*.*")])
+            if not path:
+                return None
+            report = self.dossier.planning_import_file(path)
+            self._after_calendar_report(report, f"Import de {os.path.basename(path)}")
+            return report
+        except Exception as exc:
+            return self._calendar_error("Import d'agenda", exc)
 
     def import_planning_url(self, url=None):
-        if not url:
-            url = simpledialog.askstring(
-                "Importer un agenda en ligne",
-                ("Adresse iCalendar (.ics) de l'agenda à lire.\n\n"
-                 "Google Agenda → Paramètres → Intégrer l'agenda → "
-                 "Adresse secrète au format iCal."),
-                parent=self.root)
-        if not url:
-            return None
-        report = self.dossier.planning_import_url(url)
-        self._after_calendar_report(report, "Import de l'agenda en ligne")
-        return report
+        try:
+            if not url:
+                if self._calendar_window() is not None:
+                    self._calendar_show_url_bar()
+                    return None
+                url = self._calendar_run(
+                    simpledialog.askstring,
+                    title="Importer un agenda en ligne",
+                    prompt=("Adresse iCalendar (.ics) de l'agenda à lire.\n\n"
+                            "Google Agenda → Paramètres → Intégrer l'agenda → "
+                            "Adresse secrète au format iCal."))
+                # Bug de focus de Tk Aqua après simpledialog : on rend
+                # explicitement la main à la fenêtre principale.
+                try:
+                    self.root.update_idletasks()
+                    self.root.focus_force()
+                except tk.TclError:
+                    pass
+            if not url:
+                return None
+            report = self.dossier.planning_import_url(url)
+            self._after_calendar_report(report, "Import de l'agenda en ligne")
+            return report
+        except Exception as exc:
+            return self._calendar_error("Import de l'agenda en ligne", exc)
 
     def sync_planning_folder(self, folder=None):
-        if not folder:
-            info = self.dossier.data.get("calendar_sync") or {}
-            initial = info.get("folder") or os.path.expanduser("~")
-            try:
-                folder = filedialog.askdirectory(
-                    parent=self.root, title="Choisir le dossier partagé",
-                    initialdir=initial, mustexist=False)
-            except TypeError:
-                folder = filedialog.askdirectory(
-                    parent=self.root, title="Choisir le dossier partagé",
-                    initialdir=initial)
-        if not folder:
-            return None
         try:
+            if not folder:
+                info = self.dossier.data.get("calendar_sync") or {}
+                initial = info.get("folder") or os.path.expanduser("~")
+                folder = self._calendar_run(
+                    filedialog.askdirectory, title="Choisir le dossier partagé",
+                    initialdir=initial)
+            if not folder:
+                return None
             report = self.dossier.planning_sync_folder(folder)
-        except (OSError, ValueError) as exc:
-            messagebox.showerror("Synchronisation impossible", str(exc),
-                                 parent=self.root)
-            return None
-        self._after_calendar_report(
-            report, f"Synchronisation de {os.path.basename(os.path.normpath(folder))}")
-        self._set_calendar_status(
-            f"Synchronisation terminée : {report.get('path', '')}\n"
-            + self._calendar_report_text(report))
-        return report
+            self._after_calendar_report(
+                report,
+                f"Synchronisation de {os.path.basename(os.path.normpath(folder))}")
+            self._set_calendar_status(
+                f"Synchronisation terminée : {report.get('path', '')}\n"
+                + self._calendar_report_text(report))
+            return report
+        except Exception as exc:
+            return self._calendar_error("Synchronisation du dossier", exc)
 
     def copy_google_calendar_link(self, slot):
         if not slot:
@@ -7908,7 +9409,8 @@ class GestionPlusApp:
         y = max(10, self.root.winfo_rooty() + (self.root.winfo_height() - h) // 2)
         win.geometry(f"{w}x{h}+{x}+{y}")
 
-    def _form_window(self, title, subtitle, width=1060, height=720, icon="users", color=ORANGE):
+    def _form_window(self, title, subtitle, width=1060, height=720, icon="users",
+                     color=ORANGE, modal=True):
         win = tk.Toplevel(self.root)
         win.withdraw()
         win.title(title)
@@ -7950,37 +9452,75 @@ class GestionPlusApp:
         body_win = canvas.create_window((14, 12), window=body, anchor="nw")
         win._form_canvas = canvas
         win._form_vsb = vsb
+        win._form_body = body
 
         def _fit(_=None):
+            """Donne au canevas une vraie zone défilante, sur tous les systèmes.
+
+            L'ancienne version agrandissait le cadre intérieur mais ne réglait
+            jamais ``scrollregion`` : la barre et la molette ne pouvaient donc
+            rien faire dès que la fiche dépassait la fenêtre (cas des petites
+            fiches sur un écran de Mac). On fixe maintenant la zone complète.
+            """
             try:
-                needed = body.winfo_reqheight() + 24 > canvas.winfo_height()
+                if getattr(win, "_form_fitting", False):
+                    return
+                win._form_fitting = True
+                view_w = max(1, canvas.winfo_width())
+                view_h = max(1, canvas.winfo_height())
+                content_h = max(view_h - 24, body.winfo_reqheight())
+                canvas.itemconfigure(body_win, width=max(1, view_w - 28),
+                                     height=content_h)
+                canvas.configure(scrollregion=(0, 0, view_w,
+                                               12 + content_h + 12))
+                needed = body.winfo_reqheight() + 24 > view_h + 2
                 if needed and not vsb.winfo_ismapped():
                     vsb.grid(row=0, column=1, sticky="ns")
                 elif not needed and vsb.winfo_ismapped():
                     vsb.grid_remove()
-                canvas.itemconfigure(body_win, width=max(1, canvas.winfo_width() - 28),
-                                     height=max(canvas.winfo_height() - 24,
-                                                body.winfo_reqheight()))
             except tk.TclError:
                 pass
+            finally:
+                win._form_fitting = False
 
         def _wheel(event):
+            if not _is_over_canvas(event):
+                return None
+            dy = ScrollFrame.wheel_pixels(getattr(event, "delta", 0),
+                                          getattr(event, "num", None))
+            if _scroll_canvas(canvas, dy):
+                return "break"
+            return None
+
+        def _is_over_canvas(event):
+            # event.widget est le contrôle réellement survolé : on remonte sa
+            # parenté jusqu'au cadre défilant, sans dépendre des coordonnées
+            # (peu fiables sur un évènement synthétique ou un trackpad).
             try:
-                canvas.yview_scroll(int(-event.delta / 120), "units")
-            except tk.TclError:
-                pass
+                widget = event.widget
+            except AttributeError:
+                return False
+            while widget is not None and widget is not win:
+                if widget is canvas or widget is body:
+                    return True
+                widget = getattr(widget, "master", None)
+            return False
 
         canvas.bind("<Configure>", _fit)
         body.bind("<Configure>", _fit)
-        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _wheel))
-        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+        # Le lien est posé sur la fenêtre : les libellés et les cadres enfants
+        # en héritent, ce qui évite le bind_all qui cassait la molette du menu.
+        win.bind("<MouseWheel>", _wheel, add="+")
+        win.bind("<Button-4>", _wheel, add="+")
+        win.bind("<Button-5>", _wheel, add="+")
         win.bind("<Escape>", lambda e: win.destroy())
         self._center(win, width, height)
         win.deiconify()
-        try:
-            win.grab_set()
-        except tk.TclError:
-            pass
+        if modal:
+            try:
+                win.grab_set()
+            except tk.TclError:
+                pass
         win.after(30, _fit)
         return win, body, footer
 
@@ -8545,7 +10085,7 @@ class GestionPlusApp:
             "price_list": "Tarif général", "discount": 0, "financial_discount": 0,
             "colleague": "", "invoicing_customer": "", "settlement_mode": "Virement",
             "due_days": 30, "payment_term": "", "iban": "", "bic": "", "sepa_mandate": "", "allowed_amount": 0,
-            "initial_amount": 0,
+            "initial_amount": 0, "check_exceed_commitment_date": False, "due_commitments_x_days": 5,
             "reminder_days_1": 5, "reminder_days_2": 5, "reminder_days_3": 5,
             "account": "411000" if kind == "customer" else "401000", "subsidiary": "",
             "notes": "", "contacts": [], "delivery_addresses": [], "attachments": [],
@@ -8565,12 +10105,16 @@ class GestionPlusApp:
         names = ["id", "name", "legal_form", "siren", "siret", "vat_number", "naf", "country",
                  "address1", "address2", "zip", "city", "email", "phone", "website",
                  "territoriality", "family", "price_list", "discount", "financial_discount",
-                 "colleague", "invoicing_customer", "settlement_mode", "due_days", "iban", "bic",
+                 "colleague", "invoicing_customer", "settlement_mode", "due_days",
+                 "payment_term", "iban", "bic",
                  "sepa_mandate", "allowed_amount", "initial_amount", "reminder_days_1", "reminder_days_2",
+                 "due_commitments_x_days",
                  "reminder_days_3", "account", "subsidiary", "notes"]
         vars_ = {n: tk.StringVar(value=str(p.get(n, ""))) for n in names}
         active_var = tk.StringVar(value=status_label(p.get("active_state", 0)))
         prospect_var = tk.BooleanVar(value=bool(p.get("is_prospect", False)))
+        commitment_check_var = tk.BooleanVar(
+            value=model.as_bool(p.get("check_exceed_commitment_date")))
         contacts = list(p.get("contacts", []))
         addresses = list(p.get("delivery_addresses", []))
         linked_items = [dict(row) for row in (p.get("linked_items") or [])]
@@ -8763,21 +10307,56 @@ class GestionPlusApp:
                                                       vars_["settlement_mode"].get()))
         self._field(tab, "Condition de paiement (jours)", vars_["due_days"], row, 1,
                     hint="ex. 30, 45, 60")
-        condition_var = tk.StringVar()
-        condition_label = self._field(tab, "Condition appliquée aux pièces", condition_var,
-                                      row + 1, 0, colspan=2, readonly=True,
-                                      hint="calculée depuis le délai ci-dessus")
+        term_values = list(PAYMENT_TERMS)
+        current_term = vars_["payment_term"].get().strip() or model.payment_term_for_partner(p)
+        vars_["payment_term"].set(current_term)
+        if current_term and current_term not in term_values:
+            term_values.append(current_term)
+        self._field(tab, "Condition de règlement",
+                    vars_["payment_term"], row + 1, 0, colspan=2,
+                    kind="combo", values=term_values,
+                    hint=("10 jours à réception = date de la pièce + 10 jours ; "
+                          "30 jours fin de mois = fin du mois obtenu après + 30 jours"))
+        term_guard = {"busy": False}
 
-        def refresh_condition(*_):
-            probe = {"due_days": vars_["due_days"].get(),
-                     "settlement_mode": vars_["settlement_mode"].get(),
-                     "payment_term": ""}
-            condition_var.set(model.payment_term_for_partner(probe))
+        def condition_changed(*_):
+            if term_guard["busy"]:
+                return
+            rule = model.payment_term_schedule_rule(vars_["payment_term"].get())
+            if not rule:
+                return
+            _kind, days, _dom, _end = rule
+            term_guard["busy"] = True
+            try:
+                vars_["due_days"].set(str(max(0, int(days))))
+            finally:
+                term_guard["busy"] = False
 
-        vars_["due_days"].trace_add("write", refresh_condition)
-        vars_["settlement_mode"].trace_add("write", refresh_condition)
-        refresh_condition()
-        row += 1
+        def delay_changed(*_):
+            if term_guard["busy"]:
+                return
+            term = vars_["payment_term"].get().strip()
+            days = max(0, int(parse_number(vars_["due_days"].get(), 0)))
+            if not term or days <= 0:
+                return
+            low = term.lower()
+            if "fin de mois" in low:
+                target = f"{days} jours fin de mois"
+            elif "réception" in low or "reception" in low:
+                target = f"{days} jours à réception"
+            elif "date de facture" in low:
+                target = f"{days} jours date de facture"
+            else:
+                return
+            if target != term:
+                term_guard["busy"] = True
+                try:
+                    vars_["payment_term"].set(target)
+                finally:
+                    term_guard["busy"] = False
+
+        vars_["payment_term"].trace_add("write", condition_changed)
+        vars_["due_days"].trace_add("write", delay_changed)
         row += 1
         self._field(tab, "Tiers payeur / à facturer", vars_["invoicing_customer"], row, 0,
                     kind="combo", values=[""] + [x["id"] + " — " + x["name"] for x in self.dossier.clients(True)])
@@ -8786,6 +10365,15 @@ class GestionPlusApp:
         row += 1
         self._field(tab, "Encours initial reporté (€)", vars_["initial_amount"], row, 0,
                     hint="solde repris à la création du dossier ; s'ajoute aux échéances")
+        self._field(tab, "Retard de paiement : délai (jours)",
+                    vars_["due_commitments_x_days"], row, 1, hint="défaut EBP : 5")
+        row += 1
+        self._field(tab, "Contrôler le retard de paiement", commitment_check_var, row, 0,
+                    kind="check")
+        tk.Label(tab, text=("Option du client « Contrôler le retard de paiement » : une pièce "
+                            "de vente est retenue si une échéance ouverte dépasse ce délai."),
+                 bg=CARD, fg=MUTED, font=_font(7), justify="left", wraplength=420).grid(
+            row=row, column=1, sticky="w", padx=8)
         # articles liés : possibilité offerte, jamais obligation. Le catalogue
         # complet reste proposé sur chaque pièce du client.
         if kind == "customer":
@@ -8948,10 +10536,14 @@ class GestionPlusApp:
             payload["contacts"] = contacts
             payload["delivery_addresses"] = addresses
             payload["linked_items"] = linked_items if kind == "customer" else []
+            payload["payment_term"] = (model.normalise_payment_term(
+                payload.get("payment_term")) or payload.get("payment_term", ""))
+            payload["check_exceed_commitment_date"] = bool(commitment_check_var.get())
             chosen_family = self.dossier.partner_family_by_name(family_var.get(), kind)
             payload["family"] = str((chosen_family or {}).get("name", ""))
             payload["family_id"] = str((chosen_family or {}).get("id", ""))
             for numkey in ("discount", "financial_discount", "allowed_amount", "initial_amount", "due_days",
+                           "due_commitments_x_days",
                            "reminder_days_1", "reminder_days_2", "reminder_days_3"):
                 payload[numkey] = parse_number(payload.get(numkey))
             ok, msg, pid = self.dossier.save_partner(payload, p["id"])
@@ -12093,7 +13685,7 @@ class GestionPlusApp:
             return existing
         safe = "".join(ch if (ch.isalnum() or ch in "-_") else "-"
                        for ch in (doc.get("number") or "document"))[:40]
-        temp_path = os.path.join(tempfile.gettempdir(), f"ComptaPlus-piece-{safe}.pdf")
+        temp_path = os.path.join(tempfile.gettempdir(), f"GestionPlus-piece-{safe}.pdf")
         try:
             with open(temp_path, "wb") as fh:
                 fh.write(data)
@@ -12456,11 +14048,19 @@ class GestionPlusApp:
                 doc["payment_term"] = (normalise_payment_term(self.doc_vars["term"].get())
                                        or self.doc_vars["term"].get())
         else:
+            old_term = (normalise_payment_term(doc.get("payment_term"))
+                        or str(doc.get("payment_term") or ""))
             if "term" in self.doc_vars and self.doc_vars["term"].get():
                 doc["payment_term"] = (normalise_payment_term(self.doc_vars["term"].get())
                                        or self.doc_vars["term"].get())
             due = parse_date(self.doc_vars["due"].get()) if "due" in self.doc_vars else None
-            if due is None:
+            # Changer la condition (par exemple « 10 jours à réception ») doit
+            # recalculer l'échéance même si le champ Date portait encore la
+            # valeur de l'ancienne condition : sinon le document conservait
+            # « 30 jours fin de mois » alors que la fiche disait 10 jours.
+            new_term = (normalise_payment_term(doc.get("payment_term"))
+                        or str(doc.get("payment_term") or ""))
+            if due is None or new_term != old_term:
                 due = payment_term_due_date(doc["date"], doc.get("payment_term")) or today()
             doc["due_date"] = due.isoformat()
         doc["payment_mode"] = self.doc_vars["mode"].get()
@@ -12815,15 +14415,17 @@ class GestionPlusApp:
                     doc=doc):
                 return
         ok, msg, code = self.dossier.validate_document(doc["id"])
-        if not ok and code in ("chronology", "encours"):
+        if not ok and code in ("chronology", "encours", "commitment_delay"):
             justification = self._ask_justification(msg, code)
             if justification is None:
                 return
             ok, msg, code = self.dossier.validate_document(
-                doc["id"], justification=justification, override_encours=(code == "encours"))
+                doc["id"], justification=justification, override_encours=(code == "encours"),
+                override_commitment_delay=(code == "commitment_delay"))
             if not ok and code == "chronology" and justification:
                 ok, msg, code = self.dossier.validate_document(
-                    doc["id"], justification=justification, override_encours=True)
+                    doc["id"], justification=justification, override_encours=True,
+                    override_commitment_delay=True)
         if not ok:
             messagebox.showerror("Validation impossible", msg, parent=self.root)
             return
@@ -12851,7 +14453,8 @@ class GestionPlusApp:
         win.transient(self.root)
         win.grab_set()
         color = RED if code == "chronology" else AMBER
-        tk.Label(win, text="Rupture détectée", bg=CARD, fg=color, font=_font(14, True)).pack(
+        heading = "Retard de paiement" if code == "commitment_delay" else "Rupture détectée"
+        tk.Label(win, text=heading, bg=CARD, fg=color, font=_font(14, True)).pack(
             anchor="w", padx=20, pady=(18, 4))
         tk.Label(win, text=message, bg=CARD, fg=TEXT, font=_font(9), wraplength=520,
                  justify="left").pack(anchor="w", padx=20)
@@ -12869,7 +14472,9 @@ class GestionPlusApp:
                 return
             result["value"] = value
             win.destroy()
-        ttk.Button(win, text="Continuer malgré la rupture", style="Accent.TButton",
+        proceed_label = ("Continuer malgré le retard" if code == "commitment_delay"
+                         else "Continuer malgré la rupture")
+        ttk.Button(win, text=proceed_label, style="Accent.TButton",
                    command=ok).pack(side="right", padx=20, pady=12)
         ttk.Button(win, text="Annuler", style="Ghost.TButton", command=win.destroy).pack(
             side="right", pady=12)
@@ -18357,7 +19962,7 @@ class GestionPlusApp:
             "État du stock": "Stock réel, virtuel, PUMP et valeur par article.",
             "Export FEC": "Fichier des écritures comptables conforme à l'article A.47 A-1 du LPF.",
             "Étiquettes code-barres": "Étiquettes article avec code-barres et prix de vente.",
-        }.get(name, "État disponible dans le catalogue des impressions Compta Plus.")
+        }.get(name, "État disponible dans le catalogue des impressions Gestion Plus.")
 
     def _select_report(self, name):
         self.report_selected = name
@@ -19029,6 +20634,12 @@ class GestionPlusApp:
     # ------------------------------------------------------------------
     def build_settings(self, section="company"):
         self.settings_section = section
+        # Changer de section remplace la page courante : sans ce nettoyage, la
+        # nouvelle page s'empilait sous la précédente et il fallait enregistrer
+        # pour la voir. Le dossier n'est pas modifié par un simple changement
+        # de section.
+        if hasattr(self, "content") and self.content.winfo_exists():
+            clear(self.content)
         outer = tk.Frame(self.content, bg=BG)
         outer.pack(fill="both", expand=True)
         inner = tk.Frame(outer, bg=BG)
@@ -19097,6 +20708,7 @@ class GestionPlusApp:
         pad = tk.Frame(panel, bg=CARD)
         pad.pack(fill="both", expand=True, padx=16, pady=12)
         self.settings_vars = {}
+        self.settings_texts = {}
         if section == "company":
             self._settings_company(pad)
         elif section == "display":
@@ -19149,7 +20761,8 @@ class GestionPlusApp:
                   ("zip", "Code postal", ""), ("city", "Ville", ""),
                   ("phone", "Téléphone", ""), ("email", "E-mail", ""),
                   ("website", "Site web", ""), ("capital", "Capital social", ""),
-                  ("manager", "Dirigeant", ""), ("nova", "N° NOVA (services à la personne)", "")]
+                  ("manager", "Dirigeant", ""), ("nova", "N° NOVA (services à la personne)", ""),
+                  ("nda", "N° NDA (déclaration d'activité)", "")]
         for i, (key, label, _) in enumerate(fields):
             self.settings_vars[key] = tk.StringVar(value=str(company.get(key, "")))
             if key == "legal_form":
@@ -19187,6 +20800,37 @@ class GestionPlusApp:
                                         font=_font(7), anchor="w", justify="left", wraplength=380)
         self.logo_path_label.pack(anchor="w", pady=(6, 0))
         self._update_logo_preview(self.settings_vars["logo_path"].get())
+        # Zones de texte libre : elles accueillent les informations qui ne
+        # tiennent pas dans un champ légal (assurance décennale, NDA, mentions
+        # particulières) et sont imprimées sur l'aperçu et le PDF.
+        freetext = tk.Frame(parent, bg=CARD_ALT, highlightbackground=BORDER,
+                            highlightthickness=1)
+        freetext.pack(fill="x", pady=(4, 8))
+        tk.Label(freetext, text="Textes libres imprimés sur les documents",
+                 bg=CARD_ALT, fg=TEXT, font=_font(10, True)).pack(
+            anchor="w", padx=10, pady=(8, 0))
+        tk.Label(freetext, text=("Saisissez ici votre assurance décennale, votre NDA, "
+                                 "une mention particulière… Le texte est repris tel quel "
+                                 "en haut ou en bas de chaque pièce."),
+                 bg=CARD_ALT, fg=MUTED, font=_font(7), justify="left",
+                 wraplength=760).pack(anchor="w", padx=10, pady=(1, 6))
+        for key, label, hint in (
+                ("doc_header_text", "En-tête libre des documents",
+                 "Imprimé sous l'identité de l'entreprise, avant le détail."),
+                ("doc_footer_text", "Pied de page libre des documents",
+                 "Imprimé avec les mentions, au-dessus du pied fixe.")):
+            row = tk.Frame(freetext, bg=CARD_ALT)
+            row.pack(fill="x", padx=10, pady=(0, 6))
+            tk.Label(row, text=label, bg=CARD_ALT, fg=TEXT,
+                     font=_font(8, True)).pack(anchor="w")
+            tk.Label(row, text=hint, bg=CARD_ALT, fg=MUTED,
+                     font=_font(7)).pack(anchor="w")
+            editor = tk.Text(row, height=3, wrap="word", bg=WHITE, fg=TEXT,
+                             relief="flat", highlightbackground=BORDER,
+                             highlightthickness=1, font=_font(9), padx=8, pady=5)
+            editor.pack(fill="x", pady=(2, 0))
+            editor.insert("1.0", str(company.get(key, "") or ""))
+            self.settings_texts[key] = editor
         info = tk.Frame(parent, bg=CARD_ALT, highlightbackground=BORDER, highlightthickness=1)
         info.pack(fill="x", pady=10)
         tk.Label(info, text="Contrôle de conformité", bg=CARD_ALT, fg=TEXT, font=_font(9, True)).pack(
@@ -19211,7 +20855,7 @@ class GestionPlusApp:
         """Choix du nombre de décimales publié par le dossier.
 
         L'original nomme ces trois membres AmountDecimalNumber,
-        PriceDecimalNumber et QuantityDecimalNumber. Compta Plus les rend
+        PriceDecimalNumber et QuantityDecimalNumber. Gestion Plus les rend
         réglables ici ; le calcul interne reste en 8 décimales.
         """
         tk.Label(parent, text="Décimales affichées et publiées", bg=CARD, fg=TEXT,
@@ -19403,6 +21047,10 @@ class GestionPlusApp:
             value=normalise_payment_term(s.get("quote_payment_term", "30 jours fin de mois"))
             or "30 jours fin de mois")
         self.settings_vars["post_date_max"] = tk.StringVar(value=str(s.get("post_date_max_days", 10)))
+        self.settings_vars["commitment_action"] = tk.StringVar(
+            value=model.COMMITMENT_DATE_ACTIONS[model.commitment_date_action(self.dossier.settings)])
+        self.settings_vars["commitment_authorized"] = tk.BooleanVar(
+            value=model.commitment_date_authorized(self.dossier.settings))
         self.settings_vars["check_item_stock"] = tk.BooleanVar(
             value=bool(s.get("check_item_stock", model.CHECK_ITEM_STOCK_DEFAULT)))
         self.settings_vars["stock_control_type"] = tk.StringVar(
@@ -19452,6 +21100,27 @@ class GestionPlusApp:
                              "réapprovisionnement (virtuel − seuil)."),
                  bg=CARD, fg=MUTED, font=_font(7), anchor="w", justify="left",
                  wraplength=380).grid(row=4, column=1, sticky="w", padx=8, pady=(18, 0))
+        tk.Label(parent, text="Retard de paiement d'un client", bg=CARD, fg=TEXT,
+                 font=_font(10, True)).pack(anchor="w", pady=(12, 2))
+        delay_box = tk.Frame(parent, bg=CARD)
+        delay_box.pack(fill="x")
+        delay_box.grid_columnconfigure(0, weight=1)
+        delay_box.grid_columnconfigure(1, weight=1)
+        self._field(delay_box, "Action en cas de retard",
+                    self.settings_vars["commitment_action"], 0, 0, kind="combo",
+                    values=[model.COMMITMENT_DATE_ACTIONS[k]
+                            for k in sorted(model.COMMITMENT_DATE_ACTIONS)])
+        ttk.Checkbutton(
+            delay_box, text="Autoriser la validation malgré le retard (droit EBP 1024)",
+            variable=self.settings_vars["commitment_authorized"]).grid(
+            row=0, column=1, sticky="w", padx=8, pady=(18, 3))
+        tk.Label(parent, text=(
+            "Le contrôle s'active fiche par fiche (« Contrôler le retard de paiement »). "
+            "Il compte les échéances ouvertes dont la date dépasse le délai du client "
+            "(5 jours par défaut) : « Avertir » les signale, « Bloquer » refuse la pièce. "
+            "Sans le droit 1024, même « Avertir » bloque."),
+            bg=CARD, fg=MUTED, font=_font(7), justify="left",
+            wraplength=800).pack(anchor="w", pady=(2, 8))
         tk.Label(parent, text="Facture d'acompte (valeurs proposées par défaut)", bg=CARD, fg=TEXT,
                  font=_font(10, True)).pack(anchor="w", pady=(12, 2))
         deposit = tk.Frame(parent, bg=CARD)
@@ -20463,7 +22132,7 @@ class GestionPlusApp:
         tk.Label(parent, text="Facturation électronique & plateforme PDP", bg=CARD, fg=TEXT,
                  font=_font(13, True)).pack(anchor="w")
         tk.Label(parent, text=("Choisissez la plateforme de dématérialisation partenaire (PDP) de l'entreprise. "
-                               "Compta Plus produit le Factur-X et le dépose sur l'API de cette plateforme."),
+                               "Gestion Plus produit le Factur-X et le dépose sur l'API de cette plateforme."),
                  bg=CARD, fg=MUTED, font=_font(8), wraplength=820, justify="left").pack(anchor="w", pady=(2, 8))
         conf = self.dossier.settings.get("e_invoicing", {})
         provider = pdp.provider_by_id(conf.get("provider"))
@@ -20576,7 +22245,7 @@ class GestionPlusApp:
         info = tk.Frame(parent, bg=BLUE_SOFT)
         info.pack(fill="x", pady=(10, 0))
         tk.Label(info, text=("Plateforme PDP : renseignez la vôtre dans l'onglet « Facturation électronique (PDP) ». "
-                             "Compta Plus y dépose le Factur-X et suit le statut de la pièce."),
+                             "Gestion Plus y dépose le Factur-X et suit le statut de la pièce."),
                  bg=BLUE_SOFT, fg="#355B8C", font=_font(8), wraplength=780,
                  justify="left").pack(anchor="w", padx=10, pady=8)
         tk.Label(parent, text="Un redémarrage peut être nécessaire après l'activation d'un connecteur.",
@@ -20622,6 +22291,10 @@ class GestionPlusApp:
                     if key in s["company"]:
                         value = var.get()
                         s["company"][key] = value if isinstance(value, bool) else str(value).strip()
+                for key, editor in getattr(self, "settings_texts", {}).items():
+                    s["company"][key] = editor.get("1.0", "end-1c").strip()
+                if model.legal_form_without_rcs(s["company"].get("legal_form")):
+                    s["company"]["rcs"] = ""
                 if not s["company"].get("ape"):
                     s["company"]["ape"] = s["company"].get("naf", "")
                 s["company"]["naf"] = s["company"].get("ape") or s["company"].get("naf", "")
@@ -20676,6 +22349,12 @@ class GestionPlusApp:
                 s["sales"]["post_date_max_days"] = max(0, min(
                     model.POST_DATE_MAX_DAYS_LIMIT,
                     int(parse_number(self.settings_vars["post_date_max"].get(), 10))))
+                s["sales"]["commitment_date_action"] = next(
+                    (kind for kind, caption in model.COMMITMENT_DATE_ACTIONS.items()
+                     if caption == self.settings_vars["commitment_action"].get()),
+                    model.COMMITMENT_DATE_ACTION_DEFAULT)
+                s["sales"]["commitment_date_authorized"] = bool(
+                    self.settings_vars["commitment_authorized"].get())
                 s["sales"]["check_item_stock"] = bool(self.settings_vars["check_item_stock"].get())
                 s["sales"]["round_net_price_vat_excluded"] = bool(
                     self.settings_vars["round_net"].get())
@@ -20981,7 +22660,7 @@ class GestionPlusApp:
         if not analysis:
             tk.Label(box, text="Aucun fichier analysé", bg=CARD, fg=TEXT,
                      font=_font(12, True)).pack(anchor="w", pady=(4, 2))
-            tk.Label(box, text="Choisissez une sauvegarde : Compta Plus indique ce qu'elle\n"
+            tk.Label(box, text="Choisissez une sauvegarde : Gestion Plus indique ce qu'elle\n"
                                "contient et ce qui peut être repris, avant toute écriture.",
                      bg=CARD, fg=MUTED, font=_font(8), justify="left").pack(anchor="w")
             tk.Frame(box, bg=BORDER, height=1).pack(fill="x", pady=10)
@@ -21308,7 +22987,7 @@ class GestionPlusApp:
                 "Restaurer une sauvegarde EBP",
                 f"Restaurer « {database} » depuis {application} ?\n\n"
                 "EBP peut rester ouvert : la sauvegarde est restaurée dans une base SQL Server "
-                "temporaire, exportée dans un nouveau dossier Compta Plus, puis la base temporaire "
+                "temporaire, exportée dans un nouveau dossier Gestion Plus, puis la base temporaire "
                 "est supprimée. Votre dossier EBP d'origine n'est pas modifié.",
                 parent=self.root):
             return
@@ -21471,10 +23150,10 @@ class GestionPlusApp:
 
     def restore_full_backup(self):
         path = filedialog.askopenfilename(
-            parent=self.root, title="Restaurer une sauvegarde Compta Plus ou EBP",
+            parent=self.root, title="Restaurer une sauvegarde Gestion Plus ou EBP",
             filetypes=[("Sauvegardes", "*.zip *.json *.sqlite *.db"),
                        ("Sauvegarde EBP (ZIP SQL Server)", "*.zip"),
-                       ("Dossier Compta Plus", "*.json"),
+                       ("Dossier Gestion Plus", "*.json"),
                        ("Tous les fichiers", "*.*")])
         if path:
             self.restore_backup(path)
@@ -21543,7 +23222,7 @@ class GestionPlusApp:
         if not backups:
             tk.Label(b, text="Aucune sauvegarde : cliquez sur « Sauvegarder maintenant ».",
                      bg=CARD, fg=MUTED, font=_font(9)).pack(anchor="w", pady=10)
-        ttk.Button(b, text="Restaurer une sauvegarde (Compta Plus ou EBP)…", style="Ghost.TButton",
+        ttk.Button(b, text="Restaurer une sauvegarde (Gestion Plus ou EBP)…", style="Ghost.TButton",
                    command=self.restore_full_backup).pack(anchor="w", pady=(8, 2))
         ttk.Button(b, text="Ouvrir le dossier de données", style="Ghost.TButton",
                    command=self.open_data_folder).pack(anchor="w", pady=(2, 10))
@@ -21558,16 +23237,16 @@ class GestionPlusApp:
             messagebox.showerror("Sauvegarde", str(exc))
 
     def restore_backup(self, path=None):
-        """Restaure une sauvegarde Compta Plus, une archive EBP complète ou une
+        """Restaure une sauvegarde Gestion Plus, une archive EBP complète ou une
         sauvegarde texte EBP. Une archive EBP (par exemple « Oria Natura ») ne
-        doit plus être refusée comme « sauvegarde Compta Plus » : elle est
+        doit plus être refusée comme « sauvegarde Gestion Plus » : elle est
         reconnue puis restaurée dans un nouveau dossier."""
         if not path:
             path = filedialog.askopenfilename(
-                parent=self.root, title="Restaurer une sauvegarde Compta Plus ou EBP",
+                parent=self.root, title="Restaurer une sauvegarde Gestion Plus ou EBP",
                 filetypes=[("Sauvegardes", "*.json *.zip *.sqlite *.db"),
                            ("Sauvegarde EBP (ZIP SQL Server)", "*.zip"),
-                           ("Dossier Compta Plus", "*.json"),
+                           ("Dossier Gestion Plus", "*.json"),
                            ("Tous les fichiers", "*.*")])
         if not path:
             return
@@ -21619,7 +23298,7 @@ class GestionPlusApp:
         if str(path).lower().endswith(".zip"):
             messagebox.showerror(
                 "Restauration",
-                "Cette archive ZIP n'est reconnue ni comme sauvegarde Compta Plus, "
+                "Cette archive ZIP n'est reconnue ni comme sauvegarde Gestion Plus, "
                 "ni comme sauvegarde EBP complète.\n\n"
                 "Une sauvegarde EBP complète contient $Config/backup.xml et "
                 "$Data/*.bak. Vous pouvez aussi l'analyser dans "
@@ -21836,7 +23515,7 @@ class GestionPlusApp:
         try:
             pages = doc_design.build_cgv_pages(self.dossier)
             data = doc_design.pages_to_pdf(pages)
-            path = os.path.join(tempfile.gettempdir(), "ComptaPlus-CGV.pdf")
+            path = os.path.join(tempfile.gettempdir(), "GestionPlus-CGV.pdf")
             with open(path, "wb") as handle:
                 handle.write(data)
             if os.name == "nt":
@@ -22063,6 +23742,19 @@ class GestionPlusApp:
                   f"{company.get('manager')}\n{company.get('name')}")
         preview.insert("1.0", letter)
         def mark():
+            # ApplyChangedMember (0x0600C696 / RVA 0x56555C) et
+            # ModifyReminderLevel (0x0600C6A5 / RVA 0x566848) écrivent le
+            # niveau sur l'échéance ; GetFiltredCommitmentIds date la relance
+            # suivante depuis LastReminderDate.
+            try:
+                chosen = model.clamp_reminder_level(
+                    int(str(level_var.get()).split()[-1]))
+            except (ValueError, IndexError):
+                chosen = candidate["level"]
+            c["last_reminder_level"] = chosen
+            c["last_reminder_date"] = model.iso(model.today())
+            c["reminder_count"] = int(
+                model.parse_number(c.get("reminder_count"))) + 1
             self.dossier.log("Relance générée", f"{partner['name']} - {c.get('doc_number')} - "
                              f"{level_var.get()} - {mode_var.get()}", c.get("id", ""))
             self.dossier.save()
@@ -22152,7 +23844,7 @@ class GestionPlusApp:
         x = self.root.winfo_rootx() + 360
         y = self.root.winfo_rooty() + 44
         win.geometry(f"390x332+{x}+{y}")
-        tk.Label(win, text="Dossiers Compta Plus", bg=NAVY, fg=WHITE, font=_font(10, True),
+        tk.Label(win, text="Dossiers Gestion Plus", bg=NAVY, fg=WHITE, font=_font(10, True),
                  anchor="w", padx=12, pady=8).pack(fill="x")
         body = tk.Frame(win, bg=CARD)
         body.pack(fill="both", expand=True, padx=10, pady=8)
@@ -22171,12 +23863,12 @@ class GestionPlusApp:
         win.focus_set()
 
     def open_dossier_dialog(self):
-        path = filedialog.askopenfilename(parent=self.root, title="Ouvrir un dossier Compta Plus",
-                                          filetypes=[("Dossier Compta Plus", "*.json"), ("Tous les fichiers", "*.*")])
+        path = filedialog.askopenfilename(parent=self.root, title="Ouvrir un dossier Gestion Plus",
+                                          filetypes=[("Dossier Gestion Plus", "*.json"), ("Tous les fichiers", "*.*")])
         if not path:
             return
         if model._read_dossier_header(path) is None:
-            messagebox.showerror("Dossier", "Ce fichier n'est pas un dossier Compta Plus valide.")
+            messagebox.showerror("Dossier", "Ce fichier n'est pas un dossier Gestion Plus valide.")
             return
         try:
             dossier = model.Dossier(path=path, autosave=True)
@@ -22250,6 +23942,13 @@ class GestionPlusApp:
         self.logout()
 
     def switch_dossier(self, dossier):
+        feed = getattr(self, "_calendar_feed", None)
+        if feed is not None:
+            try:
+                feed.stop()
+            except Exception:
+                pass
+            self._calendar_feed = None
         self.dossier = dossier
         self.demo = False
         model.register_dossier(dossier.path, company=dossier.company.get("name", ""), action="open")
@@ -22270,8 +23969,13 @@ class GestionPlusApp:
         self._update_status_identity()
         if hasattr(self, "status_dossier_label"):
             self.status_dossier_label.configure(text=f"Dossier local   •   Exercice {today().year}   •   Base locale sécurisée")
-        self.root.title("Compta Plus — Gestion commerciale")
+        self.root.title("Gestion Plus — Gestion commerciale")
         self.toast("Dossier ouvert : " + dossier.settings["company"].get("name", ""))
+        if sys.platform == "darwin" and not self.screenshot_mode:
+            try:
+                self.root.after(900, self._restore_calendar_feed)
+            except tk.TclError:
+                pass
 
     def global_search(self, query):
         q = (query or "").strip()
@@ -22379,7 +24083,7 @@ class GestionPlusApp:
                          ("Modèles de documents", lambda: self.open_screen("settings", {"section": "templates"})),
                          ("Sauvegarde", lambda: self.open_screen("backup")),
                          ("Conformité RFE", lambda: self.open_screen("compliance")),
-                         ("À propos de Compta Plus", self.show_about)):
+                         ("À propos de Gestion Plus", self.show_about)):
             f = tk.Frame(win, bg=CARD, cursor="hand2")
             f.pack(fill="x", padx=6, pady=1)
             tk.Label(f, text=text, bg=CARD, fg=TEXT, font=_font(9), anchor="w", padx=10, pady=7).pack(fill="x")
@@ -22387,7 +24091,7 @@ class GestionPlusApp:
                 w.bind("<Button-1>", lambda e, callback=cb, ww=win: (ww.destroy(), callback()))
         ttk.Button(win, text="Se déconnecter du dossier", style="Dark.TButton",
                    command=lambda w=win: (w.destroy(), self.close_dossier())).pack(fill="x", padx=12, pady=(6, 2))
-        ttk.Button(win, text="Quitter Compta Plus", style="Ghost.TButton",
+        ttk.Button(win, text="Quitter Gestion Plus", style="Ghost.TButton",
                    command=lambda w=win: (w.destroy(), self.on_close())).pack(fill="x", padx=12, pady=(2, 8))
         win.bind("<FocusOut>", lambda e: win.destroy())
         win.focus_set()
@@ -22406,7 +24110,7 @@ class GestionPlusApp:
         c.create_text(27, 27, text="GP", fill=WHITE, font=_font(20, True))
         box = tk.Frame(top, bg=NAVY)
         box.pack(side="left", pady=30)
-        tk.Label(box, text="Compta Plus", bg=NAVY, fg=WHITE, font=_font(18, True)).pack(anchor="w")
+        tk.Label(box, text="Gestion Plus", bg=NAVY, fg=WHITE, font=_font(18, True)).pack(anchor="w")
         tk.Label(box, text="Gestion commerciale · version 1.0", bg=NAVY, fg="#A9BDD2",
                  font=_font(9)).pack(anchor="w")
         body = tk.Frame(win, bg=CARD)
@@ -22422,7 +24126,7 @@ class GestionPlusApp:
             r.pack(fill="x", pady=2)
             tk.Label(r, text=label, bg=CARD, fg=MUTED, font=_font(8), width=14, anchor="w").pack(side="left")
             tk.Label(r, text=value, bg=CARD, fg=TEXT, font=_font(8)).pack(side="left")
-        tk.Label(body, text="Compta Plus n'est pas affilié à EBP. Les marques citées appartiennent à leurs propriétaires.",
+        tk.Label(body, text="Gestion Plus n'est pas affilié à EBP. Les marques citées appartiennent à leurs propriétaires.",
                  bg=CARD, fg="#9AA8B7", font=_font(7), wraplength=480, justify="left").pack(
             anchor="w", pady=(12, 0))
         ttk.Button(win, text="Fermer", style="Accent.TButton", command=win.destroy).pack(
@@ -22438,7 +24142,7 @@ class GestionPlusApp:
             return
         win = tk.Toplevel(self.root)
         self._assistant_win = win
-        win.title("Assistant Compta Plus")
+        win.title("Assistant Gestion Plus")
         win.configure(bg=CARD)
         win.transient(self.root)
         win.geometry("430x640")
@@ -22451,7 +24155,7 @@ class GestionPlusApp:
         draw_icon(c, "sparkle", 18, 18, 18, WHITE)
         hb = tk.Frame(header, bg=NAVY)
         hb.pack(side="left", pady=14)
-        tk.Label(hb, text="Assistant Compta Plus", bg=NAVY, fg=WHITE, font=_font(11, True)).pack(anchor="w")
+        tk.Label(hb, text="Assistant Gestion Plus", bg=NAVY, fg=WHITE, font=_font(11, True)).pack(anchor="w")
         tk.Label(hb, text="Posez une question sur votre dossier", bg=NAVY, fg="#9FB2C6",
                  font=_font(8)).pack(anchor="w")
         icon_button(header, "close", win.destroy, "Fermer", size=28, bg=NAVY,
@@ -22490,7 +24194,7 @@ class GestionPlusApp:
         bubble = tk.Frame(row, bg=bg, highlightbackground=BORDER if who == "bot" else ORANGE_SOFT,
                           highlightthickness=1)
         bubble.pack(side="left" if who == "bot" else "right", fill="x", expand=True)
-        tk.Label(bubble, text=("Compta Plus" if who == "bot" else "Vous"), bg=bg, fg=fg,
+        tk.Label(bubble, text=("Gestion Plus" if who == "bot" else "Vous"), bg=bg, fg=fg,
                  font=_font(7, True), anchor="w").pack(anchor="w", padx=10, pady=(6, 0))
         tk.Label(bubble, text=text, bg=bg, fg=TEXT, font=_font(9), wraplength=340,
                  justify="left", anchor="w").pack(anchor="w", padx=10, pady=(2, 7))
@@ -22645,7 +24349,7 @@ class GestionPlusApp:
 # Ecran d'ouverture : choix, creation et import d'un dossier
 # ---------------------------------------------------------------------------
 class DossierChooser:
-    """Page d'accueil : on choisit un dossier avant d'entrer dans Compta Plus."""
+    """Page d'accueil : on choisit un dossier avant d'entrer dans Gestion Plus."""
 
     def __init__(self, root, on_open, on_quit=None):
         self.root = root
@@ -22661,7 +24365,7 @@ class DossierChooser:
 
     def _build(self):
         clear(self.root)
-        self.root.title("Compta Plus — Choix du dossier")
+        self.root.title("Gestion Plus — Choix du dossier")
         self.root.configure(bg=BG)
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         wrap = tk.Frame(self.root, bg=BG)
@@ -22684,7 +24388,7 @@ class DossierChooser:
         logo.create_text(27, 27, text="GP", fill=WHITE, font=_font(20, True))
         box = tk.Frame(top, bg=NAVY)
         box.pack(side="left", padx=14)
-        tk.Label(box, text="Compta Plus", bg=NAVY, fg=WHITE, font=_font(20, True)).pack(anchor="w")
+        tk.Label(box, text="Gestion Plus", bg=NAVY, fg=WHITE, font=_font(20, True)).pack(anchor="w")
         tk.Label(box, text="Gestion commerciale", bg=NAVY, fg="#8FA6BE", font=_font(9)).pack(anchor="w")
         tk.Label(parent, text="Choisissez votre dossier\net reprenez votre activité.",
                  bg=NAVY, fg=WHITE, font=_font(21, True), justify="left",
@@ -22720,7 +24424,7 @@ class DossierChooser:
             canvas.pack(side="left")
             draw_icon(canvas, icon, 9, 9, 12, color)
             tk.Label(row, text=text, bg=NAVY, fg="#8FA6BE", font=_font(8)).pack(side="left", padx=4)
-        tk.Label(bottom, text="Compta Plus 1.0 · usage privé", bg=NAVY, fg="#5D7691",
+        tk.Label(bottom, text="Gestion Plus 1.0 · usage privé", bg=NAVY, fg="#5D7691",
                  font=_font(7)).pack(anchor="w", pady=(10, 0))
 
     def _build_content(self, parent):
@@ -22878,11 +24582,11 @@ class DossierChooser:
 
     def browse_dossier(self):
         path = filedialog.askopenfilename(
-            parent=self.root, title="Ouvrir un dossier Compta Plus",
-            filetypes=[("Dossier Compta Plus", "*.json"), ("Tous les fichiers", "*.*")])
+            parent=self.root, title="Ouvrir un dossier Gestion Plus",
+            filetypes=[("Dossier Gestion Plus", "*.json"), ("Tous les fichiers", "*.*")])
         if path:
             if model._read_dossier_header(path) is None:
-                messagebox.showerror("Dossier", "Ce fichier n'est pas un dossier Compta Plus valide.",
+                messagebox.showerror("Dossier", "Ce fichier n'est pas un dossier Gestion Plus valide.",
                                      parent=self.root)
                 return
             self.on_open(path)
@@ -23015,9 +24719,9 @@ class DossierChooser:
     def import_backup(self, path=None):
         if not path:
             path = filedialog.askopenfilename(
-                parent=self.root, title="Importer une sauvegarde EBP ou un dossier Compta Plus",
+                parent=self.root, title="Importer une sauvegarde EBP ou un dossier Gestion Plus",
                 filetypes=[("Sauvegardes", "*.zip *.csv *.txt *.sqlite *.json *.bak"),
-                           ("Sauvegarde EBP (ZIP)", "*.zip"), ("Dossier Compta Plus", "*.json"),
+                           ("Sauvegarde EBP (ZIP)", "*.zip"), ("Dossier Gestion Plus", "*.json"),
                            ("Tous les fichiers", "*.*")])
         if not path:
             return
@@ -23035,7 +24739,7 @@ class DossierChooser:
                     "Restaurer une sauvegarde EBP",
                     f"Cette archive contient une sauvegarde complète EBP de « {database} ».\n\n"
                     "Elle va être restaurée dans une base SQL Server temporaire, importée dans un "
-                    "nouveau dossier Compta Plus, puis la base temporaire sera supprimée.\n\n"
+                    "nouveau dossier Gestion Plus, puis la base temporaire sera supprimée.\n\n"
                     "Le dossier EBP d'origine n'est pas modifié. Continuer ?",
                     parent=self.root):
                 return

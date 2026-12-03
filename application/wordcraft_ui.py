@@ -647,7 +647,7 @@ def _wc_empty_editor(self, card):
     ttk.Button(box, text="Importer un .docx", style="Ghost.TButton",
                command=self._wc_import_docx).pack(anchor="w", pady=6)
     tk.Label(box, text="Wordcraft est un logiciel libre (MIT / Apache-2.0) ; cette intégration "
-                       "est une réimplémentation indépendante dans Compta Plus.",
+                       "est une réimplémentation indépendante dans Gestion Plus.",
              bg=UI.CARD, fg="#93A2B2", font=_f(7), wraplength=430,
              justify="left").pack(anchor="w", pady=(22, 0))
 
@@ -3185,7 +3185,7 @@ def _wc_open_from_computer(self):
              font=_f(14, True)).pack(anchor="w", padx=18, pady=(16, 2))
     tk.Label(win, text=os.path.basename(path), bg=UI.BG, fg=UI.MUTED,
              font=_f(9, True), wraplength=430, justify="left").pack(anchor="w", padx=18)
-    tk.Label(win, text=("Le contenu est enregistré dans la base Compta Plus. "
+    tk.Label(win, text=("Le contenu est enregistré dans la base Gestion Plus. "
                         "Vous pouvez le rattacher à un client ou à un fournisseur."),
              bg=UI.BG, fg=UI.MUTED, font=_f(8), wraplength=440,
              justify="left").pack(anchor="w", padx=18, pady=(2, 10))

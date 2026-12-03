@@ -1,10 +1,10 @@
-# Compta Plus
+# Gestion Plus
 
-Compta Plus est une application de gestion commerciale de bureau. Elle utilise
+Gestion Plus est une application de gestion commerciale de bureau. Elle utilise
 une identité visuelle propre et propose des fonctions d’import et d’export pour
 les dossiers compatibles avec EBP Gestion Commerciale OpenLine 24.1.
 
-**Compta Plus** désigne ici le module de gestion commerciale (clients, articles,
+**Gestion Plus** désigne ici le module de gestion commerciale (clients, articles,
 devis, factures, achats, stocks et règlements). La base de données est portable
 (JSON local) et ne dépend ni de Microsoft SQL Server ni de Windows : le même
 dossier s'ouvre sur Windows, macOS, Linux ou dans un conteneur.
@@ -42,9 +42,11 @@ python webapp.py --host 127.0.0.1 --port 8765
 ```
 
 L'adresse est ensuite **http://127.0.0.1:8765/** dans Chrome, Edge, Firefox ou
-Safari. L'interface reprend la navigation de Compta Plus : tableau de bord,
+Safari. L'interface reprend la navigation de Gestion Plus : tableau de bord,
 clients/prospects, fournisseurs, articles, devis, commandes, livraisons,
-factures, avoirs, achats, stocks, inventaires, échéancier et règlements. Elle
+factures, avoirs, achats, stocks, inventaires, échéancier et règlements. Le
+menu du navigateur se replie, s'élargit à la souris et propose « développer le
+menu » ; il défile indépendamment et garde son réglage dans le navigateur. Elle
 permet de créer et modifier les fiches, de composer une pièce avec ses lignes,
 de la valider, de la transformer, de la livrer, d'imprimer le PDF, de saisir un
 règlement, de faire un inventaire et d'exporter le FEC, les CSV, le dossier JSON,
@@ -94,19 +96,31 @@ python webapp.py --self-test web_selftest.json
 - Coque OpenLine : barre supérieure, actions rapides « Damier », navigation
   accordéon, onglets de travail, bandeau d'actions, barre d'état, recherche
   globale et assistant en langage naturel local.
+- **Menu latéral ajustable (Mac et petits écrans)** : bouton de repli en rail
+  d'icônes (62 px), poignée à glisser pour l'élargir de 190 à 380 px,
+  double-clic pour revenir à 220 px, et **menu développé** avec recherche qui
+  affiche toutes les rubriques. Le menu défile à la molette et au trackpad Mac
+  (le pas de défilement macOS est maintenant reconnu), avec une barre de
+  défilement toujours visible. Largeur et repli sont mémorisés par dossier ;
+  la version navigateur mémorise les mêmes réglages dans le navigateur.
 - Tableau de bord : CA net HT, marge, encours, devis, graphique annuel, meilleurs
   clients, documents à traiter et alertes de stock.
 - **Planification** : agenda hebdomadaire et liste des créneaux réservés par
   client et par produit, filtres, contrôle des conflits, répétition hebdomadaire,
-  sélection multiple des créneaux et facturation en un geste, **facturation au
+  sélection multiple des créneaux, **modification en masse** (statut, formateur,
+  produit / service, client) et facturation en un geste, **facturation au
   mois ou sur une période à deux dates**, et échange avec les agendas externes
   (iCalendar, Google Agenda, Outlook, Apple Calendrier, dossier partagé). Le
   champ Produit de la fiche créneau porte un **+** pour créer un article et un
   crayon pour modifier celui qui est sélectionné, sans quitter la
   planification. Le transfert en **contrat de sous-traitance** demande qui est
   le **donneur d'ordres** et qui est le **sous-traitant** : par défaut le client
-  est le donneur d'ordres et Compta Plus est la sous-traitante, le choix inverse
-  est possible et peut être mémorisé sur la fiche du client. Voir la section
+  est le donneur d'ordres et Gestion Plus est la sous-traitante, le choix inverse
+  est possible et peut être mémorisé sur la fiche du client. Chaque créneau
+  calcule aussi son **montant HT** (quantité × prix), son **coût de quantité**
+  et son **coût prévu** (durée × coût horaire saisi, vide = coût non connu),
+  avec les formules relues dans l'IL de l'original ; la modification en masse
+  reprend le prix du nouveau produit et recalcule ce montant. Voir la section
   dédiée.
 - Gestes d'enregistrement uniformes sur les cartes : **Enregistrer** garde la
   fiche ouverte, **Enregistrer et fermer** la sauvegarde et revient à la liste,
@@ -124,6 +138,13 @@ python webapp.py --self-test web_selftest.json
   vaut l'encours initial plus les échéances ouvertes ; le dépassement vaut
   `max(0, encours courant − plafond)` et bloque la validation d'une nouvelle
   facture (règle lue dans l'IL d'EBP, voir `MECHANICS.md` §14).
+- **Retard de paiement** : chaque client porte « Contrôler le retard de
+  paiement » (décoché par défaut) et un délai (5 jours par défaut). Quand il est
+  actif, une pièce de vente est retenue dès qu'une échéance ouverte dépasse ce
+  délai ; les paramètres des ventes choisissent l'action (Ne rien faire,
+  Avertir, Bloquer) et si l'utilisateur peut confirmer malgré le retard. Le
+  bureau demande alors une justification et la trace dans l'historique. Règle
+  lue dans l'IL d'EBP, voir `MECHANICS.md` §45.
 - Prospects → clients : bouton **Convertir en client** dans la fiche, la liste
   Clients | Prospects et son menu contextuel. Un devis ou une commande validé
   convertit automatiquement le prospect en client, sans changer son code ni son
@@ -606,6 +627,41 @@ python webapp.py --self-test web_selftest.json
   l'en-tête, menu du dossier, menu de l'utilisateur et actions rapides. Le
   dossier est enregistré puis l'écran de connexion réapparaît.
 
+### Corrections demandées par le propriétaire
+
+- **Sélection multiple** : les listes Clients, Fournisseurs, Articles, Documents
+  de vente, Documents d'achat, Portail des dépenses et Échéancier acceptent
+  **Ctrl+clic / Maj+clic** (ou **Tout sélectionner**). Une barre indique le
+  nombre de lignes et le total des montants ; elle permet de **totaliser
+  plusieurs factures**, de **relancer plusieurs factures** en une lettre
+  récapitulative, de changer le **statut de plusieurs tiers** (Actif / En
+  sommeil / Bloqué), de mettre plusieurs articles en sommeil ou de les
+  réactiver, et d'exporter la sélection en CSV. Le pied de liste affiche aussi
+  le total de la sélection. Le navigateur propose les mêmes cases à cocher,
+  totaux et actions groupées sur les clients, les articles et les pièces.
+- **NDA et textes libres** : la fiche société porte un champ **N° NDA
+  (déclaration d'activité)**, distinct du N° NOVA. Deux zones de **texte libre**
+  (en-tête et pied de page des documents) accueillent par exemple une assurance
+  décennale, une mention particulière ou des coordonnées d'assureur ; elles sont
+  imprimées dans l'aperçu et le PDF. Le NDA figure aussi dans l'identité du
+  vendeur.
+- **Paramètres immédiats** : cliquer sur une autre section des paramètres
+  **remplace** la page affichée ; il n'est plus nécessaire d'enregistrer pour la
+  voir apparaître. Enregistrer reste nécessaire pour conserver les valeurs
+  saisies.
+- **Micro-entreprise sans RCS** : une fiche dont la forme juridique est
+  Auto-entrepreneur, Micro-entreprise, Entreprise individuelle, Profession
+  libérale (BNC) ou Association **n'affiche ni ne réclame de RCS**. L'import
+  EBP ne fabrique plus « RCS ville + SIREN » à partir de l'adresse ; un ancien
+  dossier de ce type est nettoyé à l'ouverture. Le contrôle des mentions ne
+  demande alors ni RCS ni capital social.
+- **Échéance à 10 jours à réception** : la fiche tiers propose désormais une
+  **condition de règlement** explicite (en plus du délai en jours). Choisir
+  « 10 jours à réception » calcule **date de la pièce + 10 jours**, et non
+  « 30 jours fin de mois ». Changer la condition sur une pièce existante
+  recalcule immédiatement l'échéance ; les conditions « … fin de mois » restent
+  calculées selon leur propre règle.
+
 ### Enregistrer, fermer ou enchaîner
 
 Chaque carte de référence et chaque pièce utilise le même pied de formulaire :
@@ -707,6 +763,17 @@ avec leur motif, et un créneau non marqué **Réalisé** est facturé après
 avertissement. La confirmation annonce le nombre de factures (une par client)
 avant de continuer.
 
+Les mêmes coches servent à **modifier plusieurs créneaux d'un coup**. Le bouton
+**Modifier la sélection…** de la barre de sélection (vue Semaine, Liste ou
+Période), ou l'entrée correspondante du clic droit, ouvre une fiche qui rappelle
+les créneaux retenus. On y coche les champs à appliquer : **statut**,
+**formateur**, **produit / service** et/ou **client**. Seuls les champs cochés
+changent ; les dates, horaires, notes et quantités restent intacts, et le produit
+choisi apporte son prix de vente HT. Les conflits de client ou de formateur sont
+annoncés une seule fois avant l'application. Un créneau déjà facturé refuse
+seulement le changement de client ou de produit (il faut d'abord un avoir) ; son
+statut et son formateur restent modifiables.
+
 ### Facturer au mois ou sur une période
 
 La vue **Période** (à côté de **Semaine** et **Liste**) sert à facturer un mois
@@ -762,7 +829,20 @@ unité.
 ### Agendas externes : iCalendar, Google, Outlook, Apple
 
 Le bouton **Synchroniser** de la planification ouvre la fenêtre **Agenda &
-synchronisation**, qui couvre les formats de calendrier usuels :
+synchronisation**, qui couvre les formats de calendrier usuels.
+
+**Sur Mac, le premier bloc « Calendrier sur ce Mac » règle le cas le plus
+simple** : « S'abonner… » publie le planning sur une adresse locale
+(`webcal://127.0.0.1:…`) et l'ouvre dans Calendrier. Après avoir confirmé
+l'abonnement une fois, Calendrier relit les créneaux tout seul et suit les
+changements d'horaires, les nouveaux créneaux et les annulations. « Envoyer… »
+ouvre directement un fichier `.ics` dans Calendrier pour un import immédiat.
+
+La fenêtre a été corrigée pour macOS : plus de fenêtre modale qui bloque les
+sélecteurs de fichiers, sélecteurs attachés à la fenêtre Agenda elle-même, et
+défilement au trackpad même quand la fenêtre est réduite (le contenu de la
+fenêtre défile désormais réellement). Les erreurs d'un sélecteur ou d'un
+téléchargement s'affichent au lieu de rester silencieuses.
 
 - **iCalendar `.ics`** (RFC 5545, UTF-8) : le format commun à Google Agenda,
   Microsoft Outlook / 365, Apple Calendrier, Thunderbird et aux serveurs
@@ -778,12 +858,16 @@ synchronisation**, qui couvre les formats de calendrier usuels :
 - **Adresse iCalendar publiée** : l'adresse secrète au format iCal d'un agenda
   Google, un flux Outlook ou une URL CalDAV accessible en lecture peut être
   importée directement ; le fichier est téléchargé puis fusionné par UID.
+  L'adresse se saisit dans la fenêtre elle-même, sans boîte de dialogue
+  supplémentaire. Si macOS ne fournit pas ses certificats à Python, la lecture
+  se rabat sur les racines système puis, en dernier recours, sur une connexion
+  non vérifiée **en lecture seule**, et le rapport le signale.
 - **CSV de planification** : le tableau complet pour Excel ou LibreOffice.
 
 L'import `.ics` relit les événements par leur UID : un créneau connu est mis à
 jour (date, heures, statut, lieu), un créneau inconnu n'est créé que si son
 client et son article sont identifiables — par les champs `X-COMPTA-PLUS-*`
-d'un export Compta Plus, ou par les noms présents dans le titre. Les récurrences
+d'un export Gestion Plus, ou par les noms présents dans le titre. Les récurrences
 `DAILY`, `WEEKLY` et `MONTHLY` (avec `COUNT`, `UNTIL`, `INTERVAL` et `BYDAY`)
 sont reprises jusqu'à 52 occurrences, les horaires UTC (`...Z`) sont convertis
 dans le fuseau de Paris, et les événements hors de la plage 08:00–20:00 sont
@@ -801,10 +885,13 @@ Pour une synchronisation régulière sans connexion directe, le bouton
 **Synchroniser un dossier partagé** écrit `compta-plus-planning.ics` dans un
 dossier Google Drive, OneDrive, Dropbox ou réseau, puis le relit et le réécrit.
 L'agenda externe s'abonne à ce fichier, et les modifications faites des deux
-côtés sont fusionnées à chaque synchronisation. Les exports et imports ne
-quittent pas l'ordinateur : aucune donnée n'est envoyée à un service en ligne.
+côtés sont fusionnées à chaque synchronisation. Sur Mac, l'abonnement local
+décrit plus haut évite même ce détour : Calendrier actualise l'adresse servie
+par Gestion Plus tant que l'application reste ouverte. Les exports et imports
+ne quittent pas l'ordinateur : aucune donnée n'est envoyée à un service en
+ligne.
 
-**Limite déclarée** : Compta Plus n'ouvre pas directement une session OAuth
+**Limite déclarée** : Gestion Plus n'ouvre pas directement une session OAuth
 Google ni un compte CalDAV avec mot de passe. Il lit en revanche une adresse
 `.ics` publiée (l'adresse secrète Google, un flux Outlook ou une URL CalDAV
 accessible), et la synchronisation passe aussi par le fichier `.ics` ou le
@@ -846,13 +933,13 @@ EBP la plus récente de l'utilisateur, sans la déplacer. L'écran
 - un **raccourci `.ebp`**, pour lire le nom du dossier et sa version (le raccourci
   ne contient pas les données) ;
 - une **base portable `.sqlite`** ou une **sauvegarde complète `.zip`** produite
-  par Compta Plus.
+  par Gestion Plus.
 
-L'écran **Sauvegarde → Restaurer une sauvegarde (Compta Plus ou EBP)** applique
+L'écran **Sauvegarde → Restaurer une sauvegarde (Gestion Plus ou EBP)** applique
 la même reconnaissance. Une archive EBP complète, par exemple
 `Sauvegarde_Oria Natura ANGERS 2027_….zip`, est routée vers la restauration EBP
 et crée un nouveau dossier ; elle n'est plus refusée par le message « ce n'est
-pas une sauvegarde Compta Plus ». Une sauvegarde texte EBP est importée dans le
+pas une sauvegarde Gestion Plus ». Une sauvegarde texte EBP est importée dans le
 dossier courant après confirmation.
 
 Le format texte EBP est celui de `DumpHelper` : en-tête de colonnes, chaînes en
@@ -870,7 +957,7 @@ proche avec un avertissement dans le rapport d'import.
 #### Sauvegarde complète ZIP avec `.bak`
 
 Une archive EBP réelle (`Sauvegarde_…zip`) contient un ou plusieurs dossiers
-identifiés par un GUID, chacun avec `$Data/*.bak` et `$Config/*.xml`. Compta Plus
+identifiés par un GUID, chacun avec `$Data/*.bak` et `$Config/*.xml`. Gestion Plus
 lit d'abord `$Config/backup.xml` pour identifier les applications, les bases et
 la date, puis choisit le dossier **Gestion Commerciale**. La restauration :
 
@@ -880,12 +967,12 @@ la date, puis choisit le dossier **Gestion Commerciale**. La restauration :
 3. restaure une base `GP_EBP_…` avec des fichiers temporaires ;
 4. exporte les tables utiles en JSON (tiers, articles, stocks, documents,
    échéances, TVA, options de société) ;
-5. importe ces données dans un **nouveau dossier Compta Plus** ;
+5. importe ces données dans un **nouveau dossier Gestion Plus** ;
 6. supprime la base temporaire, les fichiers `.mdf`/`.ldf` et le `.bak` copié,
    puis remet l'option `xp_cmdshell` dans son état d'origine.
 
 Le service SQL Server est utilisé uniquement comme moteur de lecture temporaire.
-La base de travail de Compta Plus reste le fichier JSON/SQLite portable, sans
+La base de travail de Gestion Plus reste le fichier JSON/SQLite portable, sans
 SQL Server. Sur une machine sans moteur EBP, la restauration s'arrête avec un
 message explicite et propose la sauvegarde texte ou Docker.
 
@@ -896,7 +983,7 @@ la base et des fichiers temporaires. Le dossier importé contenait 1 fournisseur
 1 article, la société et ses réglages, sans document de vente.
 
 Un fichier **`.bak` seul** reste une image physique SQL Server : hors d'une
-archive ZIP complète, Compta Plus l'identifie mais ne le restaure pas
+archive ZIP complète, Gestion Plus l'identifie mais ne le restaure pas
 directement. Dans EBP, utilisez **Dossier → Sauvegarde / Restauration** pour
 produire l'archive ZIP complète.
 
@@ -965,12 +1052,12 @@ par un service web ou un conteneur.
 - L'OCR du portail des dépenses simule localement l'extraction à partir du fichier
   importé ou déposé.
 - La planification couvre la journée de 8:00 à 20:00 et s'échange avec les
-  agendas externes par iCalendar, CSV Google / Outlook et dossier partagé. La
-  synchronisation directe par OAuth Google ou CalDAV authentifié n'est pas
-  ouverte dans cette version ; le fichier `.ics` et le dossier partagé
-  couvrent Google Agenda, Outlook, Apple Calendrier et Thunderbird sans
-  identifiants. Les créneaux restent locaux au dossier, avec une répétition
-  hebdomadaire simple.
+  agendas externes par iCalendar, CSV Google / Outlook, dossier partagé et, sur
+  Mac, abonnement local à Calendrier. La synchronisation directe par OAuth
+  Google ou CalDAV authentifié n'est pas ouverte dans cette version ; le
+  fichier `.ics`, le dossier partagé et l'abonnement local couvrent Google
+  Agenda, Outlook, Apple Calendrier et Thunderbird sans identifiants. Les
+  créneaux restent locaux au dossier, avec une répétition hebdomadaire simple.
 - Les familles d'articles gèrent deux niveaux (famille principale et
   sous-famille), comme le référentiel local. Les réglages de marge, de comptes,
   de TVA, de stock, de fournisseur et de **section analytique** sont transmis
@@ -1037,13 +1124,13 @@ par un service web ou un conteneur.
 - Un `.bak` SQL Server n'est pas décodé directement (voir ci-dessus) ; les
   sauvegardes texte et les exports CSV sont le chemin d'import pris en charge.
 
-Compta Plus n'est pas affilié à EBP. Les marques citées appartiennent à leurs
+Gestion Plus n'est pas affilié à EBP. Les marques citées appartiennent à leurs
 propriétaires.
 
 
 ## Gridcraft, tableurs et export Excel
 
-Compta Plus intègre un studio de tableur inspiré de **Gridcraft**
+Gestion Plus intègre un studio de tableur inspiré de **Gridcraft**
 (<https://github.com/storytold/gridcraft>, ArtCraft, licence MIT ou
 Apache-2.0). C'est une réimplémentation indépendante en Python/Tkinter :
 aucun code, aucune police et aucune ressource de Gridcraft n'est repris.
@@ -1113,7 +1200,7 @@ aucun code, aucune police et aucune ressource de Gridcraft n'est repris.
 
 ## Deckcraft, présentations et diaporamas
 
-Compta Plus intègre un studio de présentations inspiré de **Deckcraft**
+Gestion Plus intègre un studio de présentations inspiré de **Deckcraft**
 (<https://github.com/storytold/deckcraft>, ArtCraft, licence MIT ou
 Apache-2.0). C'est une réimplémentation indépendante en Python/Tkinter : aucun
 code, aucune police et aucune ressource de Deckcraft n'est repris.

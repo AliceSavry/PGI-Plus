@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Connexion aux plateformes de dématérialisation partenaires (PDP).
 
-Compta Plus produit un XML Factur-X conforme (facture ou avoir). Ce module
+Gestion Plus produit un XML Factur-X conforme (facture ou avoir). Ce module
 ajoute le maillon manquant : le dossier choisit sa PDP, saisit l'URL API et son
 jeton, teste la liaison, puis dépose la pièce. Les API des PDP sont différentes ;
 le connecteur générique envoie donc un JSON documenté, avec le XML Factur-X en

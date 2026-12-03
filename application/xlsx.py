@@ -2,7 +2,7 @@
 """Écriture de classeurs Excel (.xlsx) sans dépendance externe.
 
 Le format XLSX est un ensemble de parties XML rangées dans une archive ZIP.
-Ce module écrit le sous-ensemble nécessaire à Compta Plus et à Gridcraft :
+Ce module écrit le sous-ensemble nécessaire à Gestion Plus et à Gridcraft :
 plusieurs feuilles, en-têtes stylés, largeurs de colonnes, figeage de la
 première ligne, filtre automatique, formats de nombres (€, %, date, quantité),
 lignes alternées, formules avec leur valeur calculée, et mise en page A4
@@ -56,8 +56,8 @@ CORE = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
  xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/"
  xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<dc:creator>Compta Plus</dc:creator>
-<cp:lastModifiedBy>Compta Plus</cp:lastModifiedBy>
+<dc:creator>Gestion Plus</dc:creator>
+<cp:lastModifiedBy>Gestion Plus</cp:lastModifiedBy>
 <dc:title>%s</dc:title>
 <dcterms:created xsi:type="dcterms:W3CDTF">%s</dcterms:created>
 <dcterms:modified xsi:type="dcterms:W3CDTF">%s</dcterms:modified>
@@ -66,10 +66,10 @@ CORE = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 APP = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"
  xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
-<Application>Compta Plus</Application>
+<Application>Gestion Plus</Application>
 <DocSecurity>0</DocSecurity>
 <ScaleCrop>false</ScaleCrop>
-<Company>Compta Plus</Company>
+<Company>Gestion Plus</Company>
 <AppVersion>1.0</AppVersion>
 </Properties>"""
 
@@ -477,14 +477,14 @@ def _sheet_xml(sheet, styles, title):
 <printOptions horizontalCentered="0"/>
 <pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
 <pageSetup paperSize="9" orientation="%s" fitToWidth="1" fitToHeight="0"/>
-<headerFooter><oddFooter>&amp;LCompta Plus&amp;RPage &amp;P / &amp;N</oddFooter></headerFooter>
+<headerFooter><oddFooter>&amp;LGestion Plus&amp;RPage &amp;P / &amp;N</oddFooter></headerFooter>
 </worksheet>""" % (
         ref, 1 if sheet.get("active") else 0, pane, selection,
         "".join(widths), "".join(row_xml), filter_xml,
         "landscape" if landscape else "portrait"))
 
 
-def write_workbook(path, sheets, title="Compta Plus"):
+def write_workbook(path, sheets, title="Gestion Plus"):
     """Écrit un classeur .xlsx.
 
     `sheets` est une liste de dictionnaires :

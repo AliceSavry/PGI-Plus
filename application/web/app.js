@@ -1,4 +1,4 @@
-/* Compta Plus — interface navigateur.
+/* Gestion Plus — interface navigateur.
    Même dossier JSON que l'application de bureau, servie par webapp.py. */
 (() => {
   "use strict";
@@ -86,6 +86,21 @@
     state.loading = flag;
     const view = $("#view");
     if (flag) view.innerHTML = `<div class="empty"><span class="spinner"></span><div style="margin-top:9px">Chargement…</div></div>`;
+  }
+
+  function downloadSelectionCsv(filename, headers, rows) {
+    const escapeCell = value => {
+      const text = value === null || value === undefined ? "" : String(value);
+      return /[;"\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const lines = [headers, ...rows].map(row => row.map(escapeCell).join(";"));
+    const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 500);
   }
 
   async function api(path, options = {}) {
@@ -335,15 +350,111 @@
   }
 
   function initNav() {
+    // Menu latéral : largeur mémorisée, repli en rail d'icônes et poignée de
+    // redimensionnement. Le menu défile indépendamment (indispensable sur un
+    // MacBook où la hauteur visible est plus courte que la liste des entrées).
+    const NAV_KEY = "gestionplus.nav.v1";
+    const navPrefs = { width: 218, collapsed: false };
+    try {
+      const saved = JSON.parse(localStorage.getItem(NAV_KEY) || "{}");
+      if (saved && typeof saved === "object") {
+        if (Number(saved.width)) navPrefs.width = Number(saved.width);
+        navPrefs.collapsed = Boolean(saved.collapsed);
+      }
+    } catch (error) { /* stockage indisponible : on garde les valeurs par défaut */ }
+    navPrefs.width = Math.max(200, Math.min(360, navPrefs.width || 218));
+
+    const mobileNav = () => window.matchMedia("(max-width: 860px)").matches;
+    const sidebar = $("#sidebar");
+
+    function saveNavPrefs() {
+      try { localStorage.setItem(NAV_KEY, JSON.stringify(navPrefs)); } catch (error) { /* ignore */ }
+    }
+
+    function applyNavPrefs() {
+      const mobile = mobileNav();
+      const width = mobile ? 0 : (navPrefs.collapsed ? 64 : navPrefs.width);
+      document.documentElement.style.setProperty("--sidebar", `${width}px`);
+      sidebar.classList.toggle("collapsed", !mobile && navPrefs.collapsed);
+      document.body.classList.toggle("nav-collapsed", !mobile && navPrefs.collapsed);
+    }
+
+    // Libellés complets en infobulle, indispensables quand le menu est replié.
+    $$(".nav-item, .nav-parent").forEach(el => {
+      const label = el.querySelector("span:not(.nav-icon)");
+      if (label && !el.title) el.title = label.textContent.trim();
+    });
+
     $$(".nav-parent").forEach(btn => {
       btn.addEventListener("click", () => {
         const group = btn.closest(".nav-group");
-        if (group) group.classList.toggle("open");
+        if (!group) return;
+        if (!mobileNav() && navPrefs.collapsed) {
+          navPrefs.collapsed = false;
+          applyNavPrefs();
+          saveNavPrefs();
+          group.classList.add("open");
+          return;
+        }
+        group.classList.toggle("open");
       });
     });
     $$(".nav-item[data-view]").forEach(btn => {
       btn.addEventListener("click", () => navigate(btn.dataset.view));
     });
+    $("#nav-collapse").addEventListener("click", () => {
+      navPrefs.collapsed = true;
+      applyNavPrefs();
+      saveNavPrefs();
+      toast("Menu replié : le contenu gagne de la place.");
+    });
+    $("#nav-expand").addEventListener("click", () => {
+      navPrefs.collapsed = false;
+      if (navPrefs.width < 210) navPrefs.width = 218;
+      applyNavPrefs();
+      saveNavPrefs();
+    });
+    $("#nav-wide").addEventListener("click", () => {
+      navPrefs.collapsed = false;
+      navPrefs.width = Math.max(300, navPrefs.width);
+      $$(".nav-group").forEach(group => group.classList.add("open"));
+      applyNavPrefs();
+      saveNavPrefs();
+      toast("Menu développé : toutes les rubriques sont ouvertes.");
+    });
+
+    const resizer = $("#nav-resizer");
+    let drag = null;
+    resizer.addEventListener("pointerdown", event => {
+      if (mobileNav()) return;
+      drag = { x: event.clientX, width: sidebar.getBoundingClientRect().width };
+      document.body.classList.add("nav-resizing");
+      try { resizer.setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+      event.preventDefault();
+    });
+    resizer.addEventListener("pointermove", event => {
+      if (!drag) return;
+      navPrefs.width = Math.max(200, Math.min(360, drag.width + event.clientX - drag.x));
+      navPrefs.collapsed = false;
+      applyNavPrefs();
+    });
+    const endDrag = () => {
+      if (!drag) return;
+      drag = null;
+      document.body.classList.remove("nav-resizing");
+      saveNavPrefs();
+    };
+    resizer.addEventListener("pointerup", endDrag);
+    resizer.addEventListener("pointercancel", endDrag);
+    resizer.addEventListener("dblclick", () => {
+      navPrefs.width = 218;
+      navPrefs.collapsed = false;
+      applyNavPrefs();
+      saveNavPrefs();
+    });
+    window.addEventListener("resize", applyNavPrefs);
+    applyNavPrefs();
+
     $("#mobile-menu").addEventListener("click", () => {
       document.body.classList.toggle("nav-open");
     });
@@ -576,14 +687,26 @@
             <label class="checkline"><input type="checkbox" id="show-archived" ${state.params.archived ? "checked" : ""}> Afficher les archives</label>
             <span class="small muted" id="partner-count"></span>
           </div>
+          <div class="table-toolbar" id="partner-selection" style="display:none;background:#fff7ec">
+            <span class="small"><strong id="partner-selected-count">0</strong> sélectionnée(s) · total
+              <strong id="partner-selected-total">0,00 €</strong></span>
+            <select id="partner-bulk-status" style="max-width:170px">
+              <option value="1">En sommeil</option>
+              <option value="2">Bloqué</option>
+              <option value="0">Actif</option>
+            </select>
+            <button class="secondary-button" id="partner-bulk-apply">Appliquer le statut</button>
+            <button class="secondary-button" id="partner-bulk-export">Exporter la sélection</button>
+          </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr>
+                <th style="width:30px"><input type="checkbox" id="partner-all"></th>
                 <th>Code</th><th>Nom</th><th>Statut</th><th>Ville</th>
                 <th>SIRET / TVA</th><th>Condition</th>
                 <th class="right">Encours</th><th class="right">Remise</th><th></th>
               </tr></thead>
-              <tbody id="partner-rows"><tr><td colspan="9" class="empty"><span class="spinner"></span></td></tr></tbody>
+              <tbody id="partner-rows"><tr><td colspan="10" class="empty"><span class="spinner"></span></td></tr></tbody>
             </table>
           </div>
         </div>`;
@@ -607,6 +730,7 @@
         $("#partner-count").textContent = `${filtered.length} fiche(s)`;
         $("#partner-rows").innerHTML = filtered.map(p => `
           <tr data-partner="${esc(p.id)}">
+            <td><input type="checkbox" class="partner-check" value="${esc(p.id)}" data-balance="${Number(p.balance) || 0}"></td>
             <td class="code">${esc(p.id)}</td>
             <td><span class="name">${esc(p.name)}</span><span class="sub">${esc(p.email || p.contact || "")}</span></td>
             <td>${statusBadge(p)}</td>
@@ -616,9 +740,10 @@
             <td class="num">${kind === "customer" ? money(p.balance) : "—"}${p.exceed > 0 ? `<span class="sub" style="color:#b5483b">dépassement ${money(p.exceed)}</span>` : ""}</td>
             <td class="num">${num(p.discount)} %</td>
             <td class="actions"><button class="row-menu" title="Modifier" data-edit="${esc(p.id)}">✎</button></td>
-          </tr>`).join("") || `<tr><td colspan="9" class="empty"><strong>Aucune fiche</strong>Créez une fiche ou modifiez la recherche.</td></tr>`;
+          </tr>`).join("") || `<tr><td colspan="10" class="empty"><strong>Aucune fiche</strong>Créez une fiche ou modifiez la recherche.</td></tr>`;
         $$("#partner-rows tr[data-partner]").forEach(row => {
           row.addEventListener("click", (event) => {
+            if (event.target.closest("input")) return;
             if (event.target.closest("[data-edit]")) {
               openPartnerForm(row.dataset.partner, kind);
             } else {
@@ -626,6 +751,39 @@
             }
           });
         });
+        const selected = () => $$("#partner-rows .partner-check").filter(box => box.checked);
+        const refreshSelection = () => {
+          const boxes = selected();
+          const total = boxes.reduce((sum, box) => sum + Number(box.dataset.balance || 0), 0);
+          $("#partner-selection").style.display = boxes.length ? "" : "none";
+          $("#partner-selected-count").textContent = boxes.length;
+          $("#partner-selected-total").textContent = money(total);
+          $("#partner-all").checked = boxes.length > 0 && boxes.length === $$("#partner-rows .partner-check").length;
+        };
+        $$("#partner-rows .partner-check").forEach(box => box.addEventListener("change", refreshSelection));
+        $("#partner-all").onchange = (event) => {
+          $$("#partner-rows .partner-check").forEach(box => { box.checked = event.target.checked; });
+          refreshSelection();
+        };
+        $("#partner-bulk-apply").onclick = async () => {
+          const boxes = selected();
+          if (!boxes.length) return;
+          const active_state = Number($("#partner-bulk-status").value);
+          for (const box of boxes) {
+            await api(`/api/partners/${encodeURIComponent(box.value)}/status`, {
+              method: "POST", body: { active_state },
+            });
+          }
+          toast(`${boxes.length} fiche(s) mises à jour.`);
+          await load();
+        };
+        $("#partner-bulk-export").onclick = () => {
+          const boxes = selected();
+          const rows = boxes.map(box => state.partners.find(p => p.id === box.value)).filter(Boolean);
+          downloadSelectionCsv("clients-selection.csv",
+            ["Code", "Nom", "Statut", "Ville", "SIRET", "Encours"],
+            rows.map(p => [p.id, p.name, p.status || "", p.city || "", p.siret || "", p.balance || 0]));
+        };
       };
       $("#add-partner").addEventListener("click", () => openPartnerForm(null, kind));
       $("#export-partners").addEventListener("click", () => {
@@ -777,6 +935,8 @@
               <select name="colleague">${options((state.boot?.lookups?.colleagues || []).map(c => c.label), p.colleague || "", "Aucun")}</select></div>
             <div class="field"><label>Encours autorisé</label><input name="allowed_amount" type="number" step="0.01" min="0" value="${numInput(p.allowed_amount || 0)}"></div>
             <div class="field"><label>Encours initial reporté</label><input name="initial_amount" type="number" step="0.01" value="${numInput(p.initial_amount || 0)}"></div>
+            <div class="field"><label>Retard de paiement : délai (jours)</label><input name="due_commitments_x_days" type="number" min="0" max="3650" value="${numInput(p.due_commitments_x_days ?? 5)}"></div>
+            <div class="field"><label>Contrôle</label><label class="checkline" style="padding-top:7px"><input type="checkbox" name="check_exceed_commitment_date" ${p.check_exceed_commitment_date ? "checked" : ""}> Contrôler le retard de paiement</label></div>
             <div class="field"><label>Catégorie tarifaire</label>
               <select name="price_list">${options(state.boot?.lookups?.price_lists || ["Tarif général"], p.price_list || "Tarif général")}</select></div>
             <div class="field"><label>Compte collectif</label><input name="account" value="${esc(p.account || "")}" maxlength="20"></div>
@@ -820,6 +980,9 @@
       data.financial_discount = Number(String(data.financial_discount).replace(",", ".")) || 0;
       data.allowed_amount = Number(String(data.allowed_amount).replace(",", ".")) || 0;
       data.initial_amount = Number(String(data.initial_amount).replace(",", ".")) || 0;
+      data.check_exceed_commitment_date = form.querySelector('[name="check_exceed_commitment_date"]').checked ? 1 : 0;
+      data.due_commitments_x_days = Math.max(0, Math.min(3650,
+        Number(String(data.due_commitments_x_days).replace(",", ".")) || 0));
       if (partner) data.partner_id = partner.id;
       const payload = await api("/api/partners", { method: "POST", body: data });
       closeModal();
@@ -961,12 +1124,20 @@
             <label class="checkline"><input type="checkbox" id="show-item-archived" ${state.params.archived ? "checked" : ""}> Afficher les archives</label>
             <span class="small muted" id="item-count"></span>
           </div>
+          <div class="table-toolbar" id="item-selection" style="display:none;background:#fff7ec">
+            <span class="small"><strong id="item-selected-count">0</strong> sélectionné(s) · valeur en stock
+              <strong id="item-selected-total">0,00 €</strong></span>
+            <button class="secondary-button" id="item-bulk-sleep">Mettre en sommeil</button>
+            <button class="secondary-button" id="item-bulk-active">Réactiver</button>
+            <button class="secondary-button" id="item-bulk-export">Exporter la sélection</button>
+          </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Code</th><th>Libellé</th><th>Type</th><th>Sélection</th><th>Famille</th>
+              <thead><tr><th style="width:30px"><input type="checkbox" id="item-all"></th>
+                <th>Code</th><th>Libellé</th><th>Type</th><th>Sélection</th><th>Famille</th>
                 <th class="right">PA HT</th><th class="right">PV HT</th><th class="right">TVA</th>
                 <th class="right">Stock réel</th><th class="right">Seuil</th><th></th></tr></thead>
-              <tbody id="item-rows"><tr><td colspan="11" class="empty"><span class="spinner"></span></td></tr></tbody>
+              <tbody id="item-rows"><tr><td colspan="12" class="empty"><span class="spinner"></span></td></tr></tbody>
             </table>
           </div>
         </div>`;
@@ -979,6 +1150,7 @@
         $("#item-count").textContent = `${filtered.length} article(s)`;
         $("#item-rows").innerHTML = filtered.map(it => `
           <tr data-item="${esc(it.id)}">
+            <td><input type="checkbox" class="item-check" value="${esc(it.id)}" data-value="${Number(it.stock_value) || 0}"></td>
             <td class="code">${esc(it.id)}</td>
             <td><span class="name">${esc(it.caption)}</span><span class="sub">${esc(it.barcode || it.description || "")}</span></td>
             <td><span class="badge ${it.type === 1 ? "blue" : "grey"}">${esc(it.type_label)}</span></td>
@@ -990,10 +1162,43 @@
             <td class="num ${it.low_stock ? "movement-out" : ""}">${it.manage_stock ? num(it.real_stock) : "—"}</td>
             <td class="num">${it.manage_stock ? num(it.reorder_level) : "—"}</td>
             <td class="actions"><button class="row-menu" data-edit="${esc(it.id)}">✎</button></td>
-          </tr>`).join("") || `<tr><td colspan="11" class="empty"><strong>Aucun article</strong>Créez votre premier article.</td></tr>`;
+          </tr>`).join("") || `<tr><td colspan="12" class="empty"><strong>Aucun article</strong>Créez votre premier article.</td></tr>`;
         $$("#item-rows tr[data-item]").forEach(row => {
-          row.addEventListener("click", () => openItemForm(row.dataset.item));
+          row.addEventListener("click", (event) => {
+            if (event.target.closest("input")) return;
+            openItemForm(row.dataset.item);
+          });
         });
+        const selectedItems = () => $$("#item-rows .item-check").filter(box => box.checked);
+        const refreshItemSelection = () => {
+          const boxes = selectedItems();
+          const total = boxes.reduce((sum, box) => sum + Number(box.dataset.value || 0), 0);
+          $("#item-selection").style.display = boxes.length ? "" : "none";
+          $("#item-selected-count").textContent = boxes.length;
+          $("#item-selected-total").textContent = money(total);
+          $("#item-all").checked = boxes.length > 0 && boxes.length === $$("#item-rows .item-check").length;
+        };
+        $$("#item-rows .item-check").forEach(box => box.addEventListener("change", refreshItemSelection));
+        $("#item-all").onchange = (event) => {
+          $$("#item-rows .item-check").forEach(box => { box.checked = event.target.checked; });
+          refreshItemSelection();
+        };
+        const applyItemStatus = async (active_state) => {
+          const ids = selectedItems().map(box => box.value);
+          if (!ids.length) return;
+          await api("/api/items/status", { method: "POST", body: { ids, active_state } });
+          toast(`${ids.length} article(s) mis à jour.`);
+          await load();
+        };
+        $("#item-bulk-sleep").onclick = () => applyItemStatus(1);
+        $("#item-bulk-active").onclick = () => applyItemStatus(0);
+        $("#item-bulk-export").onclick = () => {
+          const rows = selectedItems().map(box => state.items.find(it => it.id === box.value)).filter(Boolean);
+          downloadSelectionCsv("articles-selection.csv",
+            ["Code", "Libellé", "Type", "Famille", "PV HT", "TVA", "Stock réel", "Valeur stock"],
+            rows.map(it => [it.id, it.caption, it.type_label, it.family || "",
+              it.sale_price_ht, it.vat_rate, it.real_stock, it.stock_value]));
+        };
       };
       $("#add-item").addEventListener("click", () => openItemForm(null));
       $("#export-items").addEventListener("click", () => { window.location.href = "/api/export/xlsx?table=items"; });
@@ -1245,12 +1450,19 @@
             </div>
             <span class="small muted" id="doc-count"></span>
           </div>
+          <div class="table-toolbar" id="doc-selection" style="display:none;background:#fff7ec">
+            <span class="small"><strong id="doc-selected-count">0</strong> pièce(s) · total TTC
+              <strong id="doc-selected-total">0,00 €</strong></span>
+            ${flow === "sale" ? `<button class="secondary-button" id="doc-bulk-reminder">Relancer la sélection</button>` : ""}
+            <button class="secondary-button" id="doc-bulk-export">Exporter la sélection</button>
+          </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Type</th><th>Numéro</th><th>Date</th><th>Tiers</th>
+              <thead><tr><th style="width:30px"><input type="checkbox" id="doc-all"></th>
+                <th>Type</th><th>Numéro</th><th>Date</th><th>Tiers</th>
                 <th class="right">HT</th><th class="right">TVA</th><th class="right">TTC</th>
                 <th>État</th><th>RFE</th><th></th></tr></thead>
-              <tbody id="doc-rows"><tr><td colspan="10" class="empty"><span class="spinner"></span></td></tr></tbody>
+              <tbody id="doc-rows"><tr><td colspan="11" class="empty"><span class="spinner"></span></td></tr></tbody>
             </table>
           </div>
         </div>`;
@@ -1265,6 +1477,7 @@
         $("#doc-count").textContent = `${filtered.length} pièce(s)`;
         $("#doc-rows").innerHTML = filtered.map(d => `
           <tr data-doc="${esc(d.id)}">
+            <td><input type="checkbox" class="doc-check" value="${esc(d.id)}" data-total="${Number(d.total_ttc) || 0}" data-number="${esc(d.number)}" data-partner="${esc(d.partner_name || "")}" data-date="${esc(d.date || "")}"></td>
             <td><span class="badge ${d.type === 1 ? "blue" : d.type === 2 ? "green" : d.type === 9 ? "red" : "grey"}">${esc(d.type_label)}</span></td>
             <td class="code">${esc(d.number)}</td>
             <td class="nowrap">${dateFr(d.date)}</td>
@@ -1275,10 +1488,60 @@
             <td>${docBadge(d)}</td>
             <td><span class="small muted">${esc(d.rfe_status)}</span></td>
             <td class="actions"><button class="row-menu" title="Ouvrir">›</button></td>
-          </tr>`).join("") || `<tr><td colspan="10" class="empty"><strong>Aucune pièce</strong>Créez un devis ou une facture.</td></tr>`;
+          </tr>`).join("") || `<tr><td colspan="11" class="empty"><strong>Aucune pièce</strong>Créez un devis ou une facture.</td></tr>`;
         $$("#doc-rows tr[data-doc]").forEach(row => {
-          row.addEventListener("click", () => openDocument(row.dataset.doc));
+          row.addEventListener("click", (event) => {
+            if (event.target.closest("input")) return;
+            openDocument(row.dataset.doc);
+          });
         });
+        const selectedDocs = () => $$("#doc-rows .doc-check").filter(box => box.checked);
+        const refreshDocSelection = () => {
+          const boxes = selectedDocs();
+          const total = boxes.reduce((sum, box) => sum + Number(box.dataset.total || 0), 0);
+          $("#doc-selection").style.display = boxes.length ? "" : "none";
+          $("#doc-selected-count").textContent = boxes.length;
+          $("#doc-selected-total").textContent = money(total);
+          $("#doc-all").checked = boxes.length > 0 && boxes.length === $$("#doc-rows .doc-check").length;
+        };
+        $$("#doc-rows .doc-check").forEach(box => box.addEventListener("change", refreshDocSelection));
+        $("#doc-all").onchange = (event) => {
+          $$("#doc-rows .doc-check").forEach(box => { box.checked = event.target.checked; });
+          refreshDocSelection();
+        };
+        $("#doc-bulk-export").onclick = () => {
+          const boxes = selectedDocs();
+          downloadSelectionCsv("pieces-selection.csv",
+            ["Type", "Numéro", "Date", "Tiers", "TTC"],
+            boxes.map(box => {
+              const doc = state.documents.find(d => d.id === box.value) || {};
+              return [doc.type_label || "", doc.number || "", dateFr(doc.date), doc.partner_name || "", doc.total_ttc || 0];
+            }));
+        };
+        const reminderButton = $("#doc-bulk-reminder");
+        if (reminderButton) reminderButton.onclick = () => {
+          const boxes = selectedDocs();
+          if (!boxes.length) return;
+          const total = boxes.reduce((sum, box) => sum + Number(box.dataset.total || 0), 0);
+          const partners = [...new Set(boxes.map(box => box.dataset.partner).filter(Boolean))];
+          const lines = boxes.map(box =>
+            `<tr><td>${esc(box.dataset.number)}</td><td>${dateFr(box.dataset.date)}</td><td style="text-align:right">${money(Number(box.dataset.total || 0))}</td></tr>`).join("");
+          const win = window.open("", "_blank");
+          if (!win) { toast("Autorisez les fenêtres surgissantes pour imprimer la relance.", "error"); return; }
+          win.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Relance groupée</title>
+            <style>body{font-family:Georgia,serif;margin:48px;color:#1b2733} table{width:100%;border-collapse:collapse;margin:14px 0}
+            th,td{border-bottom:1px solid #d7dee7;padding:6px;text-align:left} h1{font-size:20px}</style></head><body>
+            <h1>Relance de factures impayées</h1>
+            <p>À l'attention de ${esc(partners.join(", ") || "notre client")},</p>
+            <p>Sauf erreur de notre part, les factures suivantes restent impayées :</p>
+            <table><thead><tr><th>Facture</th><th>Date</th><th style="text-align:right">Montant</th></tr></thead>
+            <tbody>${lines}</tbody></table>
+            <p><strong>Total restant dû : ${money(total)}</strong></p>
+            <p>Nous vous remercions de bien vouloir procéder au règlement dans les meilleurs délais.</p>
+            <p style="margin-top:28px">Gestion Plus</p>
+            <script>window.onload = () => window.print();</script></body></html>`);
+          win.document.close();
+        };
       };
       $$("#view [data-types]").forEach(btn => btn.addEventListener("click", () => {
         state.params.types = btn.dataset.types;
@@ -2072,16 +2335,28 @@
                     <div class="field"><label>SIRET</label><input name="siret" value="${esc(c.siret || "")}" maxlength="14"></div>
                     <div class="field"><label>N° TVA intracommunautaire</label><input name="vat_number" value="${esc(c.vat_number || "")}"></div>
                     <div class="field"><label>Code NAF / APE</label><input name="naf" value="${esc(c.naf || "")}"></div>
+                    <div class="field"><label>N° NDA (déclaration d'activité)</label><input name="nda" value="${esc(c.nda || "")}"></div>
+                    <div class="field"><label>N° NOVA (services à la personne)</label><input name="nova" value="${esc(c.nova || "")}"></div>
+                    <div class="field"><label>RCS / ville d'immatriculation</label><input name="rcs" value="${esc(c.rcs || "")}" placeholder="Vide pour une micro-entreprise, une EI ou une BNC"></div>
+                    <div class="field"><label>Capital social</label><input name="capital" value="${esc(c.capital || "")}"></div>
                     <div class="field span2"><label>Adresse</label><input name="address1" value="${esc(c.address1 || "")}"></div>
                     <div class="field"><label>Complément</label><input name="address2" value="${esc(c.address2 || "")}"></div>
                     <div class="field"><label>Code postal</label><input name="zip" value="${esc(c.zip || "")}"></div>
                     <div class="field"><label>Ville</label><input name="city" value="${esc(c.city || "")}"></div>
-                    <div class="field"><label>Pays</label><input name="country" value="France"></div>
+                    <div class="field"><label>Pays (ISO)</label><input name="country" maxlength="3" value="${esc(c.country || "FR")}"></div>
                     <div class="field"><label>Téléphone</label><input name="phone" value="${esc(c.phone || "")}"></div>
                     <div class="field"><label>E-mail</label><input name="email" value="${esc(c.email || "")}"></div>
                     <div class="field"><label>Site web</label><input name="website" value="${esc(c.website || "")}"></div>
                     <div class="field"><label>IBAN</label><input name="iban" value="${esc(c.iban || "")}"></div>
                     <div class="field"><label>BIC</label><input name="bic" value="${esc(c.bic || "")}"></div>
+                  </div>
+                  <div class="form-grid" style="margin-top:10px">
+                    <div class="field span2"><label>En-tête libre des documents</label>
+                      <textarea name="doc_header_text" rows="3" placeholder="Assurance décennale, NDA, mention particulière…">${esc(c.doc_header_text || "")}</textarea>
+                      <span class="small muted">Imprimé sous l'identité de l'entreprise.</span></div>
+                    <div class="field span2"><label>Pied de page libre des documents</label>
+                      <textarea name="doc_footer_text" rows="3" placeholder="Mention de pied de page, coordonnées de l'assureur…">${esc(c.doc_footer_text || "")}</textarea>
+                      <span class="small muted">Imprimé avec les mentions, au-dessus du pied fixe.</span></div>
                   </div>
                   <div style="margin-top:14px;display:flex;justify-content:flex-end"><button class="primary-button" id="save-company" type="button">Enregistrer les paramètres</button></div>
                 </form>
@@ -2365,7 +2640,7 @@
       $("#app").classList.remove("hidden");
       navigate("dashboard");
     } catch (error) {
-      $("#boot").innerHTML = `<div class="boot-mark">CP</div><div><strong>Compta Plus</strong><span>${esc(error.message)}</span></div>`;
+      $("#boot").innerHTML = `<div class="boot-mark">GP</div><div><strong>Gestion Plus</strong><span>${esc(error.message)}</span></div>`;
     }
   }
 

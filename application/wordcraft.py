@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Wordcraft — studio de documents de Compta Plus.
+"""Wordcraft — studio de documents de Gestion Plus.
 
 Ce module est une réimplémentation indépendante, en Python, d'un traitement de
 texte orienté gestion : modèles, courriers, contrats, relances, publipostage,
@@ -28,7 +28,7 @@ import doc_design as dd
 import model
 import model as model_module
 
-APP = "Compta Plus"
+APP = "Gestion Plus"
 MODULE = "Wordcraft"
 DATA_KEY = "wordcraft_docs"
 META_KEY = "wordcraft_meta"
@@ -2342,13 +2342,13 @@ def export_docx(doc, dossier, path):
     title = xml_escape(doc.get("title", "Document"))
     core = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<dc:title>%s</dc:title><dc:creator>Compta Plus — Wordcraft</dc:creator><cp:lastModifiedBy>Administrateur</cp:lastModifiedBy>
+<dc:title>%s</dc:title><dc:creator>Gestion Plus — Wordcraft</dc:creator><cp:lastModifiedBy>Administrateur</cp:lastModifiedBy>
 <dcterms:created xsi:type="dcterms:W3CDTF">%s</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">%s</dcterms:modified>
 </cp:coreProperties>""" % (title, now, now)
     app = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
-<Application>Compta Plus Wordcraft</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>
-<Company>Compta Plus</Company><AppVersion>1.0</AppVersion>
+<Application>Gestion Plus Wordcraft</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>
+<Company>Gestion Plus</Company><AppVersion>1.0</AppVersion>
 </Properties>"""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     logo_bytes = None

@@ -835,7 +835,7 @@ class Writer:
         page = self.page
         page.rect(0, 0, dd.A4_W, 150, NAVY)
         page.rect(0, 150, dd.A4_W, 3, ORANGE)
-        page.text(LEFT, 26, "COMPTA PLUS   ·   DÉMARCHE QUALITÉ", 6.4, True, "#8FA6BE")
+        page.text(LEFT, 26, "GESTION PLUS   ·   DÉMARCHE QUALITÉ", 6.4, True, "#8FA6BE")
         page.text(LEFT, 44, LABELS[self.kind].upper(), 7.6, True, ORANGE)
         title = self.v("object") or LABELS[self.kind]
         lines = dd.wrap_text(title, CW - 150, 16.5, True)[:2]
@@ -1312,7 +1312,7 @@ class Writer:
             page.text(LEFT, 807, dd.fit_text(left, 360, 6.2), 6.2, False, SOFT)
             page.text(LEFT + CW, 807, "Page %d / %d" % (index, count), 6.2, False,
                       SOFT, "ne")
-            page.text(LEFT + CW, 818, "Généré avec Compta Plus", 5.6, False,
+            page.text(LEFT + CW, 818, "Généré avec Gestion Plus", 5.6, False,
                       "#A9B5C2", "ne")
 
 

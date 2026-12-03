@@ -1868,7 +1868,7 @@ def _gc_register_opened_book(self, book, path):
              font=_f(13, True)).pack(anchor="w", padx=18, pady=(16, 2))
     tk.Label(win, text=os.path.basename(path), bg=UI.BG, fg=UI.MUTED,
              font=_f(9, True), wraplength=450, justify="left").pack(anchor="w", padx=18)
-    tk.Label(win, text=("Les valeurs et les formules sont enregistrées dans la base Compta Plus. "
+    tk.Label(win, text=("Les valeurs et les formules sont enregistrées dans la base Gestion Plus. "
                         "Les couleurs et images d'Excel ne sont pas reprises."),
              bg=UI.BG, fg=UI.MUTED, font=_f(8), wraplength=460,
              justify="left").pack(anchor="w", padx=18, pady=(2, 8))
@@ -2675,13 +2675,13 @@ def _gc_formula_help(self):
 def _gc_about(self):
     messagebox.showinfo(
         "Gridcraft",
-        "Gridcraft pour Compta Plus\n\n"
+        "Gridcraft pour Gestion Plus\n\n"
         "Classeurs multi-feuilles, formules, tableaux, tri, totaux et "
         "export .xlsx.\n"
         "Réimplémentation indépendante inspirée du README public de GridCraft "
         "(ArtCraft, licence MIT OR Apache-2.0). Aucun code de GridCraft n'est "
         "repris.\n\n"
-        "Les données restent dans le dossier portable Compta Plus.",
+        "Les données restent dans le dossier portable Gestion Plus.",
         parent=self.root)
 
 

@@ -7,7 +7,7 @@ séparés par des points-virgules. Les chaînes sont encodées en Base64 UTF-8,
 une chaîne vide vaut ``¤EMPTY¤`` et les dates sont au format
 ``MM/dd/yyyy HH:mm:ss.fff`` (EBP.Framework.Data.Database.DumpHelper).
 Ce module lit ce format sans SQL Server, ainsi que les exports CSV de listes
-et la base portable SQLite de Compta Plus.
+et la base portable SQLite de Gestion Plus.
 """
 from __future__ import annotations
 
@@ -502,14 +502,14 @@ def analyze(path) -> dict:
                              "uncompressed": total}
         result["warnings"].extend(warnings)
         if any(n.lower().endswith("manifest.json") for n in names):
-            # paquet Compta Plus : on lit le manifeste
+            # paquet Gestion Plus : on lit le manifeste
             try:
                 with zipfile.ZipFile(path) as archive:
                     manifest_name = [n for n in names if n.lower().endswith("manifest.json")][0]
                     manifest = json.loads(archive.read(manifest_name).decode("utf-8"))
                 if manifest.get("format") == BACKUP_FORMAT:
                     result.update({"kind": "portable_backup",
-                                   "label": "Sauvegarde complète Compta Plus",
+                                   "label": "Sauvegarde complète Gestion Plus",
                                    "details": {**result["details"], **manifest}})
                     return result
             except Exception:
@@ -579,7 +579,7 @@ def analyze(path) -> dict:
         tables = _sqlite_tables(path)
         result["details"] = {"sqlite_tables": tables[:40], "table_count": len(tables)}
         if _is_compta_sqlite(path):
-            result.update({"kind": "portable_sqlite", "label": "Base portable Compta Plus (SQLite)"})
+            result.update({"kind": "portable_sqlite", "label": "Base portable Gestion Plus (SQLite)"})
         elif any(t.lower() in ("customer", "saledocument", "item") for t in tables):
             result.update({"kind": "sqlite_ebp", "label": "Base SQLite contenant des tables EBP"})
         return result
@@ -588,7 +588,7 @@ def analyze(path) -> dict:
         try:
             data = json.loads(_decode_file(path))
             if isinstance(data, dict) and "partners" in data and "settings" in data:
-                result.update({"kind": "compta_json", "label": "Dossier Compta Plus (JSON)",
+                result.update({"kind": "compta_json", "label": "Dossier Gestion Plus (JSON)",
                                "details": {"partners": len(data.get("partners", [])),
                                            "items": len(data.get("items", [])),
                                            "documents": len(data.get("documents", []))}})
@@ -1028,7 +1028,14 @@ def _partner_payload_from_row(row, kind, lookup):
         })
     settlement = lookup.get("settlement", {}).get(_ident(row, "SettlementModeId"), "")
     price_list = lookup.get("price_list", {}).get(_ident(row, "PriceListCategoryId"), "Tarif général")
-    due_days = _integer(_get(row, "DueCommitmentsXDay"), 30)
+    # DueCommitmentsXDay n'est pas le délai de paiement : le schéma EBP le
+    # nomme « Dont à moins de x jour(s) » (défaut 5) et
+    # SaleDocumentEntityBase.DoCheckExceededCommitmentDate l'utilise comme
+    # délai du contrôle de retard. Le délai de paiement du tiers est PaymentDate,
+    # à défaut la condition de règlement (SettlementMode).
+    due_days = _integer(_get(row, "PaymentDate"), 0)
+    if due_days <= 0:
+        due_days = model.payment_term_days(settlement, 30)
     if due_days <= 0:
         due_days = _integer(_get(row, "DayNumberToFirstReminder"), 30)
     return {
@@ -1056,6 +1063,8 @@ def _partner_payload_from_row(row, kind, lookup):
         "sepa_mandate": _decode_text(_get(row, "SepaMandateRum")),
         "allowed_amount": _number(_get(row, "AllowedAmount")),
         "initial_amount": _number(_get(row, "InitialAmount")),
+        "check_exceed_commitment_date": _boolean(_get(row, "CheckExceedCommitmentDate"), False),
+        "due_commitments_x_days": _integer(_get(row, "DueCommitmentsXDay"), 5),
         "reminder_days_1": _integer(_get(row, "DayNumberToFirstReminder"), 0),
         "reminder_days_2": _integer(_get(row, "DayNumberToSecondReminder"), 15),
         "reminder_days_3": _integer(_get(row, "DayNumberToThirdReminder"), 30),
@@ -1270,9 +1279,10 @@ def _import_tables(dossier, loaded, replace=False, include_company=True):
         city = options.get("CompanyInformationsOptions.Coordinates.Address.City")
         if city:
             dossier.settings["company"]["city"] = city
-        if len(siret) >= 9:
-            town = dossier.settings["company"].get("city") or ""
-            dossier.settings["company"]["rcs"] = f"RCS {town} {siret[:9]}".replace("  ", " ").strip()
+        # Le RCS n'est jamais inventé à partir de la ville et du SIREN : une
+        # micro-entreprise, une EI ou une profession libérale (BNC) n'y est pas
+        # immatriculée. Seule une valeur réellement fournie par la sauvegarde
+        # est conservée.
         dossier.settings["company"]["ape"] = dossier.settings["company"].get("naf", "")
     if vat_rates:
         dossier.settings["vat"]["rates"] = sorted(vat_rates.keys(), reverse=True)
@@ -1522,11 +1532,11 @@ def import_file(dossier, path, options=None):
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
         if not isinstance(data, dict) or "partners" not in data:
-            raise ValueError("Ce fichier n'est pas un dossier Compta Plus.")
+            raise ValueError("Ce fichier n'est pas un dossier Gestion Plus.")
         dossier.data = data
         dossier._upgrade()
         dossier.save()
-        return {"source": path, "format": "Dossier Compta Plus", "kind": kind,
+        return {"source": path, "format": "Dossier Gestion Plus", "kind": kind,
                 "counts": {"partners": len(dossier.partners), "items": len(dossier.items),
                            "documents": len(dossier.documents)}, "warnings": []}
     if kind == "ebp_shortcut":
@@ -1600,7 +1610,7 @@ def _write_sqlite(dossier, path):
         payload = json.dumps(dossier.data, ensure_ascii=False)
         digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         con.executemany("INSERT INTO Meta(Key, Value) VALUES(?, ?)", [
-            ("format", SQLITE_FORMAT), ("version", "1"), ("app", "Compta Plus"),
+            ("format", SQLITE_FORMAT), ("version", "1"), ("app", "Gestion Plus"),
             ("exported_at", dt.datetime.now().isoformat(timespec="seconds")),
             ("source_format", "comptaplus-dossier"),
         ])
@@ -1706,14 +1716,14 @@ def export_sqlite(dossier, path):
 
 def import_sqlite(dossier, path, replace=False):
     if not _is_compta_sqlite(path):
-        raise ValueError("Cette base SQLite n'est pas une base portable Compta Plus.")
+        raise ValueError("Cette base SQLite n'est pas une base portable Gestion Plus.")
     con = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True)
     try:
         row = con.execute("SELECT Json, Sha256 FROM DossierPayload WHERE Id=1").fetchone()
     finally:
         con.close()
     if not row:
-        raise ValueError("La base ne contient pas de dossier Compta Plus.")
+        raise ValueError("La base ne contient pas de dossier Gestion Plus.")
     payload, expected = row
     if hashlib.sha256(payload.encode("utf-8")).hexdigest() != expected:
         raise ValueError("La base portable est altérée (empreinte différente).")
@@ -1761,7 +1771,7 @@ def export_backup_zip(dossier, path):
     try:
         _write_sqlite(dossier, db_path)
         manifest = {
-            "format": BACKUP_FORMAT, "version": 1, "app": "Compta Plus",
+            "format": BACKUP_FORMAT, "version": 1, "app": "Gestion Plus",
             "created_at": dt.datetime.now().isoformat(timespec="seconds"),
             "dossier_sha256": digest,
             "counts": {"partners": len(dossier.partners), "items": len(dossier.items),
@@ -1798,7 +1808,7 @@ def import_backup_zip(dossier, path):
             manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
         except KeyError:
             raise ValueError(
-                "Cette archive n'est pas une sauvegarde Compta Plus. "
+                "Cette archive n'est pas une sauvegarde Gestion Plus. "
                 "Si c'est une sauvegarde EBP complète (par exemple Oria Natura), "
                 "elle contient $Config/backup.xml et $Data/*.bak : utilisez "
                 "l'écran Compatibilité EBP, qui la restaure dans un nouveau dossier.")
@@ -1819,7 +1829,7 @@ def import_backup_zip(dossier, path):
     dossier._upgrade()
     dossier.save()
     dossier.log("Restauration sauvegarde complète", path, path)
-    return {"source": os.path.abspath(path), "format": "Sauvegarde complète Compta Plus",
+    return {"source": os.path.abspath(path), "format": "Sauvegarde complète Gestion Plus",
             "kind": "portable_backup",
             "counts": {"partners": len(dossier.partners), "items": len(dossier.items),
                        "documents": len(dossier.documents),
@@ -1935,7 +1945,7 @@ def export_ebp_package(dossier, path):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         manifest = {"format": "comptaplus-ebp-package", "version": 1,
                     "created_at": dt.datetime.now().isoformat(timespec="seconds"),
-                    "note": "CSV de compatibilité (séparateur ;). Ce paquet est lisible par Compta Plus; "
+                    "note": "CSV de compatibilité (séparateur ;). Ce paquet est lisible par Gestion Plus; "
                             "une restauration directe dans EBP dépend de la version et des tables."}
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         for name, header, rows in _ebp_table_exports(dossier):

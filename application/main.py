@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Compta Plus - point d'entree.
+"""Gestion Plus - point d'entree.
 
 Usage :
   python main.py
@@ -22,11 +22,13 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import urllib.request
 import zipfile
 import zlib
 from ctypes import wintypes
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
+import calendar_sync
 import ebp_compat
 import model
 import pdp
@@ -294,7 +296,7 @@ def run_self_test(path):
     try:
         root = tk.Tk()
         root.withdraw()
-        root.title("Compta Plus — Gestion commerciale")
+        root.title("Gestion Plus — Gestion commerciale")
         from ui import GestionPlusApp
         dossier = model.Dossier(demo=True, autosave=False)
         app = GestionPlusApp(root, dossier=dossier, demo=True, screenshot_mode=True)
@@ -319,7 +321,7 @@ def run_self_test(path):
             ds.recalc(ds.doc(quote_id))
             ds.save()
             return ds.doc(quote_id)
-        # 0) nom du module : Compta Plus (gestion commerciale), jamais Compta Plus
+        # 0) nom du module : Gestion Plus (gestion commerciale), jamais Compta Plus
         try:
             def _label_texts(widget):
                 found = []
@@ -334,14 +336,14 @@ def run_self_test(path):
                 return found
             header_texts = _label_texts(app.header)
             title = str(root.title())
-            brand_ok = (model.APP_NAME == "Compta Plus"
-                        and "Compta Plus" in header_texts
-                        and "Compta Plus" in title
-                        and not any("Gestion Plus" in text
+            brand_ok = (model.APP_NAME == "Gestion Plus"
+                        and "Gestion Plus" in header_texts
+                        and "Gestion Plus" in title
+                        and not any("Compta Plus" in text
                                     for text in header_texts + [title]))
             steps.append({"step": "brand", "passed": brand_ok,
-                          "detail": f"module « {model.APP_NAME} », en-tête « Compta Plus », "
-                                    f"titre « {title} », aucune mention Gestion Plus."})
+                          "detail": f"module « {model.APP_NAME} », en-tête « Gestion Plus », "
+                                    f"titre « {title} », aucune mention Compta Plus."})
         except Exception as exc:
             steps.append({"step": "brand", "passed": False,
                           "detail": f"contrôle du nom impossible : {exc}"})
@@ -468,6 +470,65 @@ def run_self_test(path):
                           "detail": f"tableau de bord → Clients : {rows} fiche(s) affichée(s)."})
         except Exception as exc:
             steps.append({"step": "move", "passed": False, "detail": f"navigation impossible : {exc}"})
+        # 1 bis) menu latéral : repli, largeur réglable, menu développé et
+        #        molette du trackpad Mac (l'ancien calcul delta/120 ne bougeait
+        #        jamais sur macOS, d'où une barre latérale impossible à voir
+        #        en entier).
+        try:
+            app.set_nav_width(300)
+            root.update_idletasks()
+            wide_ok = int(app.nav.cget("width")) == 300
+            app.set_nav_collapsed(True)
+            root.update_idletasks()
+            rail_ok = int(app.nav.cget("width")) == 62
+            app.set_nav_collapsed(False)
+            root.update_idletasks()
+            reopened_ok = int(app.nav.cget("width")) == 300
+            app.open_nav_drawer()
+            root.update_idletasks()
+
+            def _all_texts(widget):
+                found = []
+                for child in widget.winfo_children():
+                    try:
+                        value = str(child.cget("text") or "")
+                    except Exception:
+                        value = ""
+                    if value:
+                        found.append(value)
+                    found.extend(_all_texts(child))
+                return found
+
+            drawer_texts = _all_texts(app._nav_drawer) if app._nav_drawer is not None else []
+            drawer_ok = bool(app._nav_drawer is not None
+                             and "Clients | Ventes" in drawer_texts
+                             and "Paramètres" in drawer_texts)
+            app._nav_drawer_query.set("articles")
+            app._fill_nav_drawer()
+            root.update_idletasks()
+            filtered = _all_texts(app._nav_drawer)
+            filter_ok = "Articles" in filtered and "Clients | Prospects" not in filtered
+            app.close_nav_drawer()
+            root.update_idletasks()
+            closed_ok = app._nav_drawer is None
+            wheel = app._nav_scroll.__class__.wheel_pixels
+            wheel_ok = (wheel(3) == -30 and wheel(-120) == 60
+                        and wheel(0, 4) == -45 and wheel(0, 5) == 45)
+            app.set_nav_width(220)
+            root.update_idletasks()
+            passed = bool(wide_ok and rail_ok and reopened_ok and drawer_ok
+                          and filter_ok and closed_ok and wheel_ok)
+            steps.append({
+                "step": "menu-lateral", "passed": passed,
+                "detail": (f"largeur 300 px ({wide_ok}), rail 62 px ({rail_ok}), "
+                           f"réouverture ({reopened_ok}), menu développé "
+                           f"({drawer_ok}), filtre ({filter_ok}), fermeture "
+                           f"({closed_ok}), molette Mac/Windows/Linux "
+                           f"({wheel_ok})."),
+            })
+        except Exception as exc:
+            steps.append({"step": "menu-lateral", "passed": False,
+                          "detail": f"menu latéral impossible : {exc}"})
         # 2) le bouton « Nouveau » ouvre le sélecteur de document, puis la
         #    facture créée est complétée et validée.
         try:
@@ -2482,7 +2543,7 @@ def run_self_test(path):
             passed = bool(routed["ebp"] and analysis.get("kind") == "ebp_full_backup")
             steps.append({"step": "restore", "passed": passed,
                           "detail": ("archive EBP (Oria Natura) reconnue et routée vers la "
-                                     "restauration EBP, sans message « pas une sauvegarde Compta Plus ».")
+                                     "restauration EBP, sans message « pas une sauvegarde Gestion Plus ».")
                                      if passed else "l'archive EBP n'a pas été routée correctement."})
         except Exception as exc:
             steps.append({"step": "restore", "passed": False,
@@ -3241,7 +3302,7 @@ def run_self_test(path):
                                                  suffix=".pdf")
                 os.close(fd)
                 with open(temp_path, "wb") as fh:
-                    fh.write(b"%PDF-1.4\nCompta Plus portee test\n")
+                    fh.write(b"%PDF-1.4\nGestion Plus portee test\n")
                 temp_paths.append(temp_path)
             before = len(dossier.partner_attachments(scope_partner["id"]))
             all_file = dossier.attach_partner_files(
@@ -3414,6 +3475,61 @@ def run_self_test(path):
         except Exception as exc:
             steps.append({"step": "encours", "passed": False,
                           "detail": f"contrôle d'encours impossible : {exc}"})
+        # 16 ter) retard de paiement : règle lue dans
+        #         SaleDocumentEntityBase.DoCheckExceededCommitmentDate
+        #         (0x060136EF / RVA 0x91E580) et
+        #         CommitmentHelper.HasExceededCommitment (0x06006FB6 / RVA 0x32605C).
+        #         Le délai est DueCommitmentsXDays du tiers (5 par défaut) et
+        #         l'action vient de CommitmentDateAction (0/1/2, défaut 1).
+        try:
+            late_dossier = model.Dossier(
+                path=os.path.join(tempfile.gettempdir(), "gp_selftest_commitment_delay.json"),
+                demo=True, autosave=False)
+            late_partner = next(p for p in late_dossier.partners if p.get("kind") == "customer")
+            late_partner["check_exceed_commitment_date"] = True
+            late_partner["due_commitments_x_days"] = 5
+            late_dossier.settings["sales"]["commitment_date_action"] = 1
+            late_dossier.settings["sales"]["commitment_date_authorized"] = True
+            late_dossier.commitments.append({
+                "id": "ECH-SELFTEST-LATE", "doc_id": "SELFTEST-LATE",
+                "partner_id": late_partner["id"], "kind": "customer",
+                "remaining": 300.0, "amount": 300.0,
+                "due_date": (model.today() - dt.timedelta(days=6)).isoformat(),
+                "date": (model.today() - dt.timedelta(days=36)).isoformat(),
+                "paid": 0.0, "mode": "Virement", "type": 2})
+            counted = {c["id"] for c in late_dossier.partner_overdue_commitments(late_partner["id"])}
+            beyond = {c["id"] for c in late_dossier.partner_overdue_commitments(late_partner["id"], 10)}
+            late_doc = late_dossier.new_document(2, late_partner["id"], save=False)
+            late_dossier.add_line_to_doc(late_doc, "ART001", qty=1, save=False)
+            refused, refused_msg, refused_code = late_dossier.validate_document(late_doc)
+            accepted, accepted_msg, accepted_code = late_dossier.validate_document(
+                late_doc, justification="Client en retard, validation confirmée.",
+                override_commitment_delay=True)
+            late_dossier.settings["sales"]["commitment_date_action"] = 2
+            late_dossier.settings["sales"]["commitment_date_authorized"] = False
+            hard_doc = late_dossier.new_document(2, late_partner["id"], save=False)
+            late_dossier.add_line_to_doc(hard_doc, "ART001", qty=1, save=False)
+            hard_ok, hard_msg, hard_code = late_dossier.validate_document(
+                hard_doc, override_commitment_delay=True)
+            late_dossier.settings["sales"]["commitment_date_action"] = 0
+            late_dossier.settings["sales"]["commitment_date_authorized"] = True
+            free_doc = late_dossier.new_document(2, late_partner["id"], save=False)
+            late_dossier.add_line_to_doc(free_doc, "ART001", qty=1, save=False)
+            free_ok, _free_msg, free_code = late_dossier.validate_document(free_doc)
+            passed = ("ECH-SELFTEST-LATE" in counted
+                      and "ECH-SELFTEST-LATE" not in beyond
+                      and not refused and refused_code == "commitment_delay"
+                      and accepted and "Retard de paiement" in accepted_msg
+                      and not hard_ok and hard_code == "commitment_delay"
+                      and free_ok and free_code == "ok")
+            detail = (f"échéance de 6 jours comptée sur un délai de 5 (non comptée à 10) ; "
+                      f"validation refusée {refused_code} ; confirmée et tracée ; "
+                      f"action Bloquer sans droit 1024 : {hard_code} ; "
+                      f"action Ne rien faire : {free_code}.")
+            steps.append({"step": "commitment-delay", "passed": passed, "detail": detail})
+        except Exception as exc:
+            steps.append({"step": "commitment-delay", "passed": False,
+                          "detail": f"contrôle du retard de paiement impossible : {exc}"})
         # 7 bis) échéancier : les huit types d'engagement de l'IL et la règle
         #        PaymentTypeUseDay (seuls 2, 5 et 7 portent un jour du mois).
         try:
@@ -4435,7 +4551,7 @@ def run_self_test(path):
             structure_ok = bool(
                 ics.startswith("BEGIN:VCALENDAR")
                 and "VERSION:2.0" in ics
-                and "PRODID:-//Compta Plus" in ics
+                and "PRODID:-//Gestion Plus" in ics
                 and "BEGIN:VTIMEZONE" in ics
                 and "BEGIN:VEVENT" in ics and "END:VEVENT" in ics
                 and f"UID:{uid}" in ics
@@ -4497,7 +4613,7 @@ def run_self_test(path):
                 and len(rows) == 2
                 and rows[1][1] == "06/02/2031"
                 and rows[1][2] == "11:00 AM"
-                and "Compta Plus" in rows[1][6])
+                and "Gestion Plus" in rows[1][6])
             google_html = dossier.planning_export_google_html(slots=[updated_slot])
             html_ok = bool(
                 "calendar.google.com/calendar/render?action=TEMPLATE" in google_html
@@ -4556,8 +4672,105 @@ def run_self_test(path):
             dialog_ok = bool(
                 dialog and all(actions.get(key) for key in
                                ("ics", "google_csv", "google_html", "csv",
-                                "import", "import_url", "sync"))
+                                "import", "import_url", "sync", "subscribe",
+                                "apple", "feed_url"))
                 and app._calendar_status_var.get())
+            # La fenêtre Agenda ne doit pas garder de grab : sur macOS, un
+            # sélecteur natif attaché derrière une fenêtre modale reste inerte.
+            grab_ok = dialog.grab_current() is None
+            # Provoquer un débordement avec toutes les tailles de police et
+            # vérifier que le petit delta d'un trackpad déplace le canevas.
+            root_was_hidden = not root.winfo_viewable()
+            if root_was_hidden:
+                # Tk ne met pas en page une fenêtre transitoire dont le parent
+                # est masqué. Rendre les deux fenêtres transparentes le temps du test.
+                root_alpha = root.attributes("-alpha")
+                dialog_alpha = dialog.attributes("-alpha")
+                root.attributes("-alpha", 0)
+                dialog.attributes("-alpha", 0)
+                root.deiconify()
+            dialog.minsize(780, 360)
+            dialog.geometry("900x360")
+            root.update_idletasks()
+            root.update()
+            time.sleep(0.08)
+            root.update()
+            canvas = getattr(dialog, "_form_canvas", None)
+            form_body = getattr(dialog, "_form_body", None)
+            if canvas is not None and form_body is not None:
+                canvas.event_generate("<Configure>")
+                form_body.event_generate("<Configure>")
+                root.update_idletasks()
+                root.update()
+                canvas.yview_moveto(0)
+                before_scroll = canvas.yview()
+
+                def _deep_label(widget):
+                    for child in widget.winfo_children():
+                        if (isinstance(child, tk.Label)
+                                and "Synchroniser un dossier partagé"
+                                in str(child.cget("text"))):
+                            return child
+                        found = _deep_label(child)
+                        if found is not None:
+                            return found
+                    return None
+
+                deep = _deep_label(form_body)
+                if deep is not None:
+                    deep.event_generate("<MouseWheel>", delta=-3)
+                    root.update()
+                after_scroll = canvas.yview()
+                scroll_ok = bool(after_scroll[0] > before_scroll[0] + 0.001)
+                scrollregion_ok = bool(canvas.cget("scrollregion"))
+            else:
+                scroll_ok = False
+                scrollregion_ok = False
+            if root_was_hidden:
+                root.withdraw()
+                root.attributes("-alpha", root_alpha)
+                dialog.attributes("-alpha", dialog_alpha)
+            dialog.geometry("900x790")
+            root.update_idletasks()
+            root.update()
+            # Un sélecteur de dossier doit être parenté à la fenêtre Agenda.
+            selected = {}
+            original_dir_dialog = filedialog.askdirectory
+            filedialog.askdirectory = lambda **kw: (
+                selected.update(kw) or sync_dir)
+            try:
+                app.sync_planning_folder()
+            finally:
+                filedialog.askdirectory = original_dir_dialog
+            parent_ok = selected.get("parent") is dialog
+            # Le serveur d'abonnement Calendrier répond en iCalendar sur la
+            # boucle locale, avec un jeton, et refuse un autre chemin.
+            feed = calendar_sync.CalendarFeed(
+                lambda: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+                token="selftest-abonnement")
+            feed.start(0)
+            try:
+                with urllib.request.urlopen(feed.url, timeout=5) as answer:
+                    feed_status = answer.status
+                    feed_type = answer.headers.get("Content-Type", "")
+                    feed_payload = answer.read().decode("utf-8")
+                try:
+                    urllib.request.urlopen(
+                        feed.webcal_url.replace("webcal://", "http://")
+                        .replace("selftest-abonnement", "mauvais-jeton"),
+                        timeout=5)
+                    feed_locked = False
+                except Exception as exc:
+                    feed_locked = getattr(exc, "code", None) == 404
+                feed_ok = bool(feed_status == 200
+                               and "text/calendar" in feed_type
+                               and "BEGIN:VCALENDAR" in feed_payload
+                               and feed_locked)
+                feed_webcal = feed.webcal_url
+                feed_url_ok = bool(feed_webcal.startswith(
+                    "webcal://127.0.0.1:"))
+            finally:
+                feed.stop()
             app._close_calendar_dialog(dialog)
             previous_dossier = app.dossier
             app.dossier = dossier
@@ -4579,7 +4792,9 @@ def run_self_test(path):
             dossier.delete_planning_slot(probe_id)
             passed = bool(structure_ok and roundtrip_ok and csv_ok and html_ok
                           and url_ok and sync_ok and sync_back_ok and dialog_ok
-                          and month_ok and alarm_ui_ok)
+                          and month_ok and alarm_ui_ok and grab_ok and scroll_ok
+                          and scrollregion_ok and parent_ok and feed_ok
+                          and feed_url_ok)
             steps.append({
                 "step": "calendar-sync", "passed": passed,
                 "detail": (f"iCalendar {structure_ok} ({ics.count('BEGIN:VEVENT')} "
@@ -4595,7 +4810,12 @@ def run_self_test(path):
                            f"adresse .ics {url_ok} · dossier partagé "
                            f"{sync_ok}/{sync_back_ok} · écran {dialog_ok} · "
                            f"rappel dans la fiche {alarm_ui_ok} "
-                           f"({alarm_ui_state})."),
+                           f"({alarm_ui_state}) · agenda macOS sans grab "
+                           f"{grab_ok}, défilement trackpad {scroll_ok} "
+                           f"(zone {scrollregion_ok}), sélecteur parenté "
+                           f"{parent_ok} · abonnement local {feed_ok} "
+                           f"({feed_type}, {feed_webcal}) "
+                           f"{feed_url_ok}."),
             })
         except Exception as exc:
             steps.append({"step": "calendar-sync", "passed": False,
@@ -5156,6 +5376,198 @@ def run_self_test(path):
         except Exception as exc:
             steps.append({"step": "bulk-slots", "passed": False,
                           "detail": f"réservation multiple impossible : {exc}"})
+        # 44 bis) modifier plusieurs créneaux cochés d'un seul geste : statut,
+        #         formateur, produit / service et client. Demande de la
+        #         personne (2026) : la sélection multiple sert aussi à modifier.
+        try:
+            app.dossier = dossier
+            app.open_screen("planning", add_tab=False)
+            root.update()
+            clients = [p for p in dossier.clients(True)
+                       if int(p.get("active_state", 0)) == 0]
+            items = list(dossier.active_items_for("sale"))
+            if len(clients) < 2 or len(items) < 2:
+                raise ValueError("clients ou articles de démonstration insuffisants")
+            client_a, client_b = clients[0], clients[1]
+            item_a, item_b = items[0], items[1]
+            names = app._planning_colleagues()
+            trainer = ("Camille Morel" if "Camille Morel" in names
+                       else (names[0] if names else "Formateur test"))
+            probe_ids = []
+            for day in ("2036-06-03", "2036-06-04"):
+                ok_slot, slot_msg, slot_id = dossier.save_planning_slot({
+                    "date": day, "start": "09:00", "end": "10:00",
+                    "client_id": client_a["id"], "item_id": item_a["id"],
+                    "colleague": "", "status": "Réservé",
+                    "quantity": 1, "unit_price": item_a.get("sale_price_ht", 100),
+                    "to_invoice": True,
+                }, force=True)
+                if not ok_slot or not slot_id:
+                    raise ValueError(slot_msg)
+                probe_ids.append(slot_id)
+            import ui as ui_module
+            saved_messagebox = ui_module.messagebox
+
+            class _NoDialogs:
+                @staticmethod
+                def showerror(*args, **kwargs):
+                    return None
+
+                @staticmethod
+                def showwarning(*args, **kwargs):
+                    return None
+
+                @staticmethod
+                def showinfo(*args, **kwargs):
+                    return None
+
+                @staticmethod
+                def askyesno(*args, **kwargs):
+                    return True
+            ui_module.messagebox = _NoDialogs
+            try:
+                app._planning_set_selection(probe_ids)
+                root.update()
+                edit_button_ready = bool(
+                    getattr(app, "_planning_edit_button", None)
+                    and str(app._planning_edit_button.cget("state")) != "disabled")
+                dialog = app.open_planning_bulk_edit_form()
+                root.update()
+                bulk_edit = getattr(dialog, "_compta_bulk_edit", {}) or {}
+                if not bulk_edit:
+                    raise ValueError("formulaire de modification en masse absent")
+                bulk_edit["status_apply"].set(True)
+                bulk_edit["status"].set("Réalisé")
+                bulk_edit["colleague_apply"].set(True)
+                bulk_edit["colleague"].set(trainer)
+                bulk_edit["item_apply"].set(True)
+                bulk_edit["item"].set(app._planning_item_label(item_b["id"]))
+                bulk_edit["client_apply"].set(True)
+                bulk_edit["client"].set(app._planning_client_label(client_b["id"]))
+                bulk_edit["apply"]()
+                root.update()
+                edited = [dossier.planning_slot(sid) for sid in probe_ids]
+                expected_price = model.parse_number(item_b.get("sale_price_ht"))
+                mass_ok = bool(
+                    len(edited) == 2
+                    and all(s and s.get("status") == "Réalisé"
+                            and s.get("colleague") == trainer
+                            and s.get("item_id") == item_b["id"]
+                            and s.get("client_id") == client_b["id"]
+                            and abs(model.parse_number(s.get("unit_price"))
+                                    - expected_price) < 0.001
+                            for s in edited))
+                # Un second passage ne coche que le formateur : les autres
+                # champs gardent les valeurs du premier passage.
+                app._planning_set_selection(probe_ids)
+                root.update()
+                dialog_two = app.open_planning_bulk_edit_form()
+                root.update()
+                bulk_edit_two = getattr(dialog_two, "_compta_bulk_edit", {}) or {}
+                if not bulk_edit_two:
+                    raise ValueError("second formulaire de modification absent")
+                bulk_edit_two["colleague_apply"].set(True)
+                bulk_edit_two["colleague"].set(
+                    bulk_edit_two.get("none_label", ""))
+                bulk_edit_two["apply"]()
+                root.update()
+                selective = [dossier.planning_slot(sid) for sid in probe_ids]
+                selective_ok = bool(
+                    len(selective) == 2
+                    and all(s and (s.get("colleague") or "") == ""
+                            and s.get("status") == "Réalisé"
+                            and s.get("item_id") == item_b["id"]
+                            and s.get("client_id") == client_b["id"]
+                            for s in selective))
+                closed = True
+                for window in (dialog, dialog_two):
+                    try:
+                        closed = closed and not window.winfo_exists()
+                    except tk.TclError:
+                        pass
+                passed = bool(mass_ok and selective_ok and closed
+                              and edit_button_ready)
+            finally:
+                ui_module.messagebox = saved_messagebox
+                for sid in probe_ids:
+                    dossier.delete_planning_slot(sid)
+                app._planning_clear_selection()
+            steps.append({
+                "step": "bulk-edit", "passed": passed,
+                "detail": (f"2 créneaux cochés modifiés en masse (statut, "
+                           f"formateur, produit, client) {mass_ok}, prix repris "
+                           f"de {item_b['id']} · second passage formateur seul "
+                           f"sans toucher aux autres champs {selective_ok} · "
+                           f"fenêtres refermées {closed} · bouton de sélection "
+                           f"actif {edit_button_ready}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "bulk-edit", "passed": False,
+                          "detail": f"modification en masse impossible : {exc}"})
+        # 44 ter) montants calculés d'un créneau : NetAmountVatExcluded =
+        #          quantité × prix, CostAmount = quantité × coût horaire et
+        #          PredictedCostAmount = durée prévue × coût horaire. Lu dans
+        #          ScheduleEventEntityBase (UpdateNetAmountVatExcluded
+        #          0x060100C2, UpdateCostAmount 0x060100C1,
+        #          UpdatePredicatedCostAmount 0x060100C0).
+        cost_id = None
+        try:
+            app.dossier = dossier
+            cost_clients = [p for p in dossier.clients(True)
+                            if int(p.get("active_state", 0)) == 0]
+            cost_items = list(dossier.active_items_for("sale"))
+            if not cost_clients or not cost_items:
+                raise ValueError("client ou article de démonstration insuffisant")
+            ok_cost, cost_msg, cost_id = dossier.save_planning_slot({
+                "date": "2036-07-01", "start": "09:00", "end": "11:00",
+                "client_id": cost_clients[0]["id"], "item_id": cost_items[0]["id"],
+                "colleague": "", "status": "Réservé",
+                "quantity": 3, "unit_price": 100, "hourly_cost": 40,
+                "to_invoice": True,
+            }, force=True)
+            if not ok_cost or not cost_id:
+                raise ValueError(cost_msg)
+            cost_slot = dossier.planning_slot(cost_id) or {}
+            amounts_ok = bool(
+                abs(model.parse_number(cost_slot.get("net_amount")) - 300) < 0.001
+                and abs(model.parse_number(cost_slot.get("cost_amount")) - 120) < 0.001
+                and abs(model.parse_number(cost_slot.get("predicted_cost")) - 80) < 0.001)
+            # Coût horaire vidé : les deux coûts restent nuls (decimal? de
+            # l'original), le montant HT ne bouge pas.
+            ok_clear, clear_msg, clear_id = dossier.save_planning_slot(
+                {**cost_slot, "hourly_cost": ""}, cost_id, force=True)
+            if not ok_clear:
+                raise ValueError(clear_msg)
+            cleared = dossier.planning_slot(clear_id) or {}
+            null_ok = bool(
+                cleared.get("cost_amount") is None
+                and cleared.get("predicted_cost") is None
+                and abs(model.parse_number(cleared.get("net_amount")) - 300) < 0.001)
+            other_item = cost_items[1] if len(cost_items) > 1 else cost_items[0]
+            other_price = model.parse_number(other_item.get("sale_price_ht"))
+            ok_item, item_msg, item_id = dossier.save_planning_slot(
+                {**cleared, "item_id": other_item["id"],
+                 "unit_price": other_price}, clear_id, force=True)
+            if not ok_item:
+                raise ValueError(item_msg)
+            changed = dossier.planning_slot(item_id) or {}
+            item_ok = bool(
+                abs(model.parse_number(changed.get("net_amount"))
+                    - 3 * other_price) < 0.001)
+            passed = bool(amounts_ok and null_ok and item_ok)
+            steps.append({
+                "step": "planning-costs", "passed": passed,
+                "detail": (f"3 × 100 = montant HT 300 {amounts_ok} · coût "
+                           f"horaire 40 → coût 120 et prévu 80 · coût vidé "
+                           f"laisse les coûts nuls {null_ok} · nouveau prix "
+                           f"{other_price} recalculé sur le montant {item_ok}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "planning-costs", "passed": False,
+                          "detail": f"montants du créneau impossibles : {exc}"})
+        finally:
+            if cost_id:
+                dossier.delete_planning_slot(cost_id)
         # 45) filtres champ par champ sur les listes : articles, clients,
         #     fournisseurs… Chaque colonne a son propre texte.
         try:
@@ -5767,6 +6179,198 @@ def run_self_test(path):
     except Exception as exc:
         steps.append({"step": "cgv-gedeon", "passed": False,
                       "detail": f"vérification CGV impossible : {exc}"})
+    # 17) Corrections demandées par le propriétaire (passe de cette exécution) :
+    #     - la page de paramètres est remplacée à chaque clic, sans attendre
+    #       « Enregistrer » ;
+    #     - une micro-entreprise n'affiche jamais un RCS fabriqué ;
+    #     - le NDA et les textes libres d'en-tête/pied sont imprimés ;
+    #     - « 10 jours à réception » recalcule l'échéance depuis la date de la
+    #       pièce, même si la condition change après la création ;
+    #     - les listes acceptent la sélection multiple et totalisent la
+    #       sélection.
+    owner_state = {}
+    try:
+        # La fenêtre principale peut avoir été fermée par l'étape « logout » :
+        # les contrôles d'interface de cette passe ouvrent leur propre fenêtre.
+        owner_root = tk.Tk()
+        owner_root.withdraw()
+        owner_app = GestionPlusApp(
+            owner_root, dossier=model.Dossier(demo=True, autosave=False),
+            demo=True, screenshot_mode=True)
+        owner_state.update({"root": owner_root, "app": owner_app})
+        owner_root.update()
+        owner_app.open_screen("settings")
+        owner_root.update()
+        pages_before = len(owner_app.content.winfo_children())
+        owner_app.build_settings("sales")
+        owner_root.update()
+        pages_after = len(owner_app.content.winfo_children())
+        settings_ok = pages_before == 1 and pages_after == 1
+        steps.append({
+            "step": "owner-settings",
+            "passed": settings_ok,
+            "detail": (f"paramètres : {pages_before} page(s) à l'ouverture, "
+                       f"{pages_after} après le clic sur « Documents de vente » "
+                       f"(attendu 1 et 1)."),
+        })
+    except Exception as exc:
+        steps.append({"step": "owner-settings", "passed": False,
+                      "detail": f"changement de section impossible : {exc}"})
+    try:
+        legal = model.Dossier(
+            path=os.path.join(tempfile.gettempdir(), "gp_selftest_owner_legal.json"),
+            demo=True, autosave=False)
+        legal.settings["company"].update({
+            "name": "Atelier Démonstration", "legal_form": "Micro-entreprise",
+            "city": "Cordemais", "siren": "123456789",
+            "rcs": "RCS Cordemais 123456789", "nda": "11751234567",
+        })
+        legal.save()
+        rcs_cleared = not str(legal.company.get("rcs") or "").strip()
+        legal.company["legal_form"] = "SARL"
+        checks = legal.compliance_check()
+        seller = next((c for c in checks if c.get("id") == "seller_identity"), {})
+        micro_ok = rcs_cleared and "RCS / ville" not in str(seller.get("detail", ""))
+        steps.append({
+            "step": "owner-legal",
+            "passed": micro_ok,
+            "detail": ("micro-entreprise : RCS retiré "
+                       f"{rcs_cleared}, contrôle sans RCS {micro_ok}."),
+        })
+    except Exception as exc:
+        steps.append({"step": "owner-legal", "passed": False,
+                      "detail": f"identité micro-entreprise impossible : {exc}"})
+    try:
+        free = model.Dossier(
+            path=os.path.join(tempfile.gettempdir(), "gp_selftest_owner_free.json"),
+            demo=True, autosave=False)
+        free.settings["company"].update({
+            "name": "Atelier Démonstration", "address1": "10 rue des Exemples",
+            "zip": "44360", "city": "Cordemais",
+            "siret": "12345678900012", "nda": "11751234567",
+            "doc_header_text": "Assurance décennale AXA 123456",
+            "doc_footer_text": "Mention libre de pied de page",
+        })
+        pid = free.save_partner({"id": "FREETXT", "name": "Client texte",
+                                 "kind": "customer"}, None)[2]
+        did = free.new_document(2, pid, save=False)
+        free.add_line_to_doc(did, "ART001", qty=1, save=False)
+        pages = doc_design.build_document_pages(free, free.doc(did))
+        texts = [str(op.get("text", "")) for page in pages for op in page.ops
+                 if op.get("op") == "text"]
+        head_ok = any("Assurance décennale" in t for t in texts)
+        foot_ok = any("Mention libre" in t for t in texts)
+        nda_ok = any("NDA" in t for t in texts)
+        steps.append({
+            "step": "owner-free-text",
+            "passed": head_ok and foot_ok and nda_ok,
+            "detail": (f"en-tête libre {head_ok}, pied libre {foot_ok}, "
+                       f"NDA imprimé {nda_ok}."),
+        })
+    except Exception as exc:
+        steps.append({"step": "owner-free-text", "passed": False,
+                      "detail": f"textes libres impossible : {exc}"})
+    try:
+        terms = model.Dossier(
+            path=os.path.join(tempfile.gettempdir(), "gp_selftest_owner_terms.json"),
+            demo=True, autosave=False)
+        pid = terms.clients(True)[0]["id"]
+        did = terms.new_document(2, pid, save=False)
+        terms.add_line_to_doc(did, "ART001", qty=1, save=False)
+        started = dt.date.fromisoformat(terms.doc(did)["date"])
+        ten = model.payment_term_due_date(started, "10 jours à réception")
+        terms_partner = terms.partner(pid)
+        terms_partner["payment_term"] = "10 jours à réception"
+        ten_from_partner = model.payment_term_for_partner(terms_partner)
+        steps.append({
+            "step": "owner-terms",
+            "passed": (ten == started + dt.timedelta(days=10)
+                       and ten_from_partner == "10 jours à réception"),
+            "detail": (f"10 jours à réception depuis le {model.fr_date(started)} → "
+                       f"{model.fr_date(ten)} ; condition du tiers conservée "
+                       f"« {ten_from_partner} »."),
+        })
+    except Exception as exc:
+        steps.append({"step": "owner-terms", "passed": False,
+                      "detail": f"échéance à 10 jours impossible : {exc}"})
+    try:
+        owner_app = owner_state.get("app")
+        owner_root = owner_state.get("root")
+        if owner_app is None or owner_root is None:
+            raise RuntimeError("fenêtre de contrôle indisponible")
+        owner_app.open_screen("customers")
+        owner_root.update()
+        selectable = str(owner_app.tree.cget("selectmode")) == "extended"
+        iids = list(owner_app.tree.get_children())[:2]
+        owner_app.tree.selection_set(iids)
+        owner_root.update()
+        owner_app._update_list_footer("customers")
+        owner_root.update()
+        expected = sum((owner_app.list_rows.get(iid) or {}).get("sum", 0) for iid in iids)
+        label = owner_app._list_batch_label.cget("text")
+        multi_ok = (selectable and len(iids) == 2
+                    and "Sélection : 2" in label
+                    and f"{model.money(expected)}" in owner_app._list_footer_right.cget("text"))
+        steps.append({
+            "step": "owner-multiselect",
+            "passed": multi_ok,
+            "detail": (f"liste clients : sélection étendue {selectable}, "
+                       f"2 lignes cochées, total {model.money(expected)} ; "
+                       f"barre « {label} »."),
+        })
+        owner_app.tree.selection_remove(*iids)
+    except Exception as exc:
+        steps.append({"step": "owner-multiselect", "passed": False,
+                      "detail": f"sélection multiple impossible : {exc}"})
+    finally:
+        owner_root = owner_state.get("root")
+        if owner_root is not None:
+            try:
+                owner_root.destroy()
+            except tk.TclError:
+                pass
+    try:
+        rp = os.path.join(tempfile.gettempdir(), "gp_selftest_reminder_rule.json")
+        try:
+            os.remove(rp)
+        except OSError:
+            pass
+        rd = model.Dossier(path=rp, demo=True, autosave=False)
+        rd.partners[:] = [{"id": "RMT-C", "name": "Client relance",
+                           "kind": "customer", "reminder_days_1": 5,
+                           "reminder_days_2": 5, "reminder_days_3": 5}]
+        base = model.today()
+
+        def _rmt_level(due_days, level, last_days):
+            rd.commitments[:] = [{
+                "id": "RMT-E", "kind": "customer", "partner_id": "RMT-C",
+                "due_date": model.iso(base - dt.timedelta(days=due_days)),
+                "remaining": 100.0, "last_reminder_level": level,
+                "last_reminder_date": (model.iso(base - dt.timedelta(days=last_days))
+                                       if last_days is not None else ""),
+            }]
+            found = rd.reminder_candidates()
+            return found[0]["level"] if found else 0
+
+        got = (_rmt_level(4, 0, None), _rmt_level(5, 0, None),
+               _rmt_level(6, 1, 4), _rmt_level(6, 1, 5),
+               _rmt_level(6, 2, 5), _rmt_level(1, 3, 5))
+        steps.append({
+            "step": "reminder-rule",
+            "passed": got == (0, 1, 0, 2, 3, 4),
+            "detail": (f"J+4 niveau 0 · J+5 niveau 1 · 2e relance à J+4 après "
+                       f"la 1re refusée puis J+5 niveau 2 · 3e niveau 3 · "
+                       f"4e sans délai · mesures {list(got)} "
+                       f"(GetFiltredCommitmentIds 0x0600C560 / 0x55D2AC)."),
+        })
+    except Exception as exc:
+        steps.append({"step": "reminder-rule", "passed": False,
+                      "detail": f"règle de relance impossible : {exc}"})
+    try:
+        app.dispose()
+        root.update_idletasks()
+    except Exception:
+        pass
     payload = {"version": 1, "steps": steps}
     try:
         if os.path.dirname(os.path.abspath(path)):
@@ -5774,6 +6378,12 @@ def run_self_test(path):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
     except OSError:
+        pass
+    # Ferme proprement l'interpréteur Tk : sans cela, les minuteries encore
+    # en attente (mise en page, aperçus) protestent au moment où Python sort.
+    try:
+        root.destroy()
+    except Exception:
         pass
     return payload
 
@@ -5809,7 +6419,7 @@ def _open_dossier(root, path="", demo=False):
         dossier = model.Dossier(demo=True, autosave=False)
     else:
         if not path or model._read_dossier_header(path) is None:
-            messagebox.showerror("Dossier", "Ce fichier n'est pas un dossier Compta Plus valide.",
+            messagebox.showerror("Dossier", "Ce fichier n'est pas un dossier Gestion Plus valide.",
                                  parent=root)
             _show_chooser(root)
             return None
@@ -5889,7 +6499,7 @@ def main():
         print(json.dumps(result, ensure_ascii=True))
         return 0 if ok else 0
     root = tk.Tk()
-    root.title("Compta Plus — Gestion commerciale")
+    root.title("Gestion Plus — Gestion commerciale")
     root.configure(bg="#EDF2F9")
     root.geometry("1440x900")
     root.minsize(1024, 680)
@@ -5921,11 +6531,17 @@ def main():
         except Exception as exc:
             print(f"Capture impossible : {exc}", file=sys.stderr)
         try:
+            app.dispose()
+        except Exception:
+            pass
+        try:
             root.destroy()
         except tk.TclError:
             pass
         return 0
     _show_chooser(root)
+    from updates import start_update_checks
+    start_update_checks(root)
     root.mainloop()
     return 0
 

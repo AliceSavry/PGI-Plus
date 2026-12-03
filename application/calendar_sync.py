@@ -17,14 +17,17 @@ import calendar as _calendar
 import csv
 import datetime as dt
 import html
+import http.server
 import io
 import quopri
 import re
+import secrets
+import threading
 import urllib.parse
 
 TIMEZONE = "Europe/Paris"
 UID_DOMAIN = "comptaplus.local"
-PRODID = "-//Compta Plus//Planification//FR"
+PRODID = "-//Gestion Plus//Planification//FR"
 CALENDAR_FILE = "compta-plus-planning.ics"
 GOOGLE_TEMPLATE = "https://calendar.google.com/calendar/render"
 
@@ -171,7 +174,7 @@ def _categories_line(values):
     return fold_line("CATEGORIES:" + ",".join(escaped))
 
 
-def build_calendar(events, calendar_name="Compta Plus — Planification", now=None):
+def build_calendar(events, calendar_name="Gestion Plus — Planification", now=None):
     """Construit un VCALENDAR complet à partir d'événements normalisés."""
     now = now or dt.datetime.utcnow()
     lines = [
@@ -183,7 +186,7 @@ def build_calendar(events, calendar_name="Compta Plus — Planification", now=No
         _property("X-WR-CALNAME", calendar_name),
         f"X-WR-TIMEZONE:{TIMEZONE}",
         _property("X-WR-CALDESC",
-                  "Sessions planifiées dans Compta Plus (clients, produits et formateurs)."),
+                  "Sessions planifiées dans Gestion Plus (clients, produits et formateurs)."),
         "BEGIN:VTIMEZONE",
         f"TZID:{TIMEZONE}",
         "X-LIC-LOCATION:Europe/Paris",
@@ -225,7 +228,7 @@ def build_calendar(events, calendar_name="Compta Plus — Planification", now=No
             f"DTSTAMP:{stamp}",
             f"DTSTART;TZID={TIMEZONE}:{_local_stamp(day, start)}",
             f"DTEND;TZID={TIMEZONE}:{_local_stamp(day, end)}",
-            _property("SUMMARY", event.get("summary") or "Session Compta Plus"),
+            _property("SUMMARY", event.get("summary") or "Session Gestion Plus"),
             _property("DESCRIPTION", event.get("description") or ""),
         ])
         if event.get("location"):
@@ -656,6 +659,127 @@ def _calendar_name(text):
 
 
 # ---------------------------------------------------------------------------
+# abonnement local (Calendrier macOS)
+# ---------------------------------------------------------------------------
+class CalendarFeed:
+    """Publie le planning sur 127.0.0.1 pour un abonnement Calendrier.
+
+    Apple Calendrier ne sait pas s'abonner à un fichier posé dans un dossier :
+    il lui faut une adresse. Ce petit serveur, limité à la boucle locale et à
+    un jeton secret, renvoie l'iCalendar à jour à chaque requête ; Calendrier
+    l'actualise ensuite tout seul. Rien ne sort de l'ordinateur.
+    """
+
+    def __init__(self, builder, token=None):
+        self._builder = builder
+        self.token = str(token or secrets.token_urlsafe(18)).strip("/")
+        self.httpd = None
+        self.thread = None
+        self.port = 0
+        self.error = ""
+
+    def start(self, port=0):
+        """Démarre le serveur ; lève OSError si le port demandé est occupé."""
+        if self.httpd is not None:
+            return self
+        feed = self
+        token = self.token
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            server_version = "GestionPlus"
+            sys_version = ""
+
+            def log_message(self, *args):
+                pass
+
+            def _serve(self, head_only=False):
+                path = urllib.parse.urlsplit(self.path).path
+                allowed = {
+                    f"/{token}/planning.ics",
+                    f"/{token}/gestion-plus.ics",
+                    f"/{token}.ics",
+                }
+                if path not in allowed:
+                    self.send_error(404)
+                    return
+                try:
+                    text = feed._builder() or ""
+                    body = text.encode("utf-8")
+                except Exception:
+                    self.send_error(503, "Planning indisponible")
+                    return
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/calendar; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store, max-age=0")
+                    self.send_header("Content-Disposition",
+                                     'inline; filename="gestion-plus-planning.ics"')
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    if not head_only:
+                        self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
+
+            def do_GET(self):
+                self._serve(False)
+
+            def do_HEAD(self):
+                self._serve(True)
+
+        class Server(http.server.ThreadingHTTPServer):
+            daemon_threads = True
+            allow_reuse_address = True
+
+        try:
+            self.httpd = Server(("127.0.0.1", int(port or 0)), Handler)
+        except OSError as exc:
+            self.error = str(exc)
+            self.httpd = None
+            raise
+        self.port = int(self.httpd.server_address[1])
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       name="gestion-plus-calendar", daemon=True)
+        self.thread.start()
+        return self
+
+    def stop(self):
+        httpd, thread = self.httpd, self.thread
+        self.httpd = None
+        self.thread = None
+        self.port = 0
+        try:
+            if httpd is not None:
+                httpd.shutdown()
+                httpd.server_close()
+        except Exception:
+            pass
+        try:
+            if thread is not None:
+                thread.join(timeout=2)
+        except Exception:
+            pass
+
+    @property
+    def running(self):
+        return self.httpd is not None
+
+    @property
+    def path(self):
+        return f"/{self.token}/planning.ics"
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.port}{self.path}" if self.running else ""
+
+    @property
+    def webcal_url(self):
+        return (f"webcal://127.0.0.1:{self.port}{self.path}"
+                if self.running else "")
+
+
+# ---------------------------------------------------------------------------
 # Google Agenda / Outlook
 # ---------------------------------------------------------------------------
 def google_csv(events):
@@ -671,9 +795,9 @@ def google_csv(events):
             continue
         details = event.get("description") or ""
         if event.get("number"):
-            details = f"{details}\nCompta Plus : {event['number']}".strip()
+            details = f"{details}\nGestion Plus : {event['number']}".strip()
         writer.writerow([
-            event.get("summary") or "Session Compta Plus",
+            event.get("summary") or "Session Gestion Plus",
             day.strftime("%m/%d/%Y"),
             _google_clock(event.get("start", "")),
             day.strftime("%m/%d/%Y"),
@@ -701,10 +825,10 @@ def google_template_url(event):
     day = dt.date.fromisoformat(event["date"])
     start = paris_to_utc(day, event["start"])
     end = paris_to_utc(day, event["end"])
-    text = event.get("summary") or "Session Compta Plus"
+    text = event.get("summary") or "Session Gestion Plus"
     details = event.get("description") or ""
     if event.get("number"):
-        details = f"{details}\nCompta Plus : {event['number']}".strip()
+        details = f"{details}\nGestion Plus : {event['number']}".strip()
     query = urllib.parse.urlencode({
         "action": "TEMPLATE",
         "text": text,
@@ -716,7 +840,7 @@ def google_template_url(event):
     return f"{GOOGLE_TEMPLATE}?{query}"
 
 
-def google_html(events, calendar_name="Compta Plus — Planification"):
+def google_html(events, calendar_name="Gestion Plus — Planification"):
     """Page autonome avec un bouton « Ajouter » par session."""
     rows = []
     for event in events or []:
@@ -733,7 +857,7 @@ def google_html(events, calendar_name="Compta Plus — Planification"):
           <div class="when"><b>{day.day:02d} {_MONTHS[day.month - 1]} {day.year}</b>
             <span>{html.escape(start)} – {html.escape(end)}</span></div>
           <div class="body">
-            <h2>{html.escape(event.get('summary') or 'Session Compta Plus')}</h2>
+            <h2>{html.escape(event.get('summary') or 'Session Gestion Plus')}</h2>
             <p class="meta">{html.escape(status)}
               · {html.escape(event.get('client_name') or event.get('client_id') or '')}
               · {html.escape(event.get('item_name') or event.get('item_id') or '')}</p>
@@ -778,6 +902,6 @@ footer {{ color: #6F7F91; text-align: center; font-size: 12px; margin: 30px 0; }
 Google Agenda avec l'événement déjà rempli. Pour une synchronisation automatique,
 utilisez le fichier iCalendar (.ics) dans Google Agenda → Paramètres → Importer et exporter.</div>
 {''.join(rows) or '<p>Aucun créneau à afficher.</p>'}
-<footer>Compta Plus · généré localement · aucune donnée envoyée</footer>
+<footer>Gestion Plus · généré localement · aucune donnée envoyée</footer>
 </main></body></html>
 """

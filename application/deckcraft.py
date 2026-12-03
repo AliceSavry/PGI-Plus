@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Deckcraft — présentations et diaporamas de Compta Plus.
+"""Deckcraft — présentations et diaporamas de Gestion Plus.
 
 Réimplémentation indépendante, en Python, d'un studio de présentations :
 modèles, dispositions, thèmes, aperçu, diaporama plein écran, export PDF et
@@ -83,7 +83,7 @@ def new_deck(title="Nouvelle présentation", theme="nuit", slides=None):
         "id": new_id(), "title": str(title or "Nouvelle présentation"),
         "theme": theme if theme in THEMES else "nuit",
         "slides": list(slides or [new_slide("titre", "Titre de la présentation",
-                                          "Sous-titre · Compta Plus")]),
+                                          "Sous-titre · Gestion Plus")]),
         "created": now, "updated": now,
     }
 
@@ -532,7 +532,7 @@ def _assemble_pdf(contents, title=""):
     for offset in offsets:
         out += ("%010d 00000 n \n" % offset).encode("ascii")
     out += ("trailer\n<< /Size %d /Root 1 0 R /Info << /Title (%s) "
-            "/Producer (Compta Plus Deckcraft) >> >>\nstartxref\n%d\n%%%%EOF\n"
+            "/Producer (Gestion Plus Deckcraft) >> >>\nstartxref\n%d\n%%%%EOF\n"
             % (len(objects) + 1, _pdf_escape(title or "Présentation"),
                xref)).encode("latin-1", "replace")
     return bytes(out)
@@ -770,14 +770,14 @@ def export_pptx(deck, path, footer=""):
     now = dt.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
     core = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-            '<dc:title>%s</dc:title><dc:creator>Compta Plus — Deckcraft</dc:creator>'
+            '<dc:title>%s</dc:title><dc:creator>Gestion Plus — Deckcraft</dc:creator>'
             '<dcterms:created xsi:type="dcterms:W3CDTF">%s</dcterms:created>'
             '<dcterms:modified xsi:type="dcterms:W3CDTF">%s</dcterms:modified>'
             '</cp:coreProperties>' % (xml_escape(deck.get("title", "Présentation")),
                                       now, now))
     app = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
-           '<Application>Compta Plus Deckcraft</Application><Company>Compta Plus</Company>'
+           '<Application>Gestion Plus Deckcraft</Application><Company>Gestion Plus</Company>'
            '</Properties>')
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:

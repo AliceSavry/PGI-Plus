@@ -14,6 +14,8 @@ Les installateurs Windows et macOS sont non signés. Les dossiers de facturation
 
 ## Recevoir les nouvelles versions
 
+Gestion Plus affiche une alerte quand une nouvelle version est disponible et vous propose d’ouvrir la page de téléchargement. Si votre version installée ne dispose pas encore de cette alerte, installez une première fois la version proposée sur cette page.
+
 Sur [GitHub](https://github.com/AliceSavry/PGI-Plus), connectez-vous et choisissez **Watch → Custom → Releases**. Après une notification, téléchargez et ouvrez l’installateur de votre appareil depuis la [dernière version](https://github.com/AliceSavry/PGI-Plus/releases/latest).
 
 ## Publication

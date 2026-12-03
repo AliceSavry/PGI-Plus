@@ -120,11 +120,68 @@ a { color: var(--navy-2); }
   width: var(--sidebar); display: flex; flex-direction: column;
   background: #fff; border-right: 1px solid var(--line);
 }
-.nav-caption {
-  padding: 14px 18px 8px; color: #91a0b3; font-size: 9.5px;
-  letter-spacing: .12em; text-transform: uppercase; font-weight: 700;
+.sidebar-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 12px 9px 5px 18px; flex: 0 0 auto;
 }
-#nav { flex: 1; overflow-y: auto; padding-bottom: 12px; }
+.nav-caption {
+  color: #91a0b3; font-size: 9.5px; letter-spacing: .12em;
+  text-transform: uppercase; font-weight: 700; white-space: nowrap;
+}
+.nav-tools { display: flex; align-items: center; gap: 1px; }
+.nav-tool {
+  width: 26px; height: 26px; border: 0; border-radius: 6px; padding: 0;
+  background: transparent; color: #6b7f95; display: grid; place-items: center;
+  cursor: pointer;
+}
+.nav-tool:hover { background: #eef4fb; color: #1b3350; }
+.nav-tool svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.nav-tool.nav-expand { display: none; }
+#nav {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 12px;
+  overscroll-behavior: contain; scrollbar-width: thin;
+  scrollbar-color: #c9d5e3 #fff;
+}
+#nav::-webkit-scrollbar { width: 10px; }
+#nav::-webkit-scrollbar-track { background: #fff; }
+#nav::-webkit-scrollbar-thumb {
+  background: #c9d5e3; border-radius: 6px; border: 2px solid #fff;
+}
+.nav-resizer {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 7px;
+  cursor: col-resize; z-index: 45; touch-action: none;
+}
+.nav-resizer:hover, body.nav-resizing .nav-resizer {
+  background: linear-gradient(90deg, transparent, rgba(239, 139, 44, .5));
+}
+body.nav-resizing { cursor: col-resize; user-select: none; }
+
+/* Menu repliÃ© en rail d'icÃ´nes (le menu dÃ©veloppÃ© reste accessible). */
+.sidebar.collapsed { width: 64px; }
+.sidebar.collapsed .sidebar-head {
+  padding: 10px 0 7px; justify-content: center;
+}
+.sidebar.collapsed .nav-caption,
+.sidebar.collapsed .nav-item > span:not(.nav-icon),
+.sidebar.collapsed .nav-parent > span:not(.nav-icon),
+.sidebar.collapsed .nav-item b,
+.sidebar.collapsed .chevron,
+.sidebar.collapsed .nav-children,
+.sidebar.collapsed .sidebar-foot,
+.sidebar.collapsed #nav-wide,
+.sidebar.collapsed #nav-collapse { display: none; }
+.sidebar.collapsed #nav-expand { display: grid; }
+.sidebar.collapsed .nav-item,
+.sidebar.collapsed .nav-parent {
+  justify-content: center; gap: 0; padding: 11px 0;
+}
+.sidebar.collapsed .nav-children .nav-item { padding-left: 0; }
+.sidebar.collapsed .nav-icon { margin: 0; }
+.sidebar.collapsed .nav-item.active { box-shadow: inset 3px 0 0 var(--orange); }
+.sidebar.collapsed .nav-resizer { display: none; }
 .nav-item, .nav-parent {
   width: 100%; border: 0; background: transparent; color: #3b4f68;
   display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 17px;
@@ -487,6 +544,8 @@ a { color: var(--navy-2); }
 @media (max-width: 860px) {
   :root { --sidebar: 0px; --topbar: 58px; }
   .mobile-menu { display: block; }
+  .nav-tools, .nav-resizer { display: none; }
+  .sidebar-head { padding: 12px 18px 5px; }
   .topbar { gap: 8px; padding: 0 9px; }
   .brand { min-width: 0; }
   .brand-text span, .company-chip, .topbar-sep, .quick { display: none; }
@@ -527,6 +586,14 @@ a { color: var(--navy-2); }
   .modal-head h2 { font-size: 15px; }
   .doc-actions { justify-content: flex-start; }
 }
+@media (max-height: 720px) {
+  /* Sur un portable (MacBook 13"), le pied du menu ne doit pas manger la
+     hauteur : le menu dÃ©file et la sauvegarde reste accessible plus haut. */
+  .sidebar-head { padding-top: 7px; }
+  .sidebar-foot { padding: 6px 10px; }
+  .sidebar-foot .db-card { display: none; }
+  .side-button { margin-top: 0; }
+}
 @media print {
   .topbar, .sidebar, .context-bar, .page-actions, .table-toolbar, .toasts, .modal-foot { display: none !important; }
   .main { margin: 0; padding: 0; }
@@ -534,7 +601,7 @@ a { color: var(--navy-2); }
   .card { box-shadow: none; border-color: #bbb; }
 }
 
-/* Options & listes : un référentiel par carte, valeurs réordonnables. */
+/* Options & listes : un rï¿½fï¿½rentiel par carte, valeurs rï¿½ordonnables. */
 .option-intro {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
   padding: 15px 18px; margin-bottom: 12px; border-radius: 12px;

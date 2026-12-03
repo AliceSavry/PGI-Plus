@@ -2,7 +2,7 @@
 
 ## Reconstruction
 
-Compta Plus est une réimplémentation indépendante réalisée dans ce projet. Le code
+Gestion Plus est une réimplémentation indépendante réalisée dans ce projet. Le code
 Python, les textes de l'interface, la palette, les icônes vectorielles et le
 graphisme sont créés pour cette application.
 
@@ -12,7 +12,7 @@ graphisme sont créés pour cette application.
   <https://github.com/storytold/wordcraft>, licence MIT OR Apache-2.0.
 - Le README public, la description du ruban, des styles, du publipostage, du
   `.docx` et de l'export PDF ont servi à définir les fonctions attendues du
-  studio intégré. Compta Plus n'inclut ni code, ni binaire, ni police, ni icône,
+  studio intégré. Gestion Plus n'inclut ni code, ni binaire, ni police, ni icône,
   ni modèle de Wordcraft : `wordcraft.py` et `wordcraft_ui.py` sont une
   réimplémentation indépendante en Python/Tkinter. Le nom « Wordcraft » est
   utilisé pour désigner ce module et sa provenance ; aucun logo de la marque
@@ -27,7 +27,7 @@ graphisme sont créés pour cette application.
 - `C:\Program Files\EBP\Invoicing24.1FRFR40\Data\fr\d166094f-7b90-4882-b4aa-714bae1267ef24.1FR.zip`
   (données de démonstration EBP) : noms de colonnes et jeu d'essai de l'import
   texte, utilisé uniquement pour tester la lecture. Aucune ligne n'est livrée
-  dans Compta Plus.
+  dans Gestion Plus.
 - `C:\Program Files\EBP\Invoicing24.1FRFR40\EBP.Framework.Data.dll` :
   `DumpHelper` (jetons `0x060028DE`, `0x060028DF`, `0x060028E2`, `0x060028E5`)
   pour le format CSV/Base64 et les dates de la sauvegarde texte.
@@ -59,7 +59,7 @@ graphisme sont créés pour cette application.
   et `ScheduleEventTemplate.csv`, dans les données de démonstration installées.
   Ils fournissent les noms et le sens des champs (client, article, intervenant,
   début, fin, quantité, prix, `ToInvoice`, `InvoiceId`, `EventState`,
-  `ConflictIndicator`) ; les créneaux de démonstration de Compta Plus sont des
+  `ConflictIndicator`) ; les créneaux de démonstration de Gestion Plus sont des
   données inventées, propres à cette reconstruction.
 - Documentation publique EBP consultée pour le vocabulaire des vues et du tableau
   de bord :
@@ -74,7 +74,7 @@ graphisme sont créés pour cette application.
 ## Marques
 
 EBP et Gestion Commerciale OpenLine sont des marques de leurs propriétaires.
-Compta Plus n'est pas affilié à EBP et ne revendique aucun de ces droits.
+Gestion Plus n'est pas affilié à EBP et ne revendique aucun de ces droits.
 
 
 ## Gridcraft (inspiration, aucun code copié)
@@ -83,7 +83,7 @@ Compta Plus n'est pas affilié à EBP et ne revendique aucun de ces droits.
   <https://github.com/storytold/gridcraft>, licence MIT OR Apache-2.0.
 - Le README public et la description des fonctions (classeurs XLSX, formules,
   tableaux structurés, tri, totaux, formats de nombres) ont servi à définir les
-  fonctions attendues du studio intégré. Compta Plus n'inclut ni code, ni
+  fonctions attendues du studio intégré. Gestion Plus n'inclut ni code, ni
   binaire, ni police, ni icône de Gridcraft : `gridcraft.py`,
   `gridcraft_ui.py` et `xlsx.py` sont une réimplémentation indépendante en
   Python/Tkinter. Le nom « Gridcraft » désigne ce module et sa provenance ;
@@ -95,7 +95,7 @@ Compta Plus n'est pas affilié à EBP et ne revendique aucun de ces droits.
   <https://github.com/storytold/deckcraft>, licence MIT OR Apache-2.0.
 - Le README public et la description des fonctions (dispositions, thèmes,
   diaporama plein écran, export PDF et `.pptx`) ont servi à définir les
-  fonctions attendues du studio intégré. Compta Plus n'inclut ni code, ni
+  fonctions attendues du studio intégré. Gestion Plus n'inclut ni code, ni
   binaire, ni police, ni icône, ni thème de Deckcraft : `deckcraft.py` et
   `deckcraft_ui.py` sont une réimplémentation indépendante en Python/Tkinter.
   Le format `.pptx` est écrit directement en OOXML par le module, sans

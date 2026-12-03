@@ -4,7 +4,7 @@ import shutil
 import tarfile
 from pathlib import PurePosixPath
 
-from prepare import APP, BUILD, OUTPUT, PACKAGING, VERSION, archive, check_application
+from prepare import APP, BUILD, OUTPUT, PACKAGING, VERSION, archive, check_application, version_file
 
 
 APP_PATH = "./usr/lib/compta-plus"
@@ -100,6 +100,7 @@ def main():
                 add_entry(payload, path)
             add_entry(payload, LAUNCHER, (PACKAGING / "compta-plus-chromebook.sh").read_bytes(), 0o755)
             add_entry(payload, DESKTOP, desktop.encode("utf-8"))
+            add_entry(payload, APP_PATH + "/release-version.txt", version_file())
             for path in sorted(APP.rglob("*")):
                 add_entry(payload, APP_PATH + "/" + path.relative_to(APP).as_posix(),
                           path.read_bytes() if path.is_file() else None)

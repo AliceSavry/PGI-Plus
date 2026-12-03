@@ -543,7 +543,8 @@ def _draw_footer(page, index, total, company, settings, education, theme):
     # seule fois, sous le tableau de TVA. Le pied ne garde que SIRET et RCS.
     rcs = str(company.get("rcs", "") or "")
     legal = "  ·  ".join(part for part in (
-        f"SIRET {siret}" if siret else "", rcs) if part)
+        f"SIRET {siret}" if siret else "",
+        f"NDA {company.get('nda')}" if company.get("nda") else "", rcs) if part)
     bank = ""
     if theme.get("show_bank", True) and (settings.get("documents") or {}).get(
             "show_bank_details", True):
@@ -677,8 +678,11 @@ def _draw_header(page, company, doc, settings, theme):
     # Plus de mention de franchise en base dans l'en-tete : elle est imprimee
     # uniquement sous le tableau de TVA. Le numero de TVA intracommunautaire
     # reste affiche quand le dossier en possede un.
-    page.text(A4_W - MARGIN, 28, f"SIRET {company.get('siret', '')}", 6.5, False,
-              header_muted, "ne")
+    identity = f"SIRET {company.get('siret', '')}"
+    if company.get("nda"):
+        identity += f"  ·  NDA {company.get('nda')}"
+    page.text(A4_W - MARGIN, 28, identity, 6.5, False,
+              header_muted, "ne", max_width=250)
     if company.get("vat_number") and not company.get("vat_exempt"):
         page.text(A4_W - MARGIN, 40, f"TVA {company.get('vat_number')}", 6.5, False,
                   header_muted, "ne")
@@ -687,6 +691,39 @@ def _draw_header(page, company, doc, settings, theme):
     if theme.get("tagline"):
         page.text(A4_W - MARGIN, 68, theme["tagline"],
                   5.9, True, accent2, "ne", max_width=180)
+
+
+def _draw_free_text(page, value, top, theme, label=""):
+    """Bloc de texte libre saisi dans les paramètres société.
+
+    Le texte est replié sur la largeur utile et imprimé dans un cadre discret :
+    il sert aux informations qui n'ont pas de champ légal (assurance décennale,
+    NDA, mention particulière). Renvoie le bas du bloc pour la pagination.
+    """
+    value = str(value or "").strip()
+    if not value:
+        return top
+    size = 6.4
+    max_width = CONTENT_W - 20
+    paragraphs = []
+    for raw in value.splitlines():
+        paragraphs.extend(wrap_text(raw, max_width, size) if raw.strip() else [""])
+    line_h = 8.4
+    height = 12 + max(1, len(paragraphs)) * line_h
+    page.round(MARGIN, top, CONTENT_W, height, 5, theme.get("soft", "#F4F7FB"),
+               _blend(theme["accent"], WHITE, 0.82), 0.5)
+    page.rect(MARGIN, top, 3, height, theme["accent"])
+    y = top + 6
+    if label:
+        page.text(MARGIN + 12, y, str(label).upper(), 5.6, True,
+                  theme.get("accent2", MUTED))
+        y += 8
+    for line in paragraphs:
+        if line:
+            page.text(MARGIN + 12, y, line, size, False, TEXT, "nw",
+                      max_width=max_width)
+        y += line_h
+    return top + height
 
 
 def _draw_continuation_header(page, company, doc, theme, annex=False):
@@ -1148,6 +1185,7 @@ def cgv_pages(dossier, doc=None, template=None):
             identity = " · ".join(part for part in (
                 f"SIRET {company.get('siret')}" if company.get("siret") else "",
                 str(company.get("rcs") or ""),
+                "NDA " + str(company.get("nda") or "") if company.get("nda") else "",
                 "TVA " + str(company.get("vat_number") or "")
                 if company.get("vat_number") else "") if part)
             page.text(MARGIN, 60, identity, 6.2, False, MUTED, max_width=CONTENT_W)
@@ -1235,6 +1273,9 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
     left_top_h = 58 if no_prices else max(totals_h, discount_h + 8 + 60)
     footer_h = (left_top_h if no_prices else left_top_h + 10 + vat_h)
     notes = [str(note) for note in model.legal_notes(dossier, doc) if str(note or "").strip()]
+    footer_extra = str(company.get("doc_footer_text") or "").strip()
+    if footer_extra:
+        notes.append(footer_extra)
     note_groups = _wrapped_notes(notes, (CONTENT_W - 18) / 2)
     notes_h = _notes_height(note_groups)
 
@@ -1246,6 +1287,13 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
     _draw_header(first_page, company, doc, settings, theme)
     table_top = _draw_hero(first_page, doc, partner, totals, theme, template["name"])
     parties_bottom = _draw_parties(first_page, dossier, doc, theme, table_top)
+    # Texte libre d'en-tête, saisi dans Paramètres société : il se place sous
+    # les parties et avant le détail des lignes, sans jamais recouvrir le
+    # tableau (la hauteur du bloc décale le tableau).
+    header_extra = str(company.get("doc_header_text") or "").strip()
+    if header_extra:
+        parties_bottom = _draw_free_text(first_page, header_extra,
+                                         parties_bottom + 8, theme)
     # L'antériorité complète est présentée AVANT le détail des lignes.
     table_top = _draw_origin_trace(first_page, dossier, doc, theme, parties_bottom + 12)
     table_top += 4

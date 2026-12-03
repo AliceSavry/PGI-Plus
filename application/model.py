@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Compta Plus - modele metier du dossier.
+"""Gestion Plus - modele metier du dossier.
 
 Ce fichier ne depend que de la bibliotheque standard Python. Il reprend les
 regles de gestion decrites dans l'etude EBP Gestion Commerciale OpenLine 24.1 :
@@ -18,8 +18,10 @@ import mimetypes
 import os
 import random
 import shutil
+import ssl
 import tempfile
 import unicodedata
+import urllib.error
 import urllib.request
 import uuid
 from calendar import monthrange
@@ -27,7 +29,7 @@ from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 
 import calendar_sync
 
-APP_NAME = "Compta Plus"
+APP_NAME = "Gestion Plus"
 DATA_VERSION = 1
 # Devis et devis d'étude : pièces pour lesquelles on suit une date de validité
 # commerciale, distincte de l'échéance de règlement des factures.
@@ -69,7 +71,7 @@ EBP_DOCUMENT_TYPES = {
         8: "Commande fournisseur", 9: "Facture rectificative fournisseur",
     },
 }
-# Compta Plus garde ses identifiants internes (1-11 vente, 20-26 achat) pour
+# Gestion Plus garde ses identifiants internes (1-11 vente, 20-26 achat) pour
 # ne pas migrer les dossiers existants. La traduction se fait uniquement aux
 # frontières EBP (import/export). Les sous-types vente 10 (devis d'exécution),
 # 11 (avenant) et 12 (situation) ont désormais leur identifiant local exact
@@ -156,7 +158,7 @@ OPERATION_CATEGORY_DEFAULT = ""   # DefaultExpression null dans l'IL
 PAYMENT_MODES = ["Virement", "Prélèvement SEPA", "Carte bancaire", "Chèque", "Espèces", "Traite"]
 # Planification : le module d'agenda de l'original (ScheduleEvent) réserve un
 # créneau pour un client et un article, avec un intervenant, une durée et un
-# montant à facturer. Les libellés ci-dessous sont ceux de Compta Plus ; les
+# montant à facturer. Les libellés ci-dessous sont ceux de Gestion Plus ; les
 # noms de champs conservés dans le dossier suivent ceux de l'export EBP.
 PLANNING_STATUSES = ["Réservé", "Confirmé", "Réalisé", "Annulé"]
 PLANNING_MODES = ["Présentiel", "Visio", "Téléphone", "Chez le client"]
@@ -168,7 +170,7 @@ PLANNING_END_HOUR = 20
 # ScheduleEventConflictsHelper.IsEventStateValidForConflict (0x0601473A /
 # RVA 0x9B19BC) : les états 2 Completed, 3 Canceled, 4 ToSchedule et
 # 5 UnderStudy sont exclus ; 0 Todo, 1 InProgress, 6 Validated, 7 ToValidate
-# et 8 Refused sont contrôlés. Compta Plus n'expose que quatre libellés :
+# et 8 Refused sont contrôlés. Gestion Plus n'expose que quatre libellés :
 # « Réalisé » correspond à Completed et « Annulé » à Canceled, donc seuls
 # « Réservé » et « Confirmé » bloquent un autre créneau.
 PLANNING_CONFLICT_STATUSES = ["Réservé", "Confirmé"]
@@ -404,6 +406,26 @@ QUOTE_VALIDITY_MAX_DAYS = 900
 # (IL_0733), avec un minimum de 0 (IL_0201) et un maximum de 365 (IL_04BD).
 POST_DATE_MAX_DAYS_DEFAULT = 10
 POST_DATE_MAX_DAYS_LIMIT = 365
+# Contrôle du retard de paiement, lu dans l'IL de EBP.Invoicing.Module.dll :
+#  - CustomerEntity porte CheckExceedCommitmentDate (champ 0x0400691F, bool?)
+#    et DueCommitmentsXDays (champ 0x04006920, int?) ; le schéma du dossier
+#    installé donne « Contrôler le retard de paiement » = False par défaut et
+#    « Dont à moins de x jour(s) » = 5 par défaut ;
+#  - CommitmentHelper.HasExceededCommitment (0x06006FB6 / RVA 0x32605C)
+#    compare DueDate <= Today - délai et ne retient que les échéances non
+#    liquidées, non acomptes, de solde positif ;
+#  - SaleDocumentEntityBase.DoCheckExceededCommitmentDate (0x060136EF /
+#    RVA 0x91E580, IL_0043..IL_0164) sort tôt quand le contrôle du tiers est
+#    faux, puis applique l'action de dossier ActionOnCommitmentDateExceeded
+#    (0 = rien, 1 = avertir, 2 = bloquer ; défaut 1 lu dans
+#    ExceedAmountOptionsComplexEntityMemberBase.CreateMembers 0x06005DB5 /
+#    RVA 0x21127C, octet IL 0x17 à l'offset 0x09FB) et le droit
+#    AuthorizeExceededAmount (1024) qui laisse l'utilisateur confirmer.
+COMMITMENT_DATE_ACTIONS = {0: "Ne rien faire", 1: "Avertir", 2: "Bloquer"}
+COMMITMENT_DATE_ACTION_DEFAULT = 1
+COMMITMENT_DATE_AUTHORIZED_DEFAULT = True
+DUE_COMMITMENTS_X_DAYS_DEFAULT = 5
+DUE_COMMITMENTS_X_DAYS_LIMIT = 3650
 # Relances : SettlementReminderLetterOptionsComplexEntityMember.CreateMembers
 # (jeton 0x06005E90 / RVA 0x217B78). Les trois délais clients valent 5 par
 # défaut (local 0 posé à IL_090F..IL_0910 puis recopié aux IL_0287, IL_033A et
@@ -563,7 +585,7 @@ ITEM_USAGE_SHORT = {"both": "Les deux", "sale": "Vente", "purchase": "Achat",
                     "none": "Aucun"}
 # Intervenants : l'original désigne le commercial d'un tiers et l'intervenant
 # d'un créneau d'agenda par un Third de type collaborateur (ColleagueId), et
-# l'article porte un MainIntervenerId. Compta Plus tient ici ce référentiel.
+# l'article porte un MainIntervenerId. Gestion Plus tient ici ce référentiel.
 COLLEAGUE_ROLES = ["Formateur", "Commercial", "Technicien", "Consultant", "Autre"]
 COLLEAGUE_TEAMS = ["Direction", "Formation", "Technique", "Commercial"]
 LABOR_MODES = ["Taux horaire", "Forfait"]
@@ -580,8 +602,23 @@ DEFAULT_CONTACT_FUNCTIONS = [
 ]
 DEFAULT_LEGAL_FORMS = [
     "SARL", "SAS", "SASU", "SA", "EURL", "SCI", "SELARL", "Association",
-    "Auto-entrepreneur", "Particulier", "Autre",
+    "Auto-entrepreneur", "Micro-entreprise", "Entreprise individuelle",
+    "Profession libérale (BNC)", "Particulier", "Autre",
 ]
+# Formes juridiques sans immatriculation au RCS : une micro-entreprise, une
+# entreprise individuelle ou une profession libérale (BNC) ne doit jamais
+# afficher un « RCS ville + SIREN » fabriqué. La liste sert aussi à ne pas
+# exiger le RCS ni le capital social dans le contrôle des mentions.
+LEGAL_FORMS_WITHOUT_RCS = (
+    "Auto-entrepreneur", "Micro-entreprise", "Micro-entrepreneur",
+    "Entreprise individuelle", "EI", "Profession libérale (BNC)",
+    "Profession libérale", "BNC", "Association", "",
+)
+
+
+def legal_form_without_rcs(legal_form) -> bool:
+    """Vrai quand la forme juridique n'a pas de registre du commerce."""
+    return str(legal_form or "").strip() in LEGAL_FORMS_WITHOUT_RCS
 DEFAULT_PRICE_LISTS = [
     "Tarif général", "Tarif revendeur", "Tarif grand compte", "Tarif export",
 ]
@@ -775,7 +812,7 @@ def default_choice_lists():
                    for value in spec["defaults"]]
             for name, spec in CHOICE_LIST_SPECS.items()}
 # Familles d'articles : l'original EBP possède ItemFamily et ItemSubFamily.
-# Compta Plus conserve le nom de la famille sur l'article (compatibilité avec
+# Gestion Plus conserve le nom de la famille sur l'article (compatibilité avec
 # les dossiers existants) et tient en plus un référentiel créable depuis
 # l'écran « Familles & tarifs ». Une sous-famille pointe vers sa famille mère.
 DEFAULT_ITEM_FAMILY_NAMES = [
@@ -823,7 +860,7 @@ def default_item_families():
 # (0x0600D74C / RVA 6211404) recopie, quand la famille change :
 # territorialité, remise, second taux de remise, mode d'expédition, tarif,
 # escompte, mode et délai de règlement, commercial, souche de document,
-# taxes, frais de facturation et couleur d'agenda. Compta Plus reprend les
+# taxes, frais de facturation et couleur d'agenda. Gestion Plus reprend les
 # réglages qu'il possède déjà sur la fiche tiers ; les autres restent des
 # réglages de dossier.
 PARTNER_FAMILY_KINDS = {"customer": "Client", "supplier": "Fournisseur"}
@@ -1438,7 +1475,7 @@ def item_assembly_cost(item) -> float:
 
     L'original calcule `PurchasePrice` (somme des matières), puis
     `CostPrice = PurchasePrice + ChargeAmount` ; la main d'œuvre est l'ajout
-    local de Compta Plus, après les frais généraux.
+    local de Gestion Plus, après les frais généraux.
     """
     return round2(item_materials_cost(item) + item_overhead_amount(item)
                   + item_labor_amount(item))
@@ -1857,10 +1894,10 @@ def month_end(d: dt.date) -> dt.date:
 
 
 def _migrate_legacy_data_dir(old_path, new_path):
-    """Reprend l'ancien dossier ComptaPlus au premier lancement de Compta Plus.
+    """Reprend l'ancien dossier ComptaPlus au premier lancement de Gestion Plus.
 
     On ne remplace jamais un fichier déjà présent dans le nouvel emplacement :
-    un dossier Compta Plus vivant reste prioritaire, et l'ancien dossier sert
+    un dossier Gestion Plus vivant reste prioritaire, et l'ancien dossier sert
     seulement de source pour les fichiers manquants (dossier.json, sauvegardes).
     """
     if not old_path or not os.path.isdir(old_path) or os.path.abspath(old_path) == os.path.abspath(new_path):
@@ -2455,27 +2492,64 @@ def clamp_reminder_level(value, default=REMINDER_LEVEL_MIN) -> int:
     return max(REMINDER_LEVEL_MIN, min(REMINDER_LEVEL_MAX, level))
 
 
-def reminder_level_for_days(days, day_numbers=REMINDER_DAY_NUMBERS_DEFAULT,
-                            max_level=REMINDER_LEVEL_MAX) -> int:
-    """Niveau atteint pour un retard, à partir des délais clients.
+def reminder_next_level(last_level, not_increment=False,
+                        max_level=REMINDER_LEVEL_MAX) -> int:
+    """Niveau à porter sur la prochaine lettre de relance.
 
-    Les trois DayNumberToFirst/Second/ThirdReminder de l'original valent 5 par
-    défaut (0x06005E90 / 0x217B78, IL_090F) : ils sont lus comme des délais
-    cumulés entre deux relances (5, 10 puis 15 jours), faute de fonction de
-    calcul de date dans l'IL. Le niveau est plafonné à 4, borne lue au même
-    endroit (IL_04A7).
+    ReminderLetterEntity.ApplyChangedMember (0x0600C696 / RVA 0x56555C) part
+    du LastReminderLevel de chaque échéance. Si NotIncrementReminderLevel est
+    faux et que le niveau est inférieur au maximum, il ajoute 1
+    (IL_00C6..IL_0137) ; si l'option est vraie, le nouveau niveau reprend le
+    dernier niveau, ou le minimum (IL_0019..IL_0044, IL_01BB..IL_01C3).
     """
-    days = int(parse_number(days, 0))
-    thresholds = []
-    total = 0
-    for value in list(day_numbers or ())[:3]:
-        total += max(0, int(parse_number(value, 0)))
-        thresholds.append(total)
-    level = 0
-    for index, threshold in enumerate(thresholds, start=1):
-        if days >= threshold:
-            level = index
-    return min(level, max(REMINDER_LEVEL_MIN, min(REMINDER_LEVEL_MAX, int(max_level))))
+    last = max(0, int(parse_number(last_level, 0)))
+    ceiling = max(REMINDER_LEVEL_MIN,
+                  min(REMINDER_LEVEL_MAX,
+                      int(parse_number(max_level, REMINDER_LEVEL_MAX))))
+    if not_increment:
+        return max(REMINDER_LEVEL_MIN, min(ceiling, last or REMINDER_LEVEL_MIN))
+    return max(REMINDER_LEVEL_MIN, min(ceiling, last + 1))
+
+
+def reminder_is_due(due_date, day_numbers=REMINDER_DAY_NUMBERS_DEFAULT,
+                    last_level=0, last_reminder_date=None,
+                    reference_date=None) -> bool:
+    """Une échéance est-elle éligible à sa prochaine relance ?
+
+    ReminderLetterDbEntityDataAdapter.GetFiltredCommitmentIds
+    (0x0600C560 / RVA 0x55D2AC) décide ligne par ligne selon
+    LastReminderLevel (switch IL_026a) :
+      - 0 : DueDate + DayNumberToFirstReminder <= CommitmentExpired
+            (IL_0286..IL_02b6) ;
+      - 1 : LastReminderDate + DayNumberToSecondReminder <= CommitmentExpired
+            et DueDate <= CommitmentExpired (IL_02bb..IL_031d) ;
+      - 2 : LastReminderDate + DayNumberToThirdReminder <= CommitmentExpired
+            et DueDate <= CommitmentExpired (IL_0322..IL_0381) ;
+      - 3 : DueDate <= CommitmentExpired seulement (IL_0383..IL_039e) ;
+      - au-delà : éligible (IL_03a0).
+    Sans LastReminderDate, les niveaux 1 et 2 retombent sur DueDate seule
+    (IL_02fd..IL_0318 et IL_0364..IL_037f). Le deuxième et le troisième délai
+    sont donc comptés depuis la dernière relance, et non cumulés depuis
+    l'échéance : une première relance partie en retard décale les suivantes.
+    """
+    due = parse_date(due_date)
+    if not due:
+        return False
+    ref = parse_date(reference_date, today()) or today()
+    numbers = [max(0, int(parse_number(v, 0)))
+               for v in list(day_numbers or ())[:3]]
+    while len(numbers) < 3:
+        numbers.append(0)
+    level = max(0, int(parse_number(last_level, 0)))
+    if level <= 0:
+        return due + dt.timedelta(days=numbers[0]) <= ref
+    if level in (1, 2):
+        last = parse_date(last_reminder_date)
+        if last:
+            return (last + dt.timedelta(days=numbers[level]) <= ref
+                    and due <= ref)
+        return due <= ref
+    return due <= ref
 
 
 
@@ -2505,7 +2579,7 @@ def operation_category_code(value) -> int:
         "livraisons de biens": 1, "livraison de biens": 1, "biens": 1,
         "prestations de services": 2, "prestation de services": 2,
         "services": 2, "prestations": 2,
-        "mixte": 3, "mixte (extension compta plus)": 3,
+        "mixte": 3, "mixte (extension locale)": 3,
     }
     return aliases.get(low, 0)
 
@@ -2798,6 +2872,60 @@ def post_date_limit(settings=None, base=None):
     return start + dt.timedelta(days=post_date_max_days(settings))
 
 
+def as_bool(value, default=False) -> bool:
+    """Lit un booléen venant du formulaire, du JSON ou d'un CSV EBP."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    text = str(value).strip().lower()
+    if not text:
+        return default
+    return text not in ("0", "false", "non", "no", "off")
+
+
+def commitment_date_action(settings=None) -> int:
+    """Action du dossier quand une échéance est en retard (0, 1 ou 2).
+
+    Valeurs lues dans ExceedAmountOptionsComplexEntityMemberBase.CreateMembers
+    (0x06005DB5 / RVA 0x21127C) : la liste des valeurs reçoit « Afficher un
+    avertissement » (1) puis « Bloquer la création du document » (2) ; la
+    valeur par défaut est 1 (octet IL 0x17 à l'offset 0x09FB). Le test IL
+    0x060136EF compare l'option à 1 puis à 2 : 0 ne fait rien.
+    """
+    sales = (settings or {}).get("sales", {}) if settings else {}
+    try:
+        value = int(parse_number(sales.get("commitment_date_action"),
+                                 COMMITMENT_DATE_ACTION_DEFAULT))
+    except (TypeError, ValueError):
+        value = COMMITMENT_DATE_ACTION_DEFAULT
+    return value if value in COMMITMENT_DATE_ACTIONS else COMMITMENT_DATE_ACTION_DEFAULT
+
+
+def commitment_date_authorized(settings=None) -> bool:
+    """Droit AuthorizeExceededAmount (1024) : l'utilisateur peut confirmer.
+
+    Dans l'IL (0x060136EF, IL_009C..IL_00C6), le droit n'est consulté que si
+    la gestion des utilisateurs est active ; sans droit, l'action 1 ou 2
+    bloque. Gestion Plus n'a pas de comptes utilisateurs : ce réglage de
+    dossier tient lieu du droit, actif par défaut (poste mono-utilisateur).
+    """
+    sales = (settings or {}).get("sales", {}) if settings else {}
+    return as_bool(sales.get("commitment_date_authorized"),
+                   COMMITMENT_DATE_AUTHORIZED_DEFAULT)
+
+
+def clamp_due_commitments_x_days(value, default=DUE_COMMITMENTS_X_DAYS_DEFAULT) -> int:
+    """Délai du tiers avant qu'une échéance ne compte comme en retard."""
+    try:
+        days = int(parse_number(value, default))
+    except (TypeError, ValueError):
+        days = default
+    return max(0, min(DUE_COMMITMENTS_X_DAYS_LIMIT, days))
+
+
 # Sous-types de vente dont le changement de date est verrouillé par la
 # postdate. SaleDocumentHelper.GetIsValidatableDocumentSubType
 # (0x06006DC8 / RVA 0x2CCC80) ne répond vrai que pour 2, 3, 4 et 5, et c'est
@@ -2869,7 +2997,7 @@ def item_available_stock(item, control_type=None, reserved=None) -> float:
     `reserved` permet au contrôle d'une pièce d'exclure sa propre réservation ;
     sans valeur, on reprend l'écart déjà calculé entre stock virtuel et réel.
 
-    Compta Plus ne tient pas de quantités « en préparation » distinctes :
+    Gestion Plus ne tient pas de quantités « en préparation » distinctes :
     le stock disponible (type 2) local vaut donc le stock réel.
     """
     item = item or {}
@@ -3559,12 +3687,16 @@ def legal_checks(dossier, doc):
         missing.append("SIRET valide (clé de contrôle)")
     if not company.get("vat_exempt") and not _text(company.get("vat_number")):
         missing.append("numéro de TVA intracommunautaire")
-    if _text(company.get("legal_form")) not in ("Auto-entrepreneur", "Micro-entreprise", "Association", ""):
+    no_rcs = legal_form_without_rcs(company.get("legal_form"))
+    if not no_rcs:
         if not _text(company.get("rcs")):
             missing.append("RCS / ville d'immatriculation")
         if not _text(company.get("capital")):
             missing.append("capital social")
-    add("seller_identity", "Identité complète du vendeur (raison sociale, adresse, SIRET, TVA, RCS, capital)",
+    identity_label = ("Identité complète du vendeur (raison sociale, adresse, SIRET, TVA)"
+                      if no_rcs else
+                      "Identité complète du vendeur (raison sociale, adresse, SIRET, TVA, RCS, capital)")
+    add("seller_identity", identity_label,
         not missing, "À compléter dans Paramètres société : " + ", ".join(missing) + ".",
         blocking=True, group="Identité",
         fix={"target": "settings", "section": "company"})
@@ -3870,9 +4002,15 @@ def default_settings():
             "capital": "25 000 €",
             "manager": "Camille Morel",
             "nova": "",
+            "nda": "",
             "rcs": f"RCS Lyon {siren}",
             "ape": "3102Z",
             "vat_exempt": False,
+            # Zones de texte libre imprimées sur les pièces : elles servent
+            # aux informations qui ne tiennent pas dans les champs légaux
+            # (assurance décennale d'un artisan, mentions particulières…).
+            "doc_header_text": "",
+            "doc_footer_text": "",
             "logo_path": "",
             "iban": "FR7630006000011234567890189",
             "bic": "AGRIFRPP",
@@ -4232,11 +4370,16 @@ class Dossier:
         vat = self.data["settings"].setdefault("vat", {})
         if vat.get("rates") in ([20.0, 10.0, 5.5, 2.1, 0.0], [20, 10, 5.5, 2.1, 0]):
             vat["rates"] = list(VAT_RATES)
-        # Identite legale complete : RCS et code APE deduits du dossier existant.
+        # Identité légale : le RCS n'est jamais fabriqué. Une micro-entreprise,
+        # une entreprise individuelle ou une profession libérale (BNC) n'est pas
+        # immatriculée au registre du commerce : un ancien dossier importé peut
+        # porter un « RCS ville + SIREN » déduit de l'adresse, qui est retiré ici.
         company = self.data["settings"].setdefault("company", {})
-        if not _text(company.get("rcs")) and _text(company.get("siren")):
-            city = _text(company.get("city"))
-            company["rcs"] = ("RCS " + city + " " if city else "RCS ") + _text(company.get("siren"))
+        company.setdefault("nda", "")
+        company.setdefault("doc_header_text", "")
+        company.setdefault("doc_footer_text", "")
+        if legal_form_without_rcs(company.get("legal_form")):
+            company["rcs"] = ""
         if not _text(company.get("ape")):
             company["ape"] = _text(company.get("naf"))
         company.setdefault("vat_exempt", False)
@@ -4335,6 +4478,11 @@ class Dossier:
             settlement.setdefault("kind", "customer")
 
     def save(self):
+        # Une forme juridique sans registre du commerce ne conserve jamais un
+        # RCS : il pourrait avoir été déduit de la ville par un ancien import.
+        company = self.settings.get("company") or {}
+        if legal_form_without_rcs(company.get("legal_form")):
+            company["rcs"] = ""
         # Le stock virtuel est dérivé : on le remet à jour avant chaque
         # enregistrement, y compris pour un dossier de démonstration ou un
         # test sans autosave, afin que le contrôle de stock voie la même
@@ -4565,7 +4713,7 @@ class Dossier:
 
         EBP porte la ventilation dans TradeDocumentLineAnalyticAffectation
         (DocumentLineId + Amount, plus la ligne de plan analytique de la table
-        de base) et non dans un champ de la ligne. Compta Plus conserve donc
+        de base) et non dans un champ de la ligne. Gestion Plus conserve donc
         une liste de lignes d'affectation ; à défaut, la section unique de la
         ligne (ou du document) vaut pour la totalité du montant HT.
         """
@@ -4931,7 +5079,7 @@ class Dossier:
         AttachmentType vaut le sous-type de la pièce, ou quand includeAll est
         vrai et que son type vaut 0 (All). L'ordre de la collection est
         conservé et le sous-type comparé est le byte EBP, pas l'identifiant
-        interne de Compta Plus.
+        interne de Gestion Plus.
         """
         if not doc:
             return []
@@ -5277,7 +5425,7 @@ class Dossier:
         """Recalcule le stock virtuel = stock réel + réservations.
 
         L'original stocke ce résultat dans StockItem.VirtualStock et dans
-        chaque mouvement virtuel. Compta Plus le dérive des commandes
+        chaque mouvement virtuel. Gestion Plus le dérive des commandes
         ouvertes à chaque enregistrement : aucun mouvement virtuel n'est
         dupliqué dans le journal, qui reste le journal des mouvements réels.
         `virtual_adjustment` conserve l'écart d'un dossier importé d'EBP dont
@@ -5290,7 +5438,7 @@ class Dossier:
             real = parse_number(item.get("real_stock"))
             # Un dossier importé d'EBP arrive avec le VirtualStock calculé par
             # l'original. On fige une fois l'écart dû aux transferts et
-            # assemblages que Compta Plus ne rejoue pas, puis on ne recalcule
+            # assemblages que Gestion Plus ne rejoue pas, puis on ne recalcule
             # que la part des commandes.
             imported = item.pop("ebp_virtual_stock", None)
             if imported is not None and "virtual_adjustment" not in item:
@@ -5726,9 +5874,9 @@ class Dossier:
     def ensure_colleagues(self):
         """Crée une fiche pour chaque nom d'intervenant déjà saisi.
 
-        Les dossiers EBP et les anciens dossiers Compta Plus ne portent que le
-        libellé (Third.ColleagueId, ScheduleEvent.ColleagueId, document). On
-        reprend ces libellés sans en renommer ni en perdre aucun.
+        Les dossiers EBP et les dossiers enregistrés par une version antérieure
+        ne portent que le libellé (Third.ColleagueId, ScheduleEvent.ColleagueId,
+        document). On reprend ces libellés sans en renommer ni en perdre aucun.
         """
         names = []
         for colleague in self.colleagues:
@@ -5897,8 +6045,8 @@ class Dossier:
     def ensure_item_families(self):
         """Normalise le référentiel et reprend les noms déjà saisis.
 
-        Les dossiers EBP importés ou les anciens dossiers Compta Plus ne
-        contiennent que le libellé de famille sur chaque article. On crée les
+        Les dossiers EBP importés ou les dossiers enregistrés par une version
+        antérieure ne contiennent que le libellé de famille sur chaque article. On crée les
         entrées manquantes pour que la fiche article propose immédiatement ces
         familles, sans déplacer aucun article.
         """
@@ -7044,6 +7192,8 @@ class Dossier:
                 "id": code, "kind": kind, "is_prospect": bool(payload.get("is_prospect", False)),
                 "active_state": 0, "contacts": [], "delivery_addresses": [],
                 "linked_items": [], "created": today().isoformat(),
+                "check_exceed_commitment_date": False,
+                "due_commitments_x_days": DUE_COMMITMENTS_X_DAYS_DEFAULT,
             }
             self.partners.append(existing)
         old_code = existing["id"]
@@ -7285,6 +7435,43 @@ class Dossier:
             return 0.0
         return round2((end - start) / 60.0)
 
+    @staticmethod
+    def planning_calculated_amounts(quantity, unit_price, expected_hours,
+                                    hourly_cost):
+        """Montants calculés d'un créneau, comme ScheduleEventEntityBase.
+
+        Trois membres sont calculés et en lecture seule dans l'original :
+
+        - ``NetAmountVatExcluded = Quantity × SalePriceVatExcluded``
+          (``UpdateNetAmountVatExcluded`` 0x060100C2 / RVA 0x74AB0C) ;
+        - ``CostAmount = Quantity × HourlyCostPrice``
+          (``UpdateCostAmount`` 0x060100C1 / RVA 0x74AA98) ;
+        - ``PredictedCostAmount = ExpectedDuration.DurationInHours ×
+          HourlyCostPrice`` (``UpdatePredicatedCostAmount`` 0x060100C0 /
+          RVA 0x74AA20).
+
+        L'IL teste les deux ``decimal?`` : si l'un des deux facteurs n'a pas de
+        valeur, le résultat est ``null`` (``initobj decimal?``), jamais zéro.
+        """
+
+        def optional(value):
+            if value in (None, ""):
+                return None
+            return float(parse_number(value))
+
+        def product(left, right):
+            left = optional(left)
+            right = optional(right)
+            if left is None or right is None:
+                return None
+            return round8(left * right)
+
+        return {
+            "net_amount": product(quantity, unit_price),
+            "cost_amount": product(quantity, hourly_cost),
+            "predicted_cost": product(expected_hours, hourly_cost),
+        }
+
     def planning_billable_hours(self, slot):
         """Durée qui alimente la quantité facturée.
 
@@ -7380,7 +7567,7 @@ class Dossier:
         """Créneaux qui chevauchent le candidat pour le client ou l'intervenant.
 
         L'original porte un ConflictTypes (masque) et un ConflictIndicator sur
-        ScheduleEvent ; Compta Plus recalcule le conflit à l'enregistrement pour
+        ScheduleEvent ; Gestion Plus recalcule le conflit à l'enregistrement pour
         ne jamais dépendre d'un indicateur périmé. Seuls les états contrôlés par
         IsEventStateValidForConflict comptent : un créneau réalisé ou annulé ne
         bloque rien. Un conflit porte son type EBP et sa gravité (Warning/Error).
@@ -7519,6 +7706,22 @@ class Dossier:
         unit_price = parse_number(payload.get("unit_price"))
         if "unit_price" not in payload or payload.get("unit_price") in (None, ""):
             unit_price = parse_number(item.get("sale_price_ht"))
+        # Le montant est calculé sur la valeur réellement enregistrée, comme le
+        # membre Quantity de l'original : on arrondit avant de multiplier.
+        quantity = round(quantity, 3)
+        unit_price = round(unit_price, 4)
+        # HourlyCostPrice est un decimal? de l'original : vide veut dire
+        # « aucun coût connu », et les deux montants de coût restent alors
+        # nuls au lieu de valoir zéro (UpdateCostAmount 0x74AA98).
+        if "hourly_cost" in payload:
+            raw_cost = payload.get("hourly_cost")
+            hourly_cost = (None if raw_cost in (None, "")
+                           else max(0.0, parse_number(raw_cost)))
+        else:
+            hourly_cost = (None if existing is None
+                           else existing.get("hourly_cost"))
+        amounts = self.planning_calculated_amounts(
+            quantity, unit_price, duration, hourly_cost)
         candidate = {
             "date": day.isoformat(), "start": start, "end": end,
             "client_id": client_id, "item_id": item_id,
@@ -7554,14 +7757,21 @@ class Dossier:
                      else (self.choice_values("planning_modes") or ["Présentiel"])[0]),
             "location": str(payload.get("location") or "").strip(),
             "notes": str(payload.get("notes") or "").strip(),
-            "quantity": round(quantity, 3),
+            "quantity": quantity,
             "quantity_source": quantity_source,
             "achieved_hours": round(achieved_hours, 3),
             "quantity_from_duration": bool(payload.get("quantity_from_duration", False)),
             "alarm_enabled": alarm_enabled,
             "alarm_type": alarm_type,
             "alarm_value": alarm_value,
-            "unit_price": round(unit_price, 4),
+            "unit_price": unit_price,
+            "hourly_cost": (None if hourly_cost is None
+                            else round(hourly_cost, 4)),
+            # Les trois montants calculés par l'original, en lecture seule :
+            # montant HT, coût de la quantité et coût prévu de la durée.
+            "net_amount": amounts["net_amount"],
+            "cost_amount": amounts["cost_amount"],
+            "predicted_cost": amounts["predicted_cost"],
             "to_invoice": bool(payload.get("to_invoice", True)),
             "conflict": bool(conflicts),
             "conflict_types": conflict_types,
@@ -7599,6 +7809,49 @@ class Dossier:
         message = (f"Créneau {existing['number']} enregistré." if not conflicts
                    else f"Créneau {existing['number']} enregistré avec un conflit signalé.")
         return True, message, existing["id"]
+
+    def planning_bulk_conflicts(self, slot_ids, changes):
+        """Conflits qu'apporterait une modification en masse de créneaux.
+
+        Les changements sont simulés sur les créneaux en mémoire, puis retirés
+        immédiatement : rien n'est enregistré. Cela permet de prévenir une
+        seule fois la personne avant d'appliquer un statut, un formateur, un
+        produit ou un client à plusieurs créneaux, sans oublier les conflits
+        que ces créneaux créeraient entre eux.
+        """
+        allowed = ("status", "colleague", "item_id", "client_id")
+        changes = {key: value for key, value in (changes or {}).items()
+                   if key in allowed}
+        if not changes:
+            return []
+        targets = []
+        for slot_id in slot_ids or []:
+            slot = self.planning_slot(slot_id)
+            if not slot:
+                continue
+            if all(str(slot.get(key) or "") == str(value or "")
+                   for key, value in changes.items()):
+                continue
+            targets.append(slot)
+        saved = {slot.get("id"): {key: slot.get(key) for key in changes}
+                 for slot in targets}
+        conflicts = []
+        try:
+            for slot in targets:
+                slot.update(changes)
+            for slot in targets:
+                for conflict in self.planning_conflicts(
+                        slot, ignore_id=slot.get("id")):
+                    conflicts.append({
+                        "slot_id": slot.get("id"),
+                        "number": slot.get("number", ""),
+                        "type": conflict.get("type"),
+                        "message": conflict.get("message", ""),
+                    })
+        finally:
+            for slot in targets:
+                slot.update(saved[slot.get("id")])
+        return conflicts
 
     def set_planning_status(self, slot_id, status, force=True):
         """Change le seul statut d'un créneau, sans ouvrir sa fiche.
@@ -7671,16 +7924,15 @@ class Dossier:
         slots = self.planning_slots_between(start, end, filters)
         active = [s for s in slots if s.get("status") != "Annulé"]
         hours = round2(sum(self.planning_duration_hours(s) for s in active))
-        expected = round2(sum(parse_number(s.get("quantity")) * parse_number(s.get("unit_price"))
-                              for s in active))
+        expected = round2(sum(self.planning_slot_net_amount(s) for s in active))
         confirmed = len([s for s in slots if s.get("status") == "Confirmé"])
         reserved = len([s for s in slots if s.get("status") == "Réservé"])
         done = len([s for s in slots if s.get("status") == "Réalisé"])
         pending = [s for s in self.planning_slots
                    if s.get("status") == "Réalisé" and s.get("to_invoice", True)
                    and not s.get("invoice_id")]
-        pending_amount = round2(sum(parse_number(s.get("quantity"))
-                                    * parse_number(s.get("unit_price")) for s in pending))
+        pending_amount = round2(sum(self.planning_slot_net_amount(s)
+                                    for s in pending))
         clients = {s.get("client_id") for s in active if s.get("client_id")}
         items = {s.get("item_id") for s in active if s.get("item_id")}
         return {
@@ -7728,7 +7980,7 @@ class Dossier:
             lines.append(f"Facture : {slot.get('invoice_number')}")
         if slot.get("notes"):
             lines.extend(["", str(slot.get("notes"))])
-        lines.extend(["", f"Compta Plus : {slot.get('number') or slot.get('id', '')}"])
+        lines.extend(["", f"Gestion Plus : {slot.get('number') or slot.get('id', '')}"])
         alarm_next = self.planning_alarm_next(slot)
         alarm_type = self.planning_alarm_type(slot.get("alarm_type"))
         alarm_value = self.planning_alarm_value(slot.get("alarm_value"))
@@ -7748,12 +8000,12 @@ class Dossier:
             "date": slot.get("date", ""),
             "start": slot.get("start", ""),
             "end": slot.get("end", ""),
-            "summary": summary or "Session Compta Plus",
+            "summary": summary or "Session Gestion Plus",
             "description": "\n".join(lines),
             "location": slot.get("location", ""),
             "status": slot.get("status") or "Réservé",
             "stable_status": slot.get("status") or "Réservé",
-            "categories": ["Compta Plus", event_type],
+            "categories": ["Gestion Plus", event_type],
             "client_id": slot.get("client_id", ""),
             "client_name": client_name,
             "item_id": slot.get("item_id", ""),
@@ -7773,7 +8025,7 @@ class Dossier:
         selected.sort(key=lambda slot: (slot.get("date", ""), slot.get("start", ""),
                                         slot.get("number", "")))
         events = [self.planning_external_event(slot) for slot in selected]
-        company = str((self.company or {}).get("name") or "Compta Plus")
+        company = str((self.company or {}).get("name") or "Gestion Plus")
         return calendar_sync.build_calendar(
             events, calendar_name=calendar_name or f"{company} — Planification")
 
@@ -7786,7 +8038,7 @@ class Dossier:
     def planning_export_google_html(self, slots=None):
         selected = list(self.planning_slots if slots is None else slots)
         selected.sort(key=lambda slot: (slot.get("date", ""), slot.get("start", "")))
-        company = str((self.company or {}).get("name") or "Compta Plus")
+        company = str((self.company or {}).get("name") or "Gestion Plus")
         return calendar_sync.google_html(
             [self.planning_external_event(slot) for slot in selected],
             calendar_name=f"{company} — Planification")
@@ -7998,6 +8250,72 @@ class Dossier:
                 "skipped": 0, "locked": 0, "errors": [str(last_error)],
                 "notes": [], "calendar_name": ""}
 
+    @staticmethod
+    def _calendar_cafiles():
+        """Fichiers de certificats utilisables quand Python n'en trouve pas.
+
+        Sur macOS, un Python installé hors du système ne charge pas toujours
+        les racines du trousseau : la lecture d'une adresse Google/iCloud
+        échouait alors avec CERTIFICATE_VERIFY_FAILED. On essaie certifi puis
+        les emplacements habituels de macOS et de Homebrew.
+        """
+        files = []
+        try:
+            import certifi
+            path = certifi.where()
+            if path and os.path.isfile(path):
+                files.append(path)
+        except Exception:
+            pass
+        for path in ("/etc/ssl/cert.pem",
+                     "/usr/local/etc/openssl/cert.pem",
+                     "/usr/local/etc/openssl@3/cert.pem",
+                     "/opt/homebrew/etc/openssl@3/cert.pem",
+                     "/opt/homebrew/etc/ca-certificates/cert.pem"):
+            if os.path.isfile(path) and path not in files:
+                files.append(path)
+        return files
+
+    def _open_calendar_url(self, address, timeout):
+        """Ouvre une adresse iCalendar, avec repli sur les racines du Mac."""
+        request = urllib.request.Request(
+            address, headers={"User-Agent": "Gestion Plus/1.0",
+                              "Accept": "text/calendar, text/plain, */*"})
+        try:
+            return urllib.request.urlopen(request, timeout=timeout), ""
+        except urllib.error.URLError as exc:
+            reason = getattr(exc, "reason", exc)
+            if not isinstance(reason, ssl.SSLError):
+                raise
+        last_error = None
+        for cafile in self._calendar_cafiles():
+            try:
+                context = ssl.create_default_context(cafile=cafile)
+                return (urllib.request.urlopen(request, timeout=timeout,
+                                               context=context), "")
+            except urllib.error.URLError as exc:
+                last_error = exc
+                if not isinstance(getattr(exc, "reason", exc), ssl.SSLError):
+                    raise
+            except ssl.SSLError as exc:
+                last_error = exc
+        # Dernier recours : l'agenda est public et lu en lecture seule, mais
+        # on le signale explicitement dans le rapport plutôt que de laisser
+        # l'utilisateur devant un échec incompréhensible.
+        try:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            response = urllib.request.urlopen(request, timeout=timeout,
+                                              context=context)
+            return response, (
+                "Certificats du système introuvables : la lecture de l'agenda "
+                "s'est faite sans vérification du certificat (lecture seule).")
+        except Exception:
+            if last_error is not None:
+                raise last_error
+            raise
+
     def planning_import_url(self, url, timeout=15):
         """Lit un agenda publié à une adresse .ics (Google, Outlook, CalDAV).
 
@@ -8015,11 +8333,9 @@ class Dossier:
                     "errors": ["Adresse invalide : utilisez une URL http(s) ou "
                                "webcal:// d'un agenda iCalendar."],
                     "calendar_name": ""}
-        request = urllib.request.Request(
-            address, headers={"User-Agent": "Compta Plus/1.0",
-                              "Accept": "text/calendar, text/plain, */*"})
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            response, ssl_note = self._open_calendar_url(address, timeout)
+            with response:
                 payload = response.read(8 * 1024 * 1024)
                 charset = response.headers.get_content_charset() or "utf-8"
         except Exception as exc:
@@ -8033,6 +8349,8 @@ class Dossier:
             text = payload.decode("utf-8", errors="replace")
         report = self.planning_import_ics(text)
         report["url"] = address
+        if ssl_note:
+            report.setdefault("notes", []).insert(0, ssl_note)
         return report
 
     def planning_sync_folder(self, folder):
@@ -8059,15 +8377,29 @@ class Dossier:
             except OSError:
                 pass
         ics = self.planning_export_ics()
-        with open(path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(ics)
+        # Écriture atomique : un dossier iCloud/Drive ne doit jamais voir un
+        # fichier à moitié réécrit pendant que l'agenda le relit.
+        temp_path = path + ".tmp"
+        try:
+            with open(temp_path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(ics)
+            os.replace(temp_path, path)
+        except OSError:
+            try:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+            except OSError:
+                pass
+            raise
         report["path"] = path
         report["written"] = True
-        self.data["calendar_sync"] = {
+        info = dict(self.data.get("calendar_sync") or {})
+        info.update({
             "folder": folder,
             "last_sync": dt.datetime.now().isoformat(timespec="seconds"),
             "calendar_file": calendar_sync.CALENDAR_FILE,
-        }
+        })
+        self.data["calendar_sync"] = info
         self.save()
         return report
 
@@ -8080,6 +8412,21 @@ class Dossier:
         """
         return (parse_number((slot or {}).get("quantity"))
                 or self.planning_billable_hours(slot))
+
+    def planning_slot_net_amount(self, slot):
+        """Montant HT d'un créneau : la valeur calculée, sinon le produit.
+
+        ``NetAmountVatExcluded`` est un membre calculé et en lecture seule de
+        l'original (``CreateMembers`` 0x060100A6 / RVA 0x7470A0, IL_0263) :
+        Gestion Plus l'enregistre à chaque passage par ``save_planning_slot``.
+        Les créneaux d'un dossier plus ancien, ou du jeu de démonstration, n'ont
+        pas encore ce champ : le produit quantité × prix le reconstitue.
+        """
+        stored = (slot or {}).get("net_amount")
+        if stored not in (None, ""):
+            return round_amount(stored)
+        return round_amount(self.planning_invoice_quantity(slot)
+                            * parse_number((slot or {}).get("unit_price")))
 
     def planning_invoice_slot_label(self, slot):
         """Libellé d'une session : date courte et horaire, sous le produit."""
@@ -8127,7 +8474,8 @@ class Dossier:
                 "caption": item.get("caption", "") or item_id,
                 "unit_price": price,
                 "quantity": quantity,
-                "amount_ht": round(quantity * price, 3),
+                "amount_ht": round_amount(sum(self.planning_slot_net_amount(s)
+                                              for s in line_slots)),
                 "dates": [self.planning_invoice_slot_label(s)
                           for s in line_slots],
                 "slot_ids": [s.get("id") for s in line_slots],
@@ -8172,8 +8520,7 @@ class Dossier:
             groups.setdefault(slot.get("client_id"), []).append(slot)
         line_groups = self.planning_invoice_line_groups(eligible)
         hours = round2(sum(self.planning_duration_hours(s) for s in eligible))
-        total = round2(sum(self.planning_invoice_quantity(s)
-                           * parse_number(s.get("unit_price")) for s in eligible))
+        total = round2(sum(self.planning_slot_net_amount(s) for s in eligible))
         return {
             "selected": slots,
             "eligible": eligible,
@@ -8370,7 +8717,7 @@ class Dossier:
 
         Lu dans ThirdEntityBase.ApplyChangedMember (0x0600D743 / RVA 6226864,
         IL_03F1-0528) : CurrentAmount et ExtendedCurrentAmount sont ajustés de
-        InitialAmount avant le recalcul de l'encours. Compta Plus le stocke sur
+        InitialAmount avant le recalcul de l'encours. Gestion Plus le stocke sur
         la fiche et l'ajoute aux échéances ouvertes.
         """
         p = self.partner(partner_id)
@@ -8401,6 +8748,37 @@ class Dossier:
         if allowed <= 0:
             return 0.0
         return round2(max(0.0, self.partner_current_amount(partner_id) - allowed))
+
+    def partner_overdue_commitments(self, partner_id, delay=None):
+        """Échéances client en retard de plus de `delay` jours.
+
+        Reproduit CommitmentHelper.HasExceededCommitment (0x06006FB6 /
+        RVA 0x32605C) : DueDate <= DateTime.Today.AddDays(-délai), et
+        LiquidationType 0, non liquidée, non acompte, BalanceDue > 0. Le délai
+        est celui du tiers, DueCommitmentsXDays (CustomerEntity 0x04006920,
+        5 par défaut dans le schéma du dossier installé).
+        """
+        partner = self.partner(partner_id)
+        if not partner or partner.get("kind") != "customer":
+            return []
+        if delay is None:
+            delay = partner.get("due_commitments_x_days")
+        days = clamp_due_commitments_x_days(delay)
+        cutoff = today() - dt.timedelta(days=days)
+        out = []
+        for c in self.commitments:
+            if c.get("partner_id") != partner_id or c.get("kind") != "customer":
+                continue
+            # Les acomptes (sous-types 4 et 5) sont exclus par IsDeposit = false.
+            if int(parse_number(c.get("type"), 0)) in (4, 5):
+                continue
+            if parse_number(c.get("remaining")) <= 0:
+                continue
+            due = parse_date(c.get("due_date"))
+            if due and due <= cutoff:
+                out.append(c)
+        return sorted(out, key=lambda c: c.get("due_date", ""))
+
 
     def partner_turnover(self, partner_id, year=None):
         year = year or today().year
@@ -8477,7 +8855,7 @@ class Dossier:
             existing["usage"] = "both"
         # Comptes de vente / achat : l'original tient une ligne de compte par
         # taux de TVA (ItemAccountSchemaTable) et choisit la colonne bien ou
-        # service selon le type d'article. Compta Plus garde un couple de
+        # service selon le type d'article. Gestion Plus garde un couple de
         # comptes par nature, mais applique la même sélection bien/service.
         existing.setdefault("account_service", DEFAULT_ACCOUNTS["sale_services"])
         existing.setdefault("account_purchase_service",
@@ -8643,7 +9021,7 @@ class Dossier:
     #  · UpdateItemsToPurge 0x06008FEB / RVA 0x41BC00 : une fiche utilisée
     #    dans une nomenclature ne part que si son parent part aussi ; 20
     #    passes au plus, sinon la purge est abandonnée (null).
-    # Compta Plus nomme « archivé » l'état « en sommeil » d'EBP et conserve
+    # Gestion Plus nomme « archivé » l'état « en sommeil » d'EBP et conserve
     # `active_state` (0 actif, 1 en sommeil) pour la traçabilité.
     def item_nomenclature_parents(self, item_id):
         """Articles dont la nomenclature contient cet article."""
@@ -9612,7 +9990,8 @@ class Dossier:
                 "lignes et ses montants sont inchangés.",
                 "ok")
 
-    def validate_document(self, doc_id, justification="", override_encours=False, seed=False):
+    def validate_document(self, doc_id, justification="", override_encours=False, seed=False,
+                          override_commitment_delay=False):
         doc = self.doc(doc_id)
         if not doc:
             return False, "Document introuvable.", "error"
@@ -9687,6 +10066,37 @@ class Dossier:
             if allowed > 0 and balance + parse_number(doc["totals"]["net_to_pay"]) > allowed:
                 return False, (f"Encours autorisé dépassé : {money(balance)} déjà dû, "
                                f"{money(doc['totals']['net_to_pay'])} à facturer, plafond {money(allowed)}."), "encours"
+        # Retard de paiement (contrôle du tiers, action du dossier) : la règle
+        # est lue dans SaleDocumentEntityBase.DoCheckExceededCommitmentDate
+        # 0x060136EF / RVA 0x91E580, IL_0043..IL_0164, qui délègue le comptage
+        # à CommitmentHelper.HasExceededCommitment 0x06006FB6 / RVA 0x32605C.
+        if (doc.get("flow") == "sale" and not seed and not sealed and not education
+                and as_bool(partner.get("check_exceed_commitment_date"))):
+            action = commitment_date_action(self.settings)
+            if action in (1, 2):
+                late = self.partner_overdue_commitments(partner["id"])
+                if late:
+                    total = round2(sum(parse_number(c.get("remaining")) for c in late))
+                    delay_days = clamp_due_commitments_x_days(
+                        partner.get("due_commitments_x_days"))
+                    authorized = commitment_date_authorized(self.settings)
+                    if not (override_commitment_delay and authorized):
+                        prefix = "Document bloqué" if action == 2 else "Retard de paiement"
+                        return (False,
+                                f"{prefix} : le client {partner.get('name') or partner.get('id')} a "
+                                f"{len(late)} échéance(s) échue(s) de plus de {delay_days} jour(s) "
+                                f"pour {money(total)}. "
+                                + ("Confirmez la validation pour passer outre (droit EBP 1024)."
+                                   if authorized else
+                                   "Le droit de passer outre le retard (1024) n'est pas accordé "
+                                   "dans les paramètres des ventes."),
+                                "commitment_delay")
+                    doc["commitment_warning"] = (
+                        f" Retard de paiement signalé : {len(late)} échéance(s) de plus de "
+                        f"{delay_days} jour(s) pour {money(total)}.")
+                    self.add_history(doc, "Retard de paiement",
+                                     f"{len(late)} échéance(s) de plus de {delay_days} jour(s), "
+                                     f"{money(total)} — validation confirmée.")
         # Chronologie : GetValidatedDocumentDateAfter (DocumentHelper,
         # 0x0600703A / RVA 0x3441AC) cherche la dernière pièce validée après
         # cette date dans le même sous-type, la même série et le même préfixe.
@@ -9758,6 +10168,8 @@ class Dossier:
         if not seed:
             self.save()
         message = f"{doc_type_label(doc['type'])} {doc['number']} validée."
+        if doc.get("commitment_warning"):
+            message += doc["commitment_warning"]
         if converted:
             message += " Prospect converti en client."
         return True, message, "ok"
@@ -9950,6 +10362,10 @@ class Dossier:
             "paid": 0.0, "remaining": round2(amount), "mode": doc.get("payment_mode", "Virement"),
             "remittance_mode": doc.get("remittance_mode", ""),
             "kind": "customer" if doc.get("flow") == "sale" else "supplier", "type": doc.get("type"),
+            # SaleCommitmentSchemaTable.LastReminderLevel et LastReminderDate :
+            # la relance suivante se date depuis ces deux valeurs
+            # (GetFiltredCommitmentIds 0x0600C560 / RVA 0x55D2AC).
+            "last_reminder_level": 0, "last_reminder_date": "", "reminder_count": 0,
         }
         self.commitments.append(commitment)
         doc["commitment_id"] = commitment["id"]
@@ -12367,20 +12783,32 @@ class Dossier:
             partner = self.partner(c.get("partner_id"))
             if not partner:
                 continue
+            # GetCommitmentSelectQuery filtre BalanceDue / CurrencyBalanceDue
+            # sur NumericOperator 5 pour 0 (IL_0373..IL_03e5 et
+            # IL_0488..IL_050c) : un avoir (solde négatif) n'est pas relancé.
+            if parse_number(c.get("remaining")) <= 0:
+                continue
             days = (today() - parse_date(c.get("due_date"), today())).days
             r1 = int(parse_number(partner.get("reminder_days_1", defaults[0]), defaults[0]))
             r2 = int(parse_number(partner.get("reminder_days_2", defaults[1]), defaults[1]))
             r3 = int(parse_number(partner.get("reminder_days_3", defaults[2]), defaults[2]))
-            # Trois délais clients, donc trois niveaux automatiques ; le
-            # quatrième niveau reste saisissable à la main (1..4, IL_04A7).
-            level = reminder_level_for_days(days, (r1, r2, r3), 3)
-            if level:
-                out.append({
-                    "commitment": c, "partner": partner, "days": days, "level": level,
-                    "critical": level >= settings["critical_level"],
-                    "sending_mode": settings["sending_mode"],
-                    "sending_mode_label": self.reminder_sending_mode_label(),
-                })
+            # Règle lue dans GetFiltredCommitmentIds : le délai du niveau
+            # suivant se compte depuis la dernière relance, et le niveau 4
+            # (après trois relances) ne demande plus que l'échéance dépassée.
+            last_level = int(parse_number(c.get("last_reminder_level"), 0))
+            if not reminder_is_due(c.get("due_date"), (r1, r2, r3),
+                                   last_level, c.get("last_reminder_date")):
+                continue
+            level = reminder_next_level(last_level,
+                                        settings["not_increment_level"])
+            out.append({
+                "commitment": c, "partner": partner, "days": days, "level": level,
+                "last_level": last_level,
+                "last_reminder_date": c.get("last_reminder_date", ""),
+                "critical": level >= settings["critical_level"],
+                "sending_mode": settings["sending_mode"],
+                "sending_mode_label": self.reminder_sending_mode_label(),
+            })
         return out
 
 
@@ -13358,6 +13786,9 @@ class Dossier:
                                    else "")),
                 "notes": notes, "quantity": hours,
                 "unit_price": parse_number(item.get("sale_price_ht")),
+                "hourly_cost": None,
+                "net_amount": round8(hours * parse_number(item.get("sale_price_ht"))),
+                "cost_amount": None, "predicted_cost": None,
                 "to_invoice": bool(past), "invoice_id": "", "invoice_number": "",
                 "conflict": False, "conflict_note": "",
                 "created": (start_dt - dt.timedelta(days=10)).isoformat(timespec="seconds"),

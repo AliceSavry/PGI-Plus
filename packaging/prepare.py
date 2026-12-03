@@ -19,6 +19,10 @@ APP = ROOT / "application"
 VERSION = os.environ.get("COMPTAPLUS_VERSION", "1.1.0")
 
 
+def version_file():
+    return f"{VERSION}\n".encode("ascii")
+
+
 def check_application():
     directories = {path.name for path in APP.iterdir() if path.is_dir()}
     if directories != {"web"}:
@@ -46,6 +50,7 @@ def make_mac_stage():
     (contents / "MacOS").mkdir(parents=True, exist_ok=True)
     resources = contents / "Resources"
     shutil.copytree(APP, resources / "application", dirs_exist_ok=True)
+    (resources / "application" / "release-version.txt").write_bytes(version_file())
     launcher = contents / "MacOS" / "ComptaPlus"
     shutil.copyfile(PACKAGING / "compta-plus-mac.sh", launcher)
     launcher.chmod(0o755)
@@ -84,6 +89,7 @@ def prepare_windows():
     stage = BUILD / "win-stage"
     python = stage / "Python"
     shutil.copytree(APP, stage / "Application", dirs_exist_ok=True)
+    (stage / "Application" / "release-version.txt").write_bytes(version_file())
     ns = "http://schemas.microsoft.com/wix/2006/wi"
     ET.register_namespace("", ns)
 

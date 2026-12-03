@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Compta Plus - acces navigateur et conteneur.
+"""Gestion Plus - acces navigateur et conteneur.
 
 Le meme dossier JSON que l'application de bureau est servi par une petite
 interface web, sans dependance Python supplementaire et sans SQL Server.
@@ -18,6 +18,7 @@ import base64
 import csv
 import datetime as dt
 import hmac
+import ipaddress
 import io
 import json
 import mimetypes
@@ -30,6 +31,7 @@ import threading
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import model
 import xlsx
@@ -37,7 +39,7 @@ import xlsx
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_ROOT = os.path.join(ROOT, "web")
-APP_TITLE = "Compta Plus"
+APP_TITLE = "Gestion Plus"
 MAX_BODY = 4 * 1024 * 1024
 
 
@@ -225,6 +227,9 @@ def _partner_row(dossier, p):
         "price_list": p.get("price_list", "Tarif g\u00e9n\u00e9ral"),
         "allowed_amount": model.parse_number(p.get("allowed_amount")),
         "initial_amount": model.parse_number(p.get("initial_amount")),
+        "check_exceed_commitment_date": model.as_bool(p.get("check_exceed_commitment_date")),
+        "due_commitments_x_days": model.clamp_due_commitments_x_days(
+            p.get("due_commitments_x_days")),
         "balance": balance,
         "exceed": dossier.partner_exceed_amount(p["id"]) if p.get("kind") == "customer" else 0.0,
         "account": p.get("account", ""),
@@ -280,6 +285,7 @@ def _item_row(dossier, it):
                           and model.parse_number(it.get("real_stock"))
                           <= model.parse_number(it.get("reorder_level"))),
         "archived": bool(it.get("archived")),
+        "active_state": int(it.get("active_state", 0) or 0),
         "linked_customers": [
             {"id": row["partner"].get("id", ""),
              "name": row["partner"].get("name", ""),
@@ -537,6 +543,18 @@ def api_bootstrap(dossier):
             "website": company.get("website", ""),
             "iban": company.get("iban", ""),
             "bic": company.get("bic", ""),
+            "bank": company.get("bank", ""),
+            "country": company.get("country", "FR"),
+            "address2": company.get("address2", ""),
+            "naf": company.get("naf", ""),
+            "ape": company.get("ape", ""),
+            "rcs": company.get("rcs", ""),
+            "capital": company.get("capital", ""),
+            "manager": company.get("manager", ""),
+            "nda": company.get("nda", ""),
+            "nova": company.get("nova", ""),
+            "doc_header_text": company.get("doc_header_text", ""),
+            "doc_footer_text": company.get("doc_footer_text", ""),
         },
         "exercise": {
             "start": settings.get("exercise_start", ""),
@@ -607,7 +625,8 @@ def api_items(dossier, query):
     family = (query.get("family") or "").strip()
     rows = []
     for it in dossier.items:
-        if it.get("archived") and not show_archived:
+        if (it.get("archived") or int(it.get("active_state", 0) or 0) != 0) \
+                and not show_archived:
             continue
         if family and it.get("family") != family:
             continue
@@ -1039,6 +1058,27 @@ def api_save_item(dossier, payload):
             "item": _item_row(dossier, dossier.item(new_id))}, None
 
 
+def api_item_status(dossier, payload):
+    """Statut de plusieurs articles en une fois (sélection multiple)."""
+    ids = payload.get("ids") or []
+    if isinstance(ids, str):
+        ids = [part for part in ids.split(",") if part]
+    state = int(payload.get("active_state", 0) or 0)
+    changed = 0
+    for item_id in ids:
+        item = dossier.item(str(item_id))
+        if not item:
+            continue
+        item["active_state"] = state
+        item["updated"] = model.today().isoformat()
+        changed += 1
+    if changed:
+        dossier.log("Statut d'articles modifié",
+                    f"{changed} article(s) depuis le navigateur")
+        dossier.save()
+    return {"ok": True, "changed": changed, "active_state": state}, None
+
+
 def api_purge_items(dossier, payload):
     """Purge EBP des articles : suppression (1) ou mise en sommeil (2)."""
     def flag(value, default):
@@ -1116,7 +1156,8 @@ def api_save_company(dossier, payload):
     company = dossier.settings.setdefault("company", {})
     allowed = ("name", "legal_form", "siret", "vat_number", "naf", "address1",
                "address2", "zip", "city", "country", "phone", "email", "website",
-               "iban", "bic", "bank", "capital", "manager")
+               "iban", "bic", "bank", "capital", "manager", "rcs", "ape",
+               "nda", "nova", "doc_header_text", "doc_footer_text")
     for key in allowed:
         if key in payload:
             company[key] = str(payload.get(key) or "").strip()
@@ -1128,6 +1169,8 @@ def api_save_company(dossier, payload):
             return None, "La cl\u00e9 du SIRET est invalide (contr\u00f4le de Luhn)."
     company["siret"] = siret
     company["siren"] = siret[:9] if len(siret) >= 9 else company.get("siren", "")
+    if model.legal_form_without_rcs(company.get("legal_form")):
+        company["rcs"] = ""
     dossier.log("Param\u00e8tres soci\u00e9t\u00e9 modifi\u00e9s", "Depuis l'interface navigateur")
     dossier.save()
     return {"ok": True, "company": api_bootstrap(dossier)["company"]}, None
@@ -1332,7 +1375,7 @@ def api_export_xlsx(dossier, query):
 # serveur HTTP
 # ---------------------------------------------------------------------------
 class WebHandler(BaseHTTPRequestHandler):
-    server_version = "ComptaPlusWeb/1.0"
+    server_version = "GestionPlusWeb/1.0"
     protocol_version = "HTTP/1.1"
 
     # -- reponses ---------------------------------------------------------
@@ -1344,6 +1387,10 @@ class WebHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
+        if "Cache-Control" not in (extra_headers or {}):
+            self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         for key, value in (extra_headers or {}).items():
             self.send_header(key, value)
         self.end_headers()
@@ -1368,34 +1415,44 @@ class WebHandler(BaseHTTPRequestHandler):
         if not header.startswith("Basic "):
             return False
         try:
-            raw = base64.b64decode(header[6:]).decode("utf-8", "replace")
-        except Exception:
+            raw = base64.b64decode(header[6:], validate=True)
+        except ValueError:
             return False
-        _, _, supplied = raw.partition(":")
-        return hmac.compare_digest(supplied, password)
+        _, separator, supplied = raw.partition(b":")
+        return bool(separator) and hmac.compare_digest(supplied, password.encode("utf-8"))
 
     def _require_auth(self):
+        if self.server.local_hosts and self.headers.get("Host", "").lower() not in self.server.local_hosts:
+            self.close_connection = True
+            self._error(403, "Adresse du serveur local non autorisée.")
+            return False
         if self._authorized():
             return True
+        self.close_connection = True
         self._send(401, b"Authentification requise.",
                    "text/plain; charset=utf-8",
-                   {"WWW-Authenticate": 'Basic realm="Compta Plus"'})
+                   {"WWW-Authenticate": 'Basic realm="Gestion Plus"'})
         return False
 
     def _read_json(self):
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            length = 0
-        if length <= 0:
+        lengths = self.headers.get_all("Content-Length", [])
+        if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
+            raise ValueError("Format de requête non pris en charge.")
+        length = int(lengths[0]) if lengths else 0
+        if length == 0:
             return {}
-        if length > MAX_BODY:
+        if not 0 < length <= MAX_BODY:
             raise ValueError("Requ\u00eate trop volumineuse.")
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("Le corps de la requête doit être au format JSON.")
         raw = self.rfile.read(length)
         try:
-            return json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, RecursionError):
             raise ValueError("JSON invalide.")
+        if not isinstance(payload, dict):
+            raise ValueError("Le corps de la requête doit être un objet JSON.")
+        return payload
 
     # -- fichiers statiques ----------------------------------------------
     def _static(self, path):
@@ -1406,12 +1463,16 @@ class WebHandler(BaseHTTPRequestHandler):
         if safe.startswith("../") or safe.startswith("/") or ".." in safe.split("/"):
             self._error(404, "Fichier introuvable.")
             return
-        full = os.path.join(WEB_ROOT, *safe.split("/"))
-        if not os.path.isfile(full):
+        root = Path(WEB_ROOT).resolve()
+        full = (root / safe).resolve()
+        if not full.is_relative_to(root):
+            self._error(404, "Fichier introuvable.")
+            return
+        if not full.is_file():
             # application monopage : toute route inconnue rend l'index
-            full = os.path.join(WEB_ROOT, "index.html")
+            full = root / "index.html"
             safe = "index.html"
-            if not os.path.isfile(full):
+            if not full.is_file():
                 self._error(404, "Interface web absente.")
                 return
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
@@ -1601,9 +1662,14 @@ class WebHandler(BaseHTTPRequestHandler):
     def _write(self, method):
         if not self._require_auth():
             return
+        if not self._write_origin_allowed():
+            self.close_connection = True
+            self._error(403, "Les modifications depuis un autre site sont bloquées.")
+            return
         try:
             payload = self._read_json() if method in ("POST", "PUT") else {}
         except ValueError as exc:
+            self.close_connection = True
             self._error(400, str(exc))
             return
         try:
@@ -1627,6 +1693,8 @@ class WebHandler(BaseHTTPRequestHandler):
                     data, error = api_save_item(dossier, payload)
                 elif method == "POST" and path == "/api/items/purge":
                     data, error = api_purge_items(dossier, payload)
+                elif method == "POST" and path == "/api/items/status":
+                    data, error = api_item_status(dossier, payload)
                 elif method == "POST" and path == "/api/documents":
                     detail, error = api_create_document(dossier, payload)
                     data = {"ok": True, "data": detail} if detail else None
@@ -1717,12 +1785,32 @@ class WebHandler(BaseHTTPRequestHandler):
             sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
 
-class ComptaPlusServer(ThreadingHTTPServer):
+    def _write_origin_allowed(self):
+        if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            return False
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        try:
+            parsed = urllib.parse.urlsplit(origin)
+        except ValueError:
+            return False
+        return (parsed.scheme in ("http", "https")
+                and parsed.netloc.lower() == self.headers.get("Host", "").lower()
+                and not (parsed.path or parsed.query or parsed.fragment))
+
+
+class GestionPlusServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
     def __init__(self, address, dossier, password="", verbose=False):
         super().__init__(address, WebHandler)
+        host, port = self.server_address[:2]
+        self.local_hosts = ({f"{name}:{port}" for name in (host, "localhost")}
+                            if ipaddress.ip_address(host).is_loopback else set())
+        if self.local_hosts and port == 80:
+            self.local_hosts.update((host, "localhost"))
         self.dossier = dossier
         self.password = password or ""
         self.verbose = verbose
@@ -1758,7 +1846,7 @@ def _json_response(base, path, method="GET", payload=None):
 
 def run_self_test(output_path):
     dossier = model.Dossier(demo=True)
-    server = ComptaPlusServer(("127.0.0.1", 0), dossier)
+    server = GestionPlusServer(("127.0.0.1", 0), dossier)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -1771,9 +1859,9 @@ def run_self_test(output_path):
         status, body, _, _ = _json_response(base, "/api/health")
         status_index, body_index, _ = _http(base, "/")
         step("serve", status == 200 and body.get("ok")
-             and status_index == 200 and b"Compta Plus" in body_index,
+             and status_index == 200 and b"Gestion Plus" in body_index,
              f"sant\u00e9 {status}, page {status_index}, interface "
-             f"{'pr\u00e9sente' if b'Compta Plus' in body_index else 'absente'}")
+             f"{'pr\u00e9sente' if b'Gestion Plus' in body_index else 'absente'}")
 
         status, body, _, _ = _json_response(base, "/api/bootstrap")
         data = body.get("data") or {}
@@ -1936,6 +2024,27 @@ def run_self_test(output_path):
              f"déjà en sommeil ignoré {again_report.get('slept') == 0} · "
              f"suppression {del_report.get('deleted') == 1} · "
              f"fiche supprimée absente {status_gone == 404}")
+
+        # Sélection multiple : le statut de plusieurs articles en une requête
+        # (même règle que la purge en sommeil, sans passer par une fiche).
+        for suffix, caption in (("A", "Article groupé A"), ("B", "Article groupé B")):
+            _json_response(base, "/api/items", "POST", {
+                "id": "WEBBULK" + suffix, "caption": caption,
+                "type": 0, "sale_price_ht": 10.0, "vat_rate": 20.0,
+                "manage_stock": False, "family": "Divers",
+            })
+        status_bulk, body_bulk, _, _ = _json_response(
+            base, "/api/items/status", "POST",
+            {"ids": ["WEBBULKA", "WEBBULKB"], "active_state": 1})
+        _, body_bulk_a, _, _ = _json_response(base, "/api/items/WEBBULKA")
+        _, body_bulk_b, _, _ = _json_response(base, "/api/items/WEBBULKB")
+        bulk_ok = bool(status_bulk == 200
+                       and (body_bulk.get("changed") == 2)
+                       and (body_bulk_a.get("item") or {}).get("active_state") == 1
+                       and (body_bulk_b.get("item") or {}).get("active_state") == 1)
+        step("bulk-status", bulk_ok,
+             f"statut groupé : {(body_bulk or {}).get('changed')} article(s) en sommeil "
+             f"en une requête.")
 
         customers = lookups.get("customers") or []
         customer = {"value": "WEBCLI1", "label": "WEBCLI1 \u2014 Client Web"}
@@ -2207,6 +2316,26 @@ def run_self_test(output_path):
              f"enregistrement {status_save} · attachement "
              f"{saved_cgv.get('attach_by_default')} · Word {status_docx} "
              f"({len(docx_body)} octets)")
+        # Identité : NDA, textes libres et absence de RCS pour une micro-entreprise.
+        status_id, body_id, _, _ = _json_response(
+            base, "/api/settings/company", "POST",
+            {"legal_form": "Micro-entreprise", "city": "Cordemais",
+             "rcs": "RCS Cordemais 123456789", "nda": "11751234567",
+             "doc_header_text": "Assurance décennale AXA 987",
+             "doc_footer_text": "Pied libre navigateur"})
+        _, boot_after, _, _ = _json_response(base, "/api/bootstrap")
+        company_after = ((boot_after.get("data") or {}).get("company") or {})
+        identity_ok = bool(
+            status_id == 200
+            and company_after.get("nda") == "11751234567"
+            and company_after.get("doc_header_text") == "Assurance décennale AXA 987"
+            and company_after.get("doc_footer_text") == "Pied libre navigateur"
+            and not str(company_after.get("rcs") or "").strip()
+            and company_after.get("legal_form") == "Micro-entreprise")
+        step("company-identity", identity_ok,
+             f"NDA relu {company_after.get('nda')!r} · en-tête "
+             f"{company_after.get('doc_header_text')!r} · "
+             f"RCS vidé {not bool(company_after.get('rcs'))}")
     except Exception as exc:
         import traceback
         traceback.print_exc()
@@ -2231,11 +2360,11 @@ def run_self_test(output_path):
 def run_server(host="127.0.0.1", port=8765, dossier_path=None, password="",
                demo=False, verbose=False):
     dossier = load_dossier(dossier_path, demo=demo)
-    server = ComptaPlusServer((host, int(port)), dossier,
+    server = GestionPlusServer((host, int(port)), dossier,
                               password=password, verbose=verbose)
     url_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     url = f"http://{url_host}:{server.server_address[1]}/"
-    print(f"Compta Plus \u2014 interface navigateur : {url}")
+    print(f"Gestion Plus \u2014 interface navigateur : {url}")
     print(f"Dossier : {dossier.path}")
     if password:
         print("Protection : mot de passe HTTP Basic actif.")
@@ -2249,7 +2378,7 @@ def run_server(host="127.0.0.1", port=8765, dossier_path=None, password="",
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Compta Plus - interface navigateur")
+    parser = argparse.ArgumentParser(description="Gestion Plus - interface navigateur")
     parser.add_argument("--host", default=os.environ.get("COMPTA_PLUS_WEB_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int,
                         default=int(os.environ.get("COMPTA_PLUS_WEB_PORT", "8765")))

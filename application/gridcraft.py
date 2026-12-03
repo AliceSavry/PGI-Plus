@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Gridcraft — moteur de tableur et de bases de données pour Compta Plus.
+"""Gridcraft — moteur de tableur et de bases de données pour Gestion Plus.
 
 Réimplémentation indépendante, en Python standard, inspirée des fonctions
 décrites dans le README public de GridCraft (ArtCraft, MIT OR Apache-2.0) :
@@ -2041,7 +2041,7 @@ def summary_sheet(dossier):
 
 def export_database(path, dossier, keys=None):
     sheets = [summary_sheet(dossier)] + database_sheets(dossier, keys)
-    xlsx.write_workbook(path, sheets, title=dossier.company.get("name", "Compta Plus"))
+    xlsx.write_workbook(path, sheets, title=dossier.company.get("name", "Gestion Plus"))
     return sheets
 
 
