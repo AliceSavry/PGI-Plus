@@ -46,6 +46,7 @@ figcaption { margin-top: .8rem; color: #d3dded; font-size: .83rem; }
 .section { padding-block: clamp(2.4rem, 5vw, 3.55rem); }
 .section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem 1.6rem; flex-wrap: wrap; }
 .section-heading > a { font-weight: 620; }
+.release-info { margin-top: .5rem; color: var(--muted); font-size: .9rem; }
 .platforms, .products { display: grid; gap: 1rem; margin-top: 1.35rem; }
 .platforms { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 .products { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
