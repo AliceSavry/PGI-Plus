@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Téléchargez Compta Plus pour Windows, Mac ou Chromebook et recevez les notifications de mise à jour.">
+  <title>Télécharger Compta Plus | PGI Plus</title>
+  <style>
+    :root { color-scheme: light; --ink: #172a26; --muted: #4a6058; --green: #145341; --line: #d3e2d9; --paper: #f5f8f3; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.58 system-ui, sans-serif; }
+    a { color: var(--green); text-underline-offset: .21em; }
+    a:focus-visible, summary:focus-visible { outline: 3px solid #944713; outline-offset: 4px; }
+    header { background: #e6f0e5; border-bottom: 1px solid var(--line); }
+    .wrap { margin: 0 auto; max-width: 70rem; padding-inline: clamp(1.2rem, 5vw, 3.2rem); }
+    .mast { display: flex; justify-content: space-between; gap: .8rem 1.6rem; flex-wrap: wrap; align-items: baseline; padding-block: 1.35rem; }
+    .mast a { font-size: .95rem; }
+    .hero { padding-block: clamp(2.6rem, 8vw, 5.3rem) clamp(2.6rem, 7vw, 4.5rem); }
+    h1 { margin: 0; max-width: 13ch; font: 500 clamp(3rem, 8vw, 5.9rem)/1 Georgia, serif; letter-spacing: -.055em; }
+    h2 { margin: 0 0 .85rem; font-size: clamp(1.45rem, 3vw, 1.95rem); line-height: 1.2; }
+    h3 { margin: 0; font-size: 1.22rem; }
+    p { margin: .5rem 0 0; }
+    .hero p { margin-top: 1.2rem; max-width: 34rem; color: var(--muted); font-size: 1.08rem; }
+    main { padding-block: 2.2rem 3.5rem; }
+    .platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+    .platform { display: flex; flex-direction: column; padding: 1.35rem; background: #fff; border: 1px solid var(--line); border-radius: .75rem; }
+    .platform p { color: var(--muted); }
+    .platform .button { margin-top: auto; }
+    .platform .button:first-of-type { margin-top: 1.4rem; }
+    .button { display: inline-block; align-self: flex-start; padding: .58rem .95rem; border-radius: .35rem; background: var(--green); color: white; font-weight: 650; text-decoration: none; }
+    .button:hover { background: #0c4031; }
+    .support { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 2rem; margin-top: 2.25rem; align-items: start; }
+    .help, .updates { padding: 1.35rem; border: 1px solid var(--line); border-radius: .75rem; }
+    .updates { background: #e6f0e5; }
+    details { border-top: 1px solid var(--line); margin-top: .9rem; padding-top: .85rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    details p { margin-top: .75rem; }
+    ol { padding-left: 1.25rem; }
+    li + li { margin-top: .35rem; }
+    footer { border-top: 1px solid var(--line); padding-block: 1.3rem 2rem; color: var(--muted); }
+    @media (max-width: 48rem) { .support { grid-template-columns: 1fr; gap: 1rem; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="mast"><strong>PGI Plus</strong><a href="https://github.com/AliceSavry/PGI-Plus/releases/latest">Voir la dernière version sur GitHub</a></div>
+      <div class="hero">
+        <h1>Télécharger Compta Plus</h1>
+        <p>Installez l’application de gestion commerciale sur votre ordinateur. Choisissez le fichier correspondant à votre appareil.</p>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-label="Installateurs" class="platforms">
+      <article class="platform">
+        <div><h3>Windows</h3><p>Intel ou AMD 64 bits. Ouvrez le fichier, puis retrouvez Compta Plus dans le menu Démarrer.</p></div>
+        <a class="button" href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-Windows-Setup.exe">Télécharger le .exe Windows</a>
+      </article>
+      <article class="platform">
+        <div><h3>Mac</h3><p>Intel ou Apple Silicon. Ouvrez le DMG, puis <strong>Installer Compta Plus.pkg</strong>.</p></div>
+        <a class="button" href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-macOS.dmg">Télécharger le .dmg Mac</a>
+      </article>
+      <article class="platform">
+        <div><h3>Chromebook</h3><p>Intel, AMD ou ARM 64 bits. Activez d’abord <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a>, puis ouvrez le fichier depuis Fichiers.</p></div>
+        <a class="button" href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-Chromebook-Autonome.deb">Télécharger le .deb Chromebook</a>
+      </article>
+    </section>
+    <div class="support">
+      <section class="help" id="installation">
+        <h2>Mon ordinateur bloque l’installation</h2>
+        <p>Les installateurs Mac et Windows sont actuellement non signés. Vérifiez que le fichier provient de cette page ou du dépôt <strong>AliceSavry/PGI-Plus</strong>.</p>
+        <details>
+          <summary>Sur Mac</summary>
+          <ol>
+            <li>Ouvrez le DMG et essayez de lancer <strong>Installer Compta Plus.pkg</strong>.</li>
+            <li>Si macOS affiche un avertissement, ouvrez <strong>Réglages Système → Confidentialité et sécurité</strong>.</li>
+            <li>Dans la section <strong>Sécurité</strong>, choisissez <strong>Ouvrir quand même</strong> si ce bouton est disponible, puis suivez les indications.</li>
+          </ol>
+          <p>Sur un Mac géré, contactez l’administrateur si l’option est absente. <a href="https://support.apple.com/fr-fr/102445">Consulter l’aide Apple</a></p>
+        </details>
+        <details>
+          <summary>Sur Windows</summary>
+          <ol>
+            <li>Si SmartScreen affiche « Windows a protégé votre ordinateur », choisissez <strong>Informations complémentaires</strong> puis <strong>Exécuter quand même</strong>, si cette option est proposée.</li>
+            <li>Si seul le format EXE est refusé, essayez <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-Windows-x64.msi">l’installateur Windows MSI</a>.</li>
+          </ol>
+          <p>Si la politique de votre établissement bloque aussi l’installation, demandez à votre administrateur de valider le logiciel et conservez les protections de Windows. <a href="https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation">Consulter l’aide Microsoft</a></p>
+        </details>
+      </section>
+      <section class="updates" id="mises-a-jour">
+        <h2>Recevoir les mises à jour</h2>
+        <ol>
+          <li>Connectez-vous à GitHub et ouvrez <a href="https://github.com/AliceSavry/PGI-Plus">le dépôt PGI Plus</a>.</li>
+          <li>Cliquez sur <strong>Watch → Custom</strong>, puis cochez <strong>Releases</strong> et enregistrez.</li>
+          <li>À la prochaine notification, revenez sur cette page, téléchargez le fichier de votre appareil et relancez l’installation.</li>
+        </ol>
+        <p><a href="https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications">Régler les notifications GitHub, y compris par e-mail</a></p>
+      </section>
+    </div>
+  </main>
+  <footer><div class="wrap"><a href="https://github.com/AliceSavry/PGI-Plus">Code source</a> · <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/SHA256SUMS.txt">Empreintes SHA-256</a></div></footer>
+</body>
+</html>

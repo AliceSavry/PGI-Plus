@@ -1,0 +1,85 @@
+name: Publier les installateurs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - application/**
+      - packaging/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPTAPLUS_VERSION: 1.1.${{ github.run_number }}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-2022
+          - platform: mac
+            runner: macos-15
+          - platform: chromebook
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Construire l’installateur
+        run: python -B packaging/build.py ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publier la version avec ses fichiers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          tag="v$COMPTAPLUS_VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "La version $tag est déjà publiée."
+            exit 0
+          fi
+          assets=(
+            ComptaPlus-Windows-Setup.exe
+            ComptaPlus-Windows-x64.msi
+            ComptaPlus-macOS.dmg
+            ComptaPlus-Chromebook-Autonome.deb
+          )
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Compta Plus $COMPTAPLUS_VERSION" --generate-notes

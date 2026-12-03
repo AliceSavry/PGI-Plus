@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+/application/data/
+/application/shots/
+/application/_selftest_tmp/
+*.sqlite
+*.sqlite3
+*.bak
+/.build/
+/dist/
