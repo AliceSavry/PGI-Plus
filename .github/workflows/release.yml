@@ -6,7 +6,6 @@ on:
     paths:
       - application/**
       - packaging/**
-      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
@@ -80,6 +79,13 @@ jobs:
             ComptaPlus-Chromebook-Autonome.deb
           )
           sha256sum "${assets[@]}" > SHA256SUMS.txt
+          cat > notes.md <<'END'
+          Téléchargez le fichier qui correspond à votre appareil dans la liste ci-dessous.
+
+          Le [guide d’installation de Gestion Plus](https://alicesavry.github.io/PGI-Plus/) explique comment choisir votre installateur et quoi faire si Windows ou macOS affiche un avertissement.
+          END
+          printf '\n[Voir les modifications de cette version](%s/%s/commit/%s)\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           gh release create "$tag" "${assets[@]}" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Compta Plus $COMPTAPLUS_VERSION" --generate-notes
+            --title "Gestion Plus $COMPTAPLUS_VERSION" --notes-file notes.md
