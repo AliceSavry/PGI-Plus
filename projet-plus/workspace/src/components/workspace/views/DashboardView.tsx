@@ -1,29 +1,30 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useWorkspace } from "../workspace-context";
 import { WIcon } from "../ws-icons";
 import {
   MEMBERS,
   PRIORITY_META,
+  PROJECT_START,
   STATUS_META,
+  addDays,
+  daysBetween,
   formatEuro,
   formatShort,
   memberById,
+  parseISO,
+  timeAgo,
+  type Task,
   type TaskStatus,
 } from "@/lib/workspace-data";
 
-const WEEK_LABELS = [
-  "2 nov.",
-  "9 nov.",
-  "16 nov.",
-  "23 nov.",
-  "30 nov.",
-  "7 déc.",
-  "14 déc.",
-  "21 déc.",
-];
-const PLANNED = [0, 10, 24, 40, 56, 72, 88, 100];
-const ACTUAL_BASE = [4, 16, 33, 48, 58];
+const TODAY = "2026-11-27";
+const WEEK_COUNT = 8;
+
+function clamp(value: number, min = 0, max = 1): number {
+  return Math.min(max, Math.max(min, value));
+}
 
 function Sparkline({ values, color }: { values: number[]; color: string }) {
   const max = Math.max(...values, 1);
@@ -38,7 +39,9 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
 }
 
 export function DashboardView() {
-  const { data, openTask, newTask, setView, openPage } = useWorkspace();
+  const { data, openTask, newTask, setView, lastSaved } = useWorkspace();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const tasks = data.tasks;
   const done = tasks.filter((task) => task.status === "done").length;
   const avgProgress = tasks.length
@@ -48,7 +51,20 @@ export function DashboardView() {
   const spent = Math.round(
     tasks.reduce((sum, task) => sum + (task.budget * task.progress) / 100, 0),
   );
-  const risky = tasks.filter((task) => task.status !== "done" && task.progress < 40).length;
+  const blockedTasks = tasks.filter(
+    (task) =>
+      task.status !== "done" &&
+      task.deps.some((depId) => {
+        const pred = tasks.find((item) => item.id === depId);
+        return pred && pred.status !== "done";
+      }),
+  );
+  const overdue = tasks.filter((task) => task.status !== "done" && task.end < TODAY);
+  const risky = tasks.filter(
+    (task) =>
+      task.status !== "done" &&
+      (task.progress < 40 || task.end < TODAY || blockedTasks.some((item) => item.id === task.id)),
+  );
   const counts = (Object.keys(STATUS_META) as TaskStatus[]).map((status) => ({
     status,
     count: tasks.filter((task) => task.status === status).length,
@@ -66,18 +82,43 @@ export function DashboardView() {
   })).sort((a, b) => b.count - a.count);
   const maxLoad = Math.max(...workload.map((item) => item.count), 1);
 
-  // The "today" point of the curve must be the same figure as the
-  // "Avancement global" card; previously it was a hard-coded 58 %.
-  const scale = avgProgress / (ACTUAL_BASE[ACTUAL_BASE.length - 1] || 1);
-  const actualValues = ACTUAL_BASE.map((value) => value * scale);
-  const weeks = WEEK_LABELS.map((label, index) => ({
-    label,
-    planned: PLANNED[index],
-    actual: index < actualValues.length ? actualValues[index] : null,
-  }));
-  const weeklyGain = Math.round(
-    actualValues[actualValues.length - 1] - actualValues[actualValues.length - 2],
+  /* The curve is recomputed from the tasks on every change: no cached figure. */
+  const weekStarts = Array.from({ length: WEEK_COUNT }, (_, index) =>
+    addDays(PROJECT_START, index * 7),
   );
+  const plannedAt = (date: string): number => {
+    if (!tasks.length) return 0;
+    const total = tasks.reduce((sum, task) => {
+      const span = Math.max(1, daysBetween(task.start, task.end));
+      return sum + clamp(daysBetween(task.start, date) / span);
+    }, 0);
+    return (total / tasks.length) * 100;
+  };
+  const actualAt = (date: string): number => {
+    if (!tasks.length) return 0;
+    const total = tasks.reduce((sum, task) => {
+      const span = Math.max(1, daysBetween(task.start, TODAY));
+      return sum + (task.progress / 100) * clamp(daysBetween(task.start, date) / span);
+    }, 0);
+    return (total / tasks.length) * 100;
+  };
+  const weeks = weekStarts.map((date, index) => ({
+    label: formatShort(date),
+    planned: plannedAt(date),
+    index,
+  }));
+  const actualPoints = weeks
+    .filter((week) => week.label && daysBetween(PROJECT_START, weekStarts[week.index]) <= daysBetween(PROJECT_START, TODAY))
+    .map((week) => ({ index: week.index, value: actualAt(weekStarts[week.index]) }));
+  const todayIndex = daysBetween(PROJECT_START, TODAY) / 7;
+  const actualNow = actualAt(TODAY);
+  if (
+    actualPoints.length === 0 ||
+    actualPoints[actualPoints.length - 1].index < todayIndex
+  ) {
+    actualPoints.push({ index: todayIndex, value: actualNow });
+  }
+  const weeklyGain = Math.round(actualNow - actualAt(addDays(TODAY, -7)));
 
   const width = 620;
   const height = 230;
@@ -87,12 +128,18 @@ export function DashboardView() {
   const plotH = height - padY - 36;
   const x = (index: number) => padX + (index / (weeks.length - 1)) * plotW;
   const y = (value: number) => padY + plotH - (value / 100) * plotH;
-  const plannedPath = weeks.map((week, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(week.planned)}`).join(" ");
-  const actualWeeks = weeks.filter((week) => week.actual !== null);
-  const actualPath = actualWeeks
-    .map((week, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(week.actual ?? 0)}`)
+  const plannedPath = weeks
+    .map((week, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(week.planned)}`)
     .join(" ");
-  const lastActual = actualWeeks.length - 1;
+  const actualPath = actualPoints
+    .map((point, index) => `${index === 0 ? "M" : "L"}${x(point.index)},${y(point.value)}`)
+    .join(" ");
+  const lastActual = actualPoints.length - 1;
+
+  const recent = [...tasks]
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .slice(0, 4);
+  const nextStep = upcoming[0];
 
   return (
     <div className="ws-view ws-dash">
@@ -100,6 +147,11 @@ export function DashboardView() {
         <div>
           <h2>Tableau de bord</h2>
           <p>Le pouls du projet, en un coup d&apos;œil.</p>
+          <span className="ws-live-pill" suppressHydrationWarning>
+            <i />
+            Mis à jour {mounted ? timeAgo(lastSaved ?? undefined) : "localement"} · {avgProgress} %
+            réalisé
+          </span>
         </div>
         <div className="ws-head-actions">
           <button type="button" className="ws-btn ws-btn--ghost" onClick={() => setView("gantt")}>
@@ -177,10 +229,16 @@ export function DashboardView() {
               <WIcon name="warning" size={18} />
             </span>
           </div>
-          <div className="ws-stat-value">{risky}</div>
+          <div className="ws-stat-value">{risky.length}</div>
           <div className="ws-stat-foot-row">
-            <p className="ws-stat-foot">Tâches sous 40 % d&apos;avancement</p>
-            <Sparkline values={[5, 4, 5, 3, 4, 3, 2, 3]} color="#e8564a" />
+            <p className="ws-stat-foot">
+              {blockedTasks.length} bloquée{blockedTasks.length > 1 ? "s" : ""} ·{" "}
+              {overdue.length} en retard
+            </p>
+            <Sparkline
+              values={[risky.length + 1, risky.length + 2, risky.length, risky.length + 1, risky.length, risky.length]}
+              color="#e8564a"
+            />
           </div>
         </article>
       </div>
@@ -217,7 +275,7 @@ export function DashboardView() {
             ))}
             <path d={plannedPath} fill="none" stroke="#94A3B8" strokeWidth="2" strokeDasharray="4 4" />
             <path
-              d={`${actualPath} L${x(lastActual)},${y(0)} L${x(0)},${y(0)} Z`}
+              d={`${actualPath} L${x(actualPoints[lastActual]?.index ?? 0)},${y(0)} L${x(0)},${y(0)} Z`}
               fill="url(#areaBlue)"
               opacity="0.65"
             />
@@ -228,21 +286,30 @@ export function DashboardView() {
               </linearGradient>
             </defs>
             <path d={actualPath} fill="none" stroke="#2F6FED" strokeWidth="2.6" strokeLinecap="round" />
-            {actualWeeks.map((week, index) => (
-              <circle key={week.label} cx={x(index)} cy={y(week.actual ?? 0)} r="3.4" fill="#fff" stroke="#2F6FED" strokeWidth="2" />
+            {actualPoints.map((point) => (
+              <circle
+                key={`${point.index}-${point.value}`}
+                cx={x(point.index)}
+                cy={y(point.value)}
+                r="3.4"
+                fill="#fff"
+                stroke="#2F6FED"
+                strokeWidth="2"
+                aria-label={`${Math.round(point.value)} pour cent`}
+              />
             ))}
             <g>
               <line
-                x1={x(lastActual)}
-                x2={x(lastActual)}
+                x1={x(todayIndex)}
+                x2={x(todayIndex)}
                 y1={padY}
                 y2={padY + plotH}
                 stroke="#F5821F"
                 strokeWidth="1"
                 strokeDasharray="3 4"
               />
-              <rect x={x(lastActual) + 6} y={padY} width="58" height="18" rx="4" fill="#fff7e8" />
-              <text x={x(lastActual) + 12} y={padY + 12} fontSize="9.5" fill="#ab4a00">
+              <rect x={x(todayIndex) + 6} y={padY} width="58" height="18" rx="4" fill="#fff7e8" />
+              <text x={x(todayIndex) + 12} y={padY + 12} fontSize="9.5" fill="#ab4a00">
                 Aujourd&apos;hui
               </text>
             </g>
@@ -384,41 +451,39 @@ export function DashboardView() {
             </div>
           </div>
           <ul className="ws-activity">
-            {tasks.length === 0 ? (
+            {recent.length === 0 ? (
               <li className="ws-upcoming-empty">
                 <WIcon name="sparkles" size={17} />
                 <span>Aucune activité pour le moment. Vos modifications apparaîtront ici.</span>
               </li>
             ) : (
               <>
-                <li>
-                  <span className="ws-avatar ws-avatar--sm" style={{ background: "#cfe3d4" }}>YM</span>
-                  <span>
-                    <strong>Yanis</strong> a avancé « Design system et composants » à 72 %.
-                    <small>Il y a 12 minutes</small>
-                  </span>
-                </li>
-                <li>
-                  <span className="ws-avatar ws-avatar--sm" style={{ background: "#d5e2f2" }}>NP</span>
-                  <span>
-                    <strong>Noah</strong> a ajouté la formule « Coût restant ».
-                    <small>Il y a 1 heure</small>
-                  </span>
-                </li>
-                <li>
-                  <span className="ws-avatar ws-avatar--sm" style={{ background: "#e7d3c2" }}>CD</span>
-                  <span>
-                    <strong>Camille</strong> a déplacé « Migration des données clients » en cours.
-                    <small>Il y a 2 heures</small>
-                  </span>
-                </li>
-                <li>
-                  <span className="ws-avatar ws-avatar--sm" style={{ background: "#f2d7e2" }}>SB</span>
-                  <span>
-                    <strong>Sofia</strong> a publié la page « Compte-rendu — réunion du 24 nov. ».
-                    <small>Hier</small>
-                  </span>
-                </li>
+                {recent.map((task) => {
+                  const member = memberById(task.assignee);
+                  return (
+                    <li key={task.id}>
+                      <span className="ws-avatar ws-avatar--sm" style={{ background: member.color }}>
+                        {member.initials}
+                      </span>
+                      <span>
+                        <strong>{member.name.split(" ")[0]}</strong> a mis à jour «{" "}
+                        {task.title} » à <strong>{task.progress} %</strong>.
+                        <small suppressHydrationWarning>
+                          {STATUS_META[task.status].label} ·{" "}
+                          {mounted ? timeAgo(task.updatedAt) : "récemment"}
+                        </small>
+                      </span>
+                      <button
+                        type="button"
+                        className="ws-activity-open"
+                        aria-label={`Ouvrir ${task.title}`}
+                        onClick={() => openTask(task.id)}
+                      >
+                        <WIcon name="arrowRight" size={14} />
+                      </button>
+                    </li>
+                  );
+                })}
               </>
             )}
           </ul>
@@ -445,7 +510,7 @@ export function DashboardView() {
               <button
                 type="button"
                 className="ws-btn ws-btn--ghost"
-                onClick={() => openPage(data.selectedPageId || data.pages[0]?.id)}
+                onClick={() => setView("docs")}
               >
                 <WIcon name="doc" size={15} />
                 Ouvrir la page
@@ -460,20 +525,34 @@ export function DashboardView() {
           <article className="ws-card ws-card--accent">
             <div className="ws-card-head">
               <div>
-                <h3>Prochain rendez-vous</h3>
-                <p className="ws-card-sub">Point d&apos;équipe · jeudi 27 novembre</p>
+                <h3>Prochain jalon</h3>
+                <p className="ws-card-sub">
+                  {nextStep
+                    ? `${formatShort(nextStep.end)} · ${nextStep.title}`
+                    : "Toutes les étapes sont terminées"}
+                </p>
               </div>
-              <span className="ws-badge ws-badge--orange">Aujourd&apos;hui</span>
+              <span className="ws-badge ws-badge--orange">
+                {nextStep ? `${nextStep.progress} %` : "Terminé"}
+              </span>
             </div>
             <p className="ws-meeting-copy">
-              Revue du pilote et des dépendances de la timeline. Objectif : valider la semaine
-              du 1<sup>er</sup> décembre.
+              {nextStep
+                ? (nextStep.notes ||
+                  "Ouvrez la tâche pour ajuster son avancement, ses documents et ses antériorités.")
+                : "Bravo, le projet est complet. Créez une nouvelle étape ou partagez le bilan."}
             </p>
             <div className="ws-meeting-actions">
-              <button type="button" className="ws-btn ws-btn--ghost" onClick={() => openPage("p4")}>
-                <WIcon name="doc" size={15} />
-                Compte-rendu
-              </button>
+              {nextStep && (
+                <button
+                  type="button"
+                  className="ws-btn ws-btn--ghost"
+                  onClick={() => openTask(nextStep.id)}
+                >
+                  <WIcon name="checklist" size={15} />
+                  Ouvrir la tâche
+                </button>
+              )}
               <button type="button" className="ws-btn ws-btn--ghost" onClick={() => setView("gantt")}>
                 <WIcon name="timeline" size={15} />
                 Voir la timeline
@@ -481,7 +560,9 @@ export function DashboardView() {
             </div>
             <div className="ws-meeting-foot">
               <WIcon name="users" size={15} />
-              Camille, Yanis, Léa, Maxime, Sofia, Noah
+              {nextStep
+                ? `${memberById(nextStep.assignee).name} · ${STATUS_META[nextStep.status].label} · ${(nextStep.attachments ?? []).length} document${(nextStep.attachments ?? []).length > 1 ? "s" : ""}`
+                : "L’équipe peut passer à la rétrospective."}
             </div>
           </article>
         )}

@@ -245,6 +245,27 @@ export function TableView() {
   const [tab, setTab] = useState<GridTab>("accueil");
   const [fileOpen, setFileOpen] = useState(false);
   const [sheetId, setSheetId] = useState("tasks");
+
+  /* Opening a GridCraft document attached to a task arrives with its sheet name. */
+  useEffect(() => {
+    try {
+      const requested = window.sessionStorage.getItem("pp-open-sheet");
+      if (!requested) return;
+      const map: Record<string, string> = {
+        Tâches: "tasks",
+        Taches: "tasks",
+        Synthèse: "summary",
+        Synthese: "summary",
+        Budget: "budget",
+        Équipe: "team",
+        Equipe: "team",
+      };
+      if (map[requested]) setSheetId(map[requested]);
+      window.sessionStorage.removeItem("pp-open-sheet");
+    } catch {
+      /* private mode */
+    }
+  }, []);
   const [active, setActive] = useState<CellPos>({ row: 1, col: 0 });
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");

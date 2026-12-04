@@ -13,6 +13,8 @@ const TABS: { id: ViewId; label: string; icon: string }[] = [
   { id: "docs", label: "Documents", icon: "doc" },
   { id: "presentation", label: "Présentations", icon: "presentation" },
   { id: "charts", label: "Graphiques", icon: "chart" },
+  { id: "veille", label: "Veille", icon: "rss" },
+  { id: "crm", label: "Gestion Plus", icon: "building" },
 ];
 
 export function TopBar({
@@ -214,6 +216,11 @@ export function TopBar({
           role="tablist"
           aria-label="Vues du projet"
           ref={tabstripRef}
+          onWheel={(event) => {
+            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+              event.currentTarget.scrollLeft += event.deltaY;
+            }
+          }}
         >
           {TABS.map((tab) => (
             <button

@@ -147,7 +147,15 @@ function RibbonBigButton({
 }
 
 export function DocsView() {
-  const { data, updatePage, addPage, deletePage, duplicatePage, notify, openPage } = useWorkspace();
+  const {
+    data,
+    updatePage,
+    addPageFromTemplate,
+    deletePage,
+    duplicatePage,
+    notify,
+    openPage,
+  } = useWorkspace();
   const page = data.pages.find((item) => item.id === data.selectedPageId) ?? data.pages[0];
   const editorRef = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -158,6 +166,7 @@ export function DocsView() {
 
   const [tab, setTab] = useState<DocTab>("accueil");
   const [fileOpen, setFileOpen] = useState(false);
+  const [templateCategory, setTemplateCategory] = useState("Tous");
   const [navOpen, setNavOpen] = useState(true);
   const [rulerOpen, setRulerOpen] = useState(true);
   const [zoom, setZoom] = useState(100);
@@ -319,20 +328,27 @@ export function DocsView() {
   };
 
   const createFromTemplate = (template: DocumentTemplate) => {
-    const id = addPage(template.title);
-    updatePage(id, {
+    addPageFromTemplate({
       title: template.title,
       emoji: template.emoji,
       html: template.html,
-      updatedAt: Date.now(),
     });
-    openPage(id);
     setDraftHtml(template.html);
     setFileOpen(false);
     setTab("accueil");
     setSaveState("saved");
+    setZoom(100);
     notify(`Document « ${template.name} » créé.`);
   };
+
+  const templateCategories = [
+    "Tous",
+    ...Array.from(new Set(DOCUMENT_TEMPLATES.map((item) => item.category))),
+  ];
+  const visibleTemplates =
+    templateCategory === "Tous"
+      ? DOCUMENT_TEMPLATES
+      : DOCUMENT_TEMPLATES.filter((item) => item.category === templateCategory);
 
   const duplicate = () => {
     duplicatePage(page.id);
@@ -1548,10 +1564,22 @@ export function DocsView() {
             <section className="wc-backstage-section">
               <div className="wc-backstage-section-head">
                 <h3>Nouveau document</h3>
-                <span>Modèles WordCraft</span>
+                <span>{DOCUMENT_TEMPLATES.length} modèles WordCraft</span>
+              </div>
+              <div className="wc-template-cats" role="group" aria-label="Catégories de modèles">
+                {templateCategories.map((category) => (
+                  <button
+                    type="button"
+                    key={category}
+                    className={templateCategory === category ? "is-active" : ""}
+                    onClick={() => setTemplateCategory(category)}
+                  >
+                    {category}
+                  </button>
+                ))}
               </div>
               <div className="wc-template-grid">
-                {DOCUMENT_TEMPLATES.map((template) => (
+                {visibleTemplates.map((template) => (
                   <button
                     type="button"
                     className="wc-template"
@@ -1570,6 +1598,7 @@ export function DocsView() {
                     <span className="wc-template-copy">
                       <strong>{template.name}</strong>
                       <small>{template.description}</small>
+                      <em>{template.category}</em>
                     </span>
                   </button>
                 ))}

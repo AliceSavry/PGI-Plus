@@ -4,17 +4,25 @@ import { useMemo, useState } from "react";
 import { useWorkspace } from "../workspace-context";
 import { WIcon } from "../ws-icons";
 import {
+  ATTACHMENT_KIND_META,
   MEMBERS,
   PRIORITY_META,
   STATUS_META,
   TAG_COLORS,
   formatShort,
   memberById,
+  quoteById,
   type Task,
   type TaskStatus,
 } from "@/lib/workspace-data";
 
 const COLUMNS: TaskStatus[] = ["backlog", "todo", "doing", "done"];
+
+function formatEuroShort(value: number): string {
+  if (!value) return "—";
+  if (value >= 1000) return `${Math.round(value / 1000)} k€`;
+  return `${value} €`;
+}
 
 export function KanbanView() {
   const { data, moveTask, openTask, newTask, notify, mineOnly, setMineOnly } = useWorkspace();
@@ -140,6 +148,10 @@ export function KanbanView() {
         {COLUMNS.map((status) => {
           const meta = STATUS_META[status];
           const tasks = filtered.filter((task) => task.status === status);
+          const columnProgress = tasks.length
+            ? Math.round(tasks.reduce((sum, task) => sum + task.progress, 0) / tasks.length)
+            : 0;
+          const columnBudget = tasks.reduce((sum, task) => sum + task.budget, 0);
           return (
             <section
               className={`ws-column${dragOver?.status === status ? " is-dragover" : ""}`}
@@ -180,12 +192,25 @@ export function KanbanView() {
                   <WIcon name="plus" size={15} />
                 </button>
               </header>
+              <div className="ws-column-summary">
+                <span className="ws-column-avg">
+                  <strong>{columnProgress} %</strong> avancement moyen
+                </span>
+                <span className="ws-column-budget">{formatEuroShort(columnBudget)}</span>
+              </div>
+              <div className="ws-column-meter" aria-hidden="true">
+                <span style={{ width: `${columnProgress}%`, background: meta.color }} />
+              </div>
 
               <div className="ws-column-body">
                 {tasks.map((task) => (
                   <KanbanCard
                     key={task.id}
                     task={task}
+                    clientName={
+                      data.clients.find((client) => client.id === task.clientId)?.name
+                    }
+                    quoteNumber={quoteById(data.quotes, task.quoteId)?.number}
                     onOpen={() => openTask(task.id)}
                     onDragStart={(event) => {
                       event.dataTransfer.setData("text/plain", task.id);
@@ -271,18 +296,25 @@ export function KanbanView() {
 
 function KanbanCard({
   task,
+  clientName,
+  quoteNumber,
   onOpen,
   onDragStart,
   onDragOver,
 }: {
   task: Task;
+  clientName?: string;
+  quoteNumber?: string;
   onOpen: () => void;
   onDragStart: (event: React.DragEvent) => void;
   onDragOver: (event: React.DragEvent) => void;
 }) {
+  const { openAttachment } = useWorkspace();
   const member = memberById(task.assignee);
   const tag = TAG_COLORS[task.tag] ?? { color: "#494744", soft: "#E8EDF3" };
   const priority = PRIORITY_META[task.priority];
+  const status = STATUS_META[task.status];
+  const attachments = task.attachments ?? [];
   return (
     <article
       className="ws-card ws-card--kanban"
@@ -308,14 +340,54 @@ function KanbanCard({
           <span className="ws-dot" style={{ background: priority.color }} />
           {task.priority}
         </span>
+        {quoteNumber && <span className="ws-card-quote">{quoteNumber}</span>}
       </div>
       <h4>{task.title}</h4>
-      {task.progress > 0 && task.progress < 100 && (
-        <div className="ws-card-progress">
-          <span style={{ width: `${task.progress}%`, background: priority.color }} />
-          <small>{task.progress} %</small>
+
+      <div className="ws-card-progress ws-card-progress--always">
+        <div className="ws-card-progress-head">
+          <span>Avancement</span>
+          <strong style={{ color: status.color }}>{task.progress} %</strong>
+        </div>
+        <div className="ws-card-progress-track">
+          <span style={{ width: `${task.progress}%`, background: status.color }} />
+        </div>
+      </div>
+
+      {attachments.length > 0 && (
+        <div className="ws-card-attachments">
+          {attachments.slice(0, 2).map((item) => {
+            const meta = ATTACHMENT_KIND_META[item.kind];
+            return (
+              <button
+                type="button"
+                className="ws-card-attachment"
+                key={item.id}
+                title={`Ouvrir ${item.title}`}
+                style={{ background: meta.soft, color: meta.color }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openAttachment(item);
+                }}
+              >
+                <WIcon name={meta.icon} size={12} />
+                <span>{item.title}</span>
+              </button>
+            );
+          })}
+          {attachments.length > 2 && (
+            <span className="ws-card-attachment-more">+{attachments.length - 2}</span>
+          )}
         </div>
       )}
+
+      {clientName && (
+        <span className="ws-card-client">
+          <WIcon name="building" size={12} />
+          {clientName}
+        </span>
+      )}
+
       {task.deps.length > 0 && (
         <span className="ws-card-deps">
           <WIcon name="link" size={13} />

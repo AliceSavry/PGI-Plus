@@ -21,6 +21,23 @@ export interface Member {
   color: string;
 }
 
+/** A WordCraft page, a GridCraft sheet or a DeckCraft presentation attached to a step. */
+export type AttachmentKind = "doc" | "grid" | "deck";
+
+export interface Attachment {
+  id: string;
+  kind: AttachmentKind;
+  /** Page id, deck id, or GridCraft sheet name. */
+  refId: string;
+  title: string;
+}
+
+export interface Subtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -34,6 +51,92 @@ export interface Task {
   budget: number;
   deps: string[];
   notes: string;
+  /** Documents, workbooks and decks attached to this Kanban/Gantt step. */
+  attachments?: Attachment[];
+  /** Optional Gestion Plus links. */
+  clientId?: string;
+  productId?: string;
+  quoteId?: string;
+  updatedAt?: number;
+}
+
+/* ---------- Veille & curation ---------- */
+
+export type WatchStatus = "inbox" | "reading" | "kept" | "archived";
+
+export interface WatchFeed {
+  id: string;
+  name: string;
+  url: string;
+  category: string;
+  color: string;
+  createdAt: number;
+}
+
+export interface WatchItem {
+  id: string;
+  feedId: string;
+  source: string;
+  title: string;
+  url: string;
+  excerpt: string;
+  publishedAt: string;
+  tags: string[];
+  status: WatchStatus;
+  relevance: 1 | 2 | 3;
+  notes: string;
+  createdAt: number;
+}
+
+/* ---------- Gestion Plus: clients, produits, devis ---------- */
+
+export interface Client {
+  id: string;
+  name: string;
+  contact: string;
+  email: string;
+  phone: string;
+  city: string;
+  segment: string;
+  color: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  category: string;
+  price: number;
+  unit: string;
+  description: string;
+}
+
+export type QuoteStatus = "brouillon" | "envoyé" | "accepté" | "refusé";
+
+export interface QuoteLine {
+  id: string;
+  productId: string;
+  label: string;
+  qty: number;
+  unitPrice: number;
+  discount: number;
+}
+
+export interface Quote {
+  id: string;
+  number: string;
+  clientId: string;
+  title: string;
+  status: QuoteStatus;
+  date: string;
+  validUntil: string;
+  lines: QuoteLine[];
+  notes: string;
+}
+
+export interface GridSheet {
+  id: string;
+  name: string;
+  description: string;
 }
 
 export interface Page {
@@ -60,6 +163,11 @@ export interface WorkspaceState {
   selectedPageId: string;
   decks: Deck[];
   selectedDeckId: string;
+  watchFeeds: WatchFeed[];
+  watchItems: WatchItem[];
+  clients: Client[];
+  products: Product[];
+  quotes: Quote[];
 }
 
 export const MEMBERS: Member[] = [
@@ -98,6 +206,351 @@ export const TAG_COLORS: Record<string, { color: string; soft: string }> = {
   Marketing: { color: "#D96A0B", soft: "#FFF1E2" },
   Ops: { color: "#6F7F91", soft: "#EDF2F7" },
 };
+
+/** The workbook tabs of GridCraft, used as attachable documents. */
+export const GRID_SHEETS: GridSheet[] = [
+  { id: "Tâches", name: "Tâches", description: "Suivi détaillé des tâches, budgets et avancement" },
+  { id: "Synthèse", name: "Synthèse", description: "Indicateurs calculés du projet" },
+  { id: "Budget", name: "Budget", description: "Coûts, consommé et reste à faire" },
+  { id: "Équipe", name: "Équipe", description: "Charge et disponibilité par personne" },
+];
+
+export const ATTACHMENT_KIND_META: Record<
+  AttachmentKind,
+  { label: string; short: string; icon: string; color: string; soft: string }
+> = {
+  doc: { label: "WordCraft", short: "Document", icon: "doc", color: "#2F6FED", soft: "#EAF1FF" },
+  grid: { label: "GridCraft", short: "Tableur", icon: "table", color: "#1B9A68", soft: "#E7F7F0" },
+  deck: { label: "DeckCraft", short: "Présentation", icon: "presentation", color: "#B03A87", soft: "#FBEBF5" },
+};
+
+export const WATCH_STATUS_META: Record<
+  WatchStatus,
+  { label: string; color: string; soft: string; order: number }
+> = {
+  inbox: { label: "À trier", color: "#6F7F91", soft: "#EDF2F7", order: 0 },
+  reading: { label: "À qualifier", color: "#F5821F", soft: "#FFF1E2", order: 1 },
+  kept: { label: "Retenu", color: "#2F6FED", soft: "#EAF1FF", order: 2 },
+  archived: { label: "Archivé", color: "#1B9A68", soft: "#E7F7F0", order: 3 },
+};
+
+export const QUOTE_STATUS_META: Record<
+  QuoteStatus,
+  { label: string; color: string; soft: string }
+> = {
+  brouillon: { label: "Brouillon", color: "#6F7F91", soft: "#EDF2F7" },
+  envoyé: { label: "Envoyé", color: "#F5821F", soft: "#FFF1E2" },
+  accepté: { label: "Accepté", color: "#1B9A68", soft: "#E7F7F0" },
+  refusé: { label: "Refusé", color: "#D64545", soft: "#FDECEC" },
+};
+
+const seedClients: Client[] = [
+  {
+    id: "c1",
+    name: "Atelier Nova",
+    contact: "Claire Roussel",
+    email: "claire@atelier-nova.fr",
+    phone: "01 84 22 10 40",
+    city: "Lyon",
+    segment: "Agence",
+    color: "#d8d3f0",
+  },
+  {
+    id: "c2",
+    name: "Groupe Méridian",
+    contact: "Thomas Vasseur",
+    email: "t.vasseur@meridian.fr",
+    phone: "01 44 08 72 15",
+    city: "Paris",
+    segment: "Grand compte",
+    color: "#d5e2f2",
+  },
+  {
+    id: "c3",
+    name: "Studio Lumen",
+    contact: "Inès Belkacem",
+    email: "ines@studio-lumen.fr",
+    phone: "05 56 31 88 02",
+    city: "Bordeaux",
+    segment: "Studio",
+    color: "#f2d7e2",
+  },
+  {
+    id: "c4",
+    name: "Coopérative Horizon",
+    contact: "Pauline Girard",
+    email: "p.girard@horizon.coop",
+    phone: "02 40 12 55 31",
+    city: "Nantes",
+    segment: "Coopérative",
+    color: "#cfe3d4",
+  },
+  {
+    id: "c5",
+    name: "Maison Vertu",
+    contact: "Antoine Delmas",
+    email: "a.delmas@maisonvertu.fr",
+    phone: "04 78 90 12 06",
+    city: "Lyon",
+    segment: "PME",
+    color: "#f2d6c1",
+  },
+];
+
+const seedProducts: Product[] = [
+  {
+    id: "pr1",
+    name: "Licence Projet Plus — Équipe",
+    category: "Logiciel",
+    price: 4900,
+    unit: "an",
+    description: "Jusqu'à 15 utilisateurs, Kanban, Gantt, documents et tableaux.",
+  },
+  {
+    id: "pr2",
+    name: "Licence Risk Plus — Équipe",
+    category: "Logiciel",
+    price: 3600,
+    unit: "an",
+    description: "Cartographie des risques, plans d'action et suivi des contrôles.",
+  },
+  {
+    id: "pr3",
+    name: "Accompagnement au déploiement",
+    category: "Service",
+    price: 7500,
+    unit: "forfait",
+    description: "Paramétrage, migration des données et deux ateliers de lancement.",
+  },
+  {
+    id: "pr4",
+    name: "Formation Kanban & Gantt",
+    category: "Formation",
+    price: 1800,
+    unit: "session",
+    description: "Une journée pour six personnes, supports et exercices inclus.",
+  },
+  {
+    id: "pr5",
+    name: "Audit de processus projet",
+    category: "Conseil",
+    price: 4200,
+    unit: "forfait",
+    description: "Diagnostic des pratiques, recommandations et feuille de route.",
+  },
+  {
+    id: "pr6",
+    name: "Support prioritaire",
+    category: "Service",
+    price: 1200,
+    unit: "an",
+    description: "Réponse en quatre heures ouvrées et revue trimestrielle.",
+  },
+];
+
+const seedQuotes: Quote[] = [
+  {
+    id: "q1",
+    number: "GP-2026-041",
+    clientId: "c2",
+    title: "Déploiement Projet Plus — 15 utilisateurs",
+    status: "accepté",
+    date: "2026-11-06",
+    validUntil: "2026-12-06",
+    notes: "Formation incluse la première semaine de décembre.",
+    lines: [
+      { id: "ql1", productId: "pr1", label: "Licence Projet Plus — Équipe", qty: 1, unitPrice: 4900, discount: 0 },
+      { id: "ql2", productId: "pr3", label: "Accompagnement au déploiement", qty: 1, unitPrice: 7500, discount: 10 },
+      { id: "ql3", productId: "pr4", label: "Formation Kanban & Gantt", qty: 2, unitPrice: 1800, discount: 0 },
+    ],
+  },
+  {
+    id: "q2",
+    number: "GP-2026-042",
+    clientId: "c1",
+    title: "Projet Plus + Risk Plus pour l'agence",
+    status: "envoyé",
+    date: "2026-11-19",
+    validUntil: "2026-12-19",
+    notes: "Deux environnements séparés, facturation annuelle.",
+    lines: [
+      { id: "ql4", productId: "pr1", label: "Licence Projet Plus — Équipe", qty: 1, unitPrice: 4900, discount: 5 },
+      { id: "ql5", productId: "pr2", label: "Licence Risk Plus — Équipe", qty: 1, unitPrice: 3600, discount: 0 },
+    ],
+  },
+  {
+    id: "q3",
+    number: "GP-2026-043",
+    clientId: "c3",
+    title: "Audit et formation pour Studio Lumen",
+    status: "brouillon",
+    date: "2026-11-25",
+    validUntil: "2026-12-25",
+    notes: "À compléter avec le périmètre des ateliers.",
+    lines: [
+      { id: "ql6", productId: "pr5", label: "Audit de processus projet", qty: 1, unitPrice: 4200, discount: 0 },
+      { id: "ql7", productId: "pr4", label: "Formation Kanban & Gantt", qty: 1, unitPrice: 1800, discount: 15 },
+    ],
+  },
+];
+
+const seedWatchFeeds: WatchFeed[] = [
+  {
+    id: "wf1",
+    name: "Produit & expérience",
+    url: "https://hnrss.org/frontpage",
+    category: "Produit",
+    color: "#2F6FED",
+    createdAt: Date.now() - 1000 * 60 * 60 * 72,
+  },
+  {
+    id: "wf2",
+    name: "Design & interfaces",
+    url: "https://www.smashingmagazine.com/feed/",
+    category: "Design",
+    color: "#B03A87",
+    createdAt: Date.now() - 1000 * 60 * 60 * 60,
+  },
+  {
+    id: "wf3",
+    name: "Tech & données",
+    url: "https://feeds.arstechnica.com/arstechnica/index",
+    category: "Tech",
+    color: "#1B9A68",
+    createdAt: Date.now() - 1000 * 60 * 60 * 48,
+  },
+  {
+    id: "wf4",
+    name: "Méthodes & management",
+    url: "https://www.cio.com/feed/",
+    category: "Organisation",
+    color: "#F5821F",
+    createdAt: Date.now() - 1000 * 60 * 60 * 36,
+  },
+];
+
+const seedWatchItems: WatchItem[] = [
+  {
+    id: "wi1",
+    feedId: "wf1",
+    source: "Produit & expérience",
+    title: "Les équipes produit réinventent le rituel de revue de projet",
+    url: "https://example.com/veille/revue-de-projet",
+    excerpt:
+      "Des revues courtes, centrées sur les décisions plutôt que sur le statut, réduisent de moitié le temps passé en réunion.",
+    publishedAt: "2026-12-03",
+    tags: ["Rituels", "Équipe"],
+    status: "inbox",
+    relevance: 2,
+    notes: "",
+    createdAt: Date.now() - 1000 * 60 * 50,
+  },
+  {
+    id: "wi2",
+    feedId: "wf2",
+    source: "Design & interfaces",
+    title: "Pourquoi les tableaux de bord chargeables changent la donne",
+    url: "https://example.com/veille/tableaux-de-bord",
+    excerpt:
+      "Afficher l'essentiel d'abord, puis laisser l'utilisateur creuser : une hiérarchie visuelle qui limite la charge mentale.",
+    publishedAt: "2026-12-02",
+    tags: ["UX", "Dashboard"],
+    status: "reading",
+    relevance: 3,
+    notes: "À tester sur le tableau de bord : regrouper les indicateurs par question.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 5,
+  },
+  {
+    id: "wi3",
+    feedId: "wf3",
+    source: "Tech & données",
+    title: "Le calcul côté client revient au centre des outils de gestion",
+    url: "https://example.com/veille/calcul-local",
+    excerpt:
+      "Les applications de travail privilégient des moteurs locaux pour les formules et les agrégats, avec une synchronisation différée.",
+    publishedAt: "2026-12-02",
+    tags: ["Architecture", "Formules"],
+    status: "kept",
+    relevance: 3,
+    notes: "Valide notre choix de formule locale et d'export JSON.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 20,
+  },
+  {
+    id: "wi4",
+    feedId: "wf4",
+    source: "Méthodes & management",
+    title: "Le Gantt n'est pas mort : il a juste besoin de bonnes dépendances",
+    url: "https://example.com/veille/gantt-dependances",
+    excerpt:
+      "Trois règles simples pour rendre une timeline lisible : peu de niveaux, des liens explicites et un chemin critique visible.",
+    publishedAt: "2026-12-01",
+    tags: ["Gantt", "Planification"],
+    status: "reading",
+    relevance: 3,
+    notes: "Reprendre l'idée du chemin critique dans la vue Gantt.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 28,
+  },
+  {
+    id: "wi5",
+    feedId: "wf1",
+    source: "Produit & expérience",
+    title: "Documenter une décision en une page",
+    url: "https://example.com/veille/decision-en-une-page",
+    excerpt:
+      "Un modèle simple : contexte, options, décision, conséquences, prochaine revue. Assez court pour être lu, assez précis pour être retrouvé.",
+    publishedAt: "2026-11-30",
+    tags: ["Documentation", "Décision"],
+    status: "kept",
+    relevance: 2,
+    notes: "À ajouter aux modèles WordCraft.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 40,
+  },
+  {
+    id: "wi6",
+    feedId: "wf2",
+    source: "Design & interfaces",
+    title: "États vides : le moment le plus sous-estimé d'une application",
+    url: "https://example.com/veille/etats-vides",
+    excerpt:
+      "Un bon état vide explique ce qui va apparaître, propose une action et rassure sur la sauvegarde.",
+    publishedAt: "2026-11-29",
+    tags: ["UX", "Onboarding"],
+    status: "archived",
+    relevance: 1,
+    notes: "Déjà couvert par les écrans « Bien démarrer ».",
+    createdAt: Date.now() - 1000 * 60 * 60 * 55,
+  },
+  {
+    id: "wi7",
+    feedId: "wf3",
+    source: "Tech & données",
+    title: "Le RSS résiste : les flux comme source de veille maîtrisée",
+    url: "https://example.com/veille/rss",
+    excerpt:
+      "Face aux algorithmes, les flux RSS offrent une curation choisie, sans bruit ni dépendance à une plateforme.",
+    publishedAt: "2026-11-28",
+    tags: ["Veille", "RSS"],
+    status: "kept",
+    relevance: 2,
+    notes: "Justifie la promesse du module Veille : la personne choisit ses sources.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 70,
+  },
+  {
+    id: "wi8",
+    feedId: "wf4",
+    source: "Méthodes & management",
+    title: "Trois indicateurs suffisent pour piloter un projet",
+    url: "https://example.com/veille/trois-indicateurs",
+    excerpt:
+      "Avancement réel, échéances à risque et charge de l'équipe : le reste est du contexte.",
+    publishedAt: "2026-11-27",
+    tags: ["Pilotage", "Dashboard"],
+    status: "inbox",
+    relevance: 2,
+    notes: "",
+    createdAt: Date.now() - 1000 * 60 * 60 * 80,
+  },
+];
 
 export const PROJECT_START = "2026-11-02";
 export const PROJECT_END = "2026-12-22";
@@ -415,13 +868,53 @@ const seedPages: Page[] = [
   },
 ];
 
+const SEED_ATTACHMENTS: Record<string, Attachment[]> = {
+  t3: [
+    { id: "a1", kind: "doc", refId: "p3", title: "Spécifications du tableau Kanban" },
+    { id: "a2", kind: "grid", refId: "Tâches", title: "Tâches — suivi détaillé" },
+  ],
+  t4: [
+    { id: "a3", kind: "doc", refId: "p2", title: "Roadmap 2026" },
+    { id: "a4", kind: "deck", refId: "d-main", title: "Lancement Projet Plus" },
+  ],
+  t5: [
+    { id: "a5", kind: "doc", refId: "p4", title: "Compte-rendu — réunion du 24 nov." },
+    { id: "a6", kind: "grid", refId: "Synthèse", title: "Synthèse des indicateurs" },
+  ],
+  t6: [{ id: "a7", kind: "grid", refId: "Budget", title: "Budget prévisionnel" }],
+  t7: [{ id: "a8", kind: "doc", refId: "p2", title: "Roadmap 2026" }],
+  t9: [{ id: "a9", kind: "doc", refId: "p3", title: "Plan de recette" }],
+  t14: [
+    { id: "a10", kind: "deck", refId: "d-pitch", title: "Modèle — Pitch en 5 minutes" },
+    { id: "a11", kind: "grid", refId: "Équipe", title: "Équipe — charge et rôles" },
+  ],
+};
+
+const SEED_TASK_LINKS: Record<string, Pick<Task, "clientId" | "productId" | "quoteId">> = {
+  t1: { clientId: "c2", productId: "pr1", quoteId: "q1" },
+  t3: { clientId: "c2", productId: "pr1", quoteId: "q1" },
+  t4: { clientId: "c1", productId: "pr2", quoteId: "q2" },
+  t5: { clientId: "c2", productId: "pr3", quoteId: "q1" },
+  t6: { clientId: "c1", productId: "pr1", quoteId: "q2" },
+  t8: { clientId: "c2", productId: "pr1" },
+  t9: { clientId: "c1", productId: "pr4", quoteId: "q2" },
+  t12: { clientId: "c3", productId: "pr5", quoteId: "q3" },
+  t14: { clientId: "c2", productId: "pr3", quoteId: "q1" },
+};
+
 export function createSeedState(): WorkspaceState {
   const decks = createSeedDecks();
   return {
     projectName: "Lancement Projet Plus",
     projectDescription:
       "Concevoir, tester et lancer la première version de Projet Plus avec trois équipes pilotes.",
-    tasks: seedTasks.map((task) => ({ ...task, deps: [...task.deps] })),
+    tasks: seedTasks.map((task, index) => ({
+      ...task,
+      deps: [...task.deps],
+      attachments: SEED_ATTACHMENTS[task.id] ?? [],
+      ...(SEED_TASK_LINKS[task.id] ?? {}),
+      updatedAt: Date.now() - index * 1000 * 60 * 47,
+    })),
     pages: seedPages.map((page) => ({ ...page })),
     formulas: [
       {
@@ -441,6 +934,14 @@ export function createSeedState(): WorkspaceState {
     selectedPageId: "p1",
     decks,
     selectedDeckId: decks[0].id,
+    watchFeeds: seedWatchFeeds.map((feed) => ({ ...feed })),
+    watchItems: seedWatchItems.map((item) => ({ ...item, tags: [...item.tags] })),
+    clients: seedClients.map((client) => ({ ...client })),
+    products: seedProducts.map((product) => ({ ...product })),
+    quotes: seedQuotes.map((quote) => ({
+      ...quote,
+      lines: quote.lines.map((line) => ({ ...line })),
+    })),
   };
 }
 
@@ -471,6 +972,11 @@ export function createBlankState(projectName: string): WorkspaceState {
     selectedPageId: page.id,
     decks,
     selectedDeckId: decks[0].id,
+    watchFeeds: [],
+    watchItems: [],
+    clients: [],
+    products: [],
+    quotes: [],
   };
 }
 
@@ -492,10 +998,33 @@ export function normalizeWorkspaceState(raw: unknown): WorkspaceState {
   const pages = source.pages.length ? source.pages : fallback.pages;
   const decks =
     normalizeDecks(source.decks) ?? [createBlankDeck(`Présentation de ${source.projectName}`)];
+  const watchFeeds = Array.isArray(source.watchFeeds) ? source.watchFeeds : [];
+  const watchItems = Array.isArray(source.watchItems)
+    ? source.watchItems.map((item) => ({
+        ...item,
+        tags: Array.isArray(item.tags) ? item.tags : [],
+        status: item.status ?? "inbox",
+        relevance: (item.relevance ?? 1) as 1 | 2 | 3,
+        notes: item.notes ?? "",
+      }))
+    : [];
+  const clients = Array.isArray(source.clients) ? source.clients : [];
+  const products = Array.isArray(source.products) ? source.products : [];
+  const quotes = Array.isArray(source.quotes)
+    ? source.quotes.map((quote) => ({
+        ...quote,
+        lines: Array.isArray(quote.lines) ? quote.lines : [],
+      }))
+    : [];
   return {
     projectName: source.projectName,
     projectDescription: source.projectDescription ?? fallback.projectDescription,
-    tasks: source.tasks.map((task) => ({ ...task, deps: task.deps ?? [] })),
+    tasks: source.tasks.map((task, index) => ({
+      ...task,
+      deps: task.deps ?? [],
+      attachments: Array.isArray(task.attachments) ? task.attachments : [],
+      updatedAt: task.updatedAt ?? Date.now() - index * 1000 * 60 * 47,
+    })),
     pages,
     formulas: Array.isArray(source.formulas) ? source.formulas : [],
     selectedPageId:
@@ -507,6 +1036,11 @@ export function normalizeWorkspaceState(raw: unknown): WorkspaceState {
       source.selectedDeckId && decks.some((deck) => deck.id === source.selectedDeckId)
         ? source.selectedDeckId
         : decks[0].id,
+    watchFeeds,
+    watchItems,
+    clients,
+    products,
+    quotes,
   };
 }
 
@@ -568,4 +1102,35 @@ export function formatEuro(value: number): string {
     .format(value)
     /* A full non-breaking space stays legible in the large KPI figures. */
     .replace(/\u202f/g, "\u00a0");
+}
+
+export function quoteTotal(quote: Quote): number {
+  return quote.lines.reduce(
+    (sum, line) => sum + line.qty * line.unitPrice * (1 - line.discount / 100),
+    0,
+  );
+}
+
+export function clientById(clients: Client[], id?: string): Client | undefined {
+  return id ? clients.find((client) => client.id === id) : undefined;
+}
+
+export function productById(products: Product[], id?: string): Product | undefined {
+  return id ? products.find((product) => product.id === id) : undefined;
+}
+
+export function quoteById(quotes: Quote[], id?: string): Quote | undefined {
+  return id ? quotes.find((quote) => quote.id === id) : undefined;
+}
+
+/** "il y a 12 min", used by the dashboard activity feed. */
+export function timeAgo(timestamp?: number): string {
+  if (!timestamp) return "à l’instant";
+  const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60000));
+  if (minutes < 1) return "à l’instant";
+  if (minutes < 60) return `il y a ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `il y a ${hours} h`;
+  const days = Math.round(hours / 24);
+  return days <= 1 ? "hier" : `il y a ${days} jours`;
 }

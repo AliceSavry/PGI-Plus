@@ -103,6 +103,8 @@ export function CommandPalette() {
       { id: "v-docs", label: "Documents", hint: "Aller", icon: "doc", group: "Aller à", action: () => setView("docs") },
       { id: "v-decks", label: "Présentations", hint: "Aller", icon: "presentation", group: "Aller à", action: () => setView("presentation") },
       { id: "v-charts", label: "Graphiques", hint: "Aller", icon: "chart", group: "Aller à", action: () => setView("charts") },
+      { id: "v-veille", label: "Veille & curation", hint: "Aller", icon: "rss", group: "Aller à", action: () => setView("veille") },
+      { id: "v-crm", label: "Gestion Plus · clients & devis", hint: "Aller", icon: "building", group: "Aller à", action: () => setView("crm") },
     ];
     const deckResults: Result[] = decks.map((deck) => ({
       id: deck.id,

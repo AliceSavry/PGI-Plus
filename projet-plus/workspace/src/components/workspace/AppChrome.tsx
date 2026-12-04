@@ -24,6 +24,8 @@ const VIEWS: { id: ViewId; label: string; icon: string }[] = [
   { id: "docs", label: "Documents", icon: "doc" },
   { id: "presentation", label: "Présentations", icon: "presentation" },
   { id: "charts", label: "Graphiques", icon: "chart" },
+  { id: "veille", label: "Veille", icon: "rss" },
+  { id: "crm", label: "Gestion Plus", icon: "building" },
 ];
 
 function formatSaved(value: number | null): string {

@@ -225,6 +225,31 @@ const paths: Record<string, React.ReactNode> = {
       <path d="m3 10 7 4 7-4M3 13.4l7 4 7-4" />
     </>
   ),
+  desktop: (
+    <>
+      <rect x="2.8" y="3.2" width="14.4" height="9.8" rx="1.6" />
+      <path d="M7 16.8h6M10 13v3.8M5 6.1h6" />
+      <circle cx="14.2" cy="6.1" r=".8" />
+    </>
+  ),
+  server: (
+    <>
+      <rect x="3.2" y="2.8" width="13.6" height="5.6" rx="1.4" />
+      <rect x="3.2" y="11.6" width="13.6" height="5.6" rx="1.4" />
+      <path d="M6.2 5.6h.1M6.2 14.4h.1M9.2 5.6h5.4M9.2 14.4h5.4" />
+    </>
+  ),
+  network: (
+    <>
+      <circle cx="10" cy="4.2" r="1.8" />
+      <circle cx="4.4" cy="15.2" r="1.8" />
+      <circle cx="15.6" cy="15.2" r="1.8" />
+      <path d="M10 6v3.6M4.4 13.4v-1.8h11.2v1.8M10 9.6v3.8" />
+    </>
+  ),
+  cloud: (
+    <path d="M6.2 15.2a3.4 3.4 0 0 1-.5-6.8 4.4 4.4 0 0 1 8.5-.6 3.3 3.3 0 0 1-.4 7.4H6.2Z" />
+  ),
   panelLeft: (
     <>
       <rect x="3" y="3.5" width="14" height="13" rx="2" />
@@ -455,6 +480,41 @@ const paths: Record<string, React.ReactNode> = {
     <>
       <path d="M4 16c1.7 0 2.4-.8 2.7-2.6L8 5.6C8.3 3.8 9 3 10.7 3M5.2 8.5h4.6" />
       <path d="m12 9 5 6M17 9l-5 6" />
+    </>
+  ),
+  paperclip: (
+    <path d="m13.8 6.2-6.1 6.1a2.2 2.2 0 0 1-3.1-3.1l6.6-6.6a3.4 3.4 0 1 1 4.8 4.8l-6.6 6.6a4.7 4.7 0 0 1-6.6-6.6L9 1.9" />
+  ),
+  rss: (
+    <>
+      <circle cx="4.6" cy="15.4" r="1.2" fill="currentColor" stroke="none" />
+      <path d="M4 10a6 6 0 0 1 6 6M4 5a11 11 0 0 1 11 11" />
+    </>
+  ),
+  building: (
+    <>
+      <path d="M3.5 17V4.5A1.5 1.5 0 0 1 5 3h7a1.5 1.5 0 0 1 1.5 1.5V17M13.5 8h2A1.5 1.5 0 0 1 17 9.5V17M2.5 17h15" />
+      <path d="M6 6h2M6 9h2M6 12h2M10 6h1M10 9h1M10 12h1" />
+    </>
+  ),
+  box: (
+    <>
+      <path d="m10 2.8 7 3.6v7.2l-7 3.6-7-3.6V6.4l7-3.6Z" />
+      <path d="m3 6.4 7 3.6 7-3.6M10 10v7.2" />
+    </>
+  ),
+  fileEuro: (
+    <>
+      <path d="M4 2.8h7l4 4V17H4V2.8ZM11 2.8v4h4" />
+      <path d="M11.8 12.6a2 2 0 1 0 0 2.2M8.6 12.5h3M8.6 14h2.6" />
+    </>
+  ),
+  arrowLeft: <path d="M16.5 10h-12M9 5.5 4.5 10 9 14.5" />,
+  boardAdd: (
+    <>
+      <rect x="3.5" y="4" width="4" height="12" rx="1" />
+      <rect x="9" y="4" width="4" height="8" rx="1" />
+      <path d="M15.5 5v6M12.5 8h6" />
     </>
   ),
 };

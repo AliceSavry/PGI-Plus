@@ -8,10 +8,17 @@ import {
   MEMBERS,
   addDays,
   uid,
+  type Attachment,
+  type Client,
   type FormulaField,
   type Page,
+  type Product,
+  type Quote,
+  type QuoteLine,
   type Task,
   type TaskStatus,
+  type WatchFeed,
+  type WatchItem,
   type WorkspaceState,
 } from "@/lib/workspace-data";
 import {
@@ -43,6 +50,8 @@ import { TableView } from "./views/TableView";
 import { DocsView } from "./views/DocsView";
 import { PresentationView } from "./views/PresentationView";
 import { ChartsView } from "./views/ChartsView";
+import { WatchView } from "./views/WatchView";
+import { CrmView } from "./views/CrmView";
 import { WIcon } from "./ws-icons";
 
 const STORAGE_KEY = "pp-workspace-v1";
@@ -55,6 +64,8 @@ const VIEW_IDS: ViewId[] = [
   "docs",
   "presentation",
   "charts",
+  "veille",
+  "crm",
 ];
 
 export function WorkspaceApp() {
@@ -348,12 +359,24 @@ export function WorkspaceApp() {
   const updateTask = useCallback((id: string, patch: Partial<Task>) => {
     setData((current) => ({
       ...current,
-      tasks: current.tasks.map((task) => (task.id === id ? { ...task, ...patch } : task)),
+      tasks: current.tasks.map((task) =>
+        task.id === id ? { ...task, ...patch, updatedAt: Date.now() } : task,
+      ),
     }));
   }, []);
 
   const addTask = useCallback((task: Task) => {
-    setData((current) => ({ ...current, tasks: [...current.tasks, task] }));
+    setData((current) => ({
+      ...current,
+      tasks: [
+        ...current.tasks,
+        {
+          ...task,
+          attachments: task.attachments ?? [],
+          updatedAt: task.updatedAt ?? Date.now(),
+        },
+      ],
+    }));
   }, []);
 
   const deleteTask = useCallback(
@@ -375,7 +398,13 @@ export function WorkspaceApp() {
       const moving = current.tasks.find((task) => task.id === id);
       if (!moving) return current;
       const rest = current.tasks.filter((task) => task.id !== id);
-      const updated = { ...moving, status };
+      const progress =
+        status === "done"
+          ? 100
+          : moving.status === "done" && moving.progress >= 100
+            ? 90
+            : Math.min(moving.progress, 99);
+      const updated = { ...moving, status, progress, updatedAt: Date.now() };
       let index = rest.length;
       if (beforeId) {
         const target = rest.findIndex((task) => task.id === beforeId);
@@ -408,6 +437,27 @@ export function WorkspaceApp() {
         selectedPageId: page.id,
       }));
       notify("Nouvelle page créée.");
+      return page.id;
+    },
+    [notify],
+  );
+
+  const addPageFromTemplate = useCallback(
+    (template: Pick<Page, "title" | "emoji" | "html">) => {
+      const page: Page = {
+        id: uid("p"),
+        title: template.title || "Sans titre",
+        emoji: template.emoji || "📄",
+        html: template.html || "<p><br></p>",
+        updatedAt: Date.now(),
+      };
+      setData((current) => ({
+        ...current,
+        pages: [page, ...current.pages],
+        selectedPageId: page.id,
+      }));
+      setViewState("docs");
+      notify(`Document « ${page.title} » créé.`);
       return page.id;
     },
     [notify],
@@ -689,6 +739,210 @@ export function WorkspaceApp() {
     [setView],
   );
 
+  const openAttachment = useCallback(
+    (attachment: Attachment) => {
+      if (attachment.kind === "doc") {
+        openPage(attachment.refId);
+        return;
+      }
+      if (attachment.kind === "deck") {
+        selectDeck(attachment.refId);
+        setView("presentation");
+        return;
+      }
+      try {
+        window.sessionStorage.setItem("pp-open-sheet", attachment.refId);
+      } catch {
+        /* private mode */
+      }
+      setView("table");
+      notify(`Classeur GridCraft ouvert sur « ${attachment.refId} ».`);
+    },
+    [notify, openPage, selectDeck, setView],
+  );
+
+  /* ---------- Veille & curation ---------- */
+
+  const addWatchFeed = useCallback(
+    (feed: WatchFeed) => {
+      setData((current) => ({ ...current, watchFeeds: [...current.watchFeeds, feed] }));
+    },
+    [setData],
+  );
+
+  const removeWatchFeed = useCallback(
+    (id: string) => {
+      setData((current) => ({
+        ...current,
+        watchFeeds: current.watchFeeds.filter((feed) => feed.id !== id),
+      }));
+    },
+    [setData],
+  );
+
+  const addWatchItem = useCallback(
+    (item: WatchItem) => {
+      setData((current) => ({ ...current, watchItems: [item, ...current.watchItems] }));
+    },
+    [setData],
+  );
+
+  const addWatchItems = useCallback(
+    (items: WatchItem[]) => {
+      if (!items.length) return;
+      setData((current) => {
+        const known = new Set(
+          current.watchItems.map((item) => `${item.url}|${item.title.toLowerCase()}`),
+        );
+        const fresh = items.filter(
+          (item) => !known.has(`${item.url}|${item.title.toLowerCase()}`),
+        );
+        if (!fresh.length) return current;
+        return { ...current, watchItems: [...fresh, ...current.watchItems] };
+      });
+    },
+    [setData],
+  );
+
+  const updateWatchItem = useCallback(
+    (id: string, patch: Partial<WatchItem>) => {
+      setData((current) => ({
+        ...current,
+        watchItems: current.watchItems.map((item) =>
+          item.id === id ? { ...item, ...patch } : item,
+        ),
+      }));
+    },
+    [setData],
+  );
+
+  const removeWatchItem = useCallback(
+    (id: string) => {
+      setData((current) => ({
+        ...current,
+        watchItems: current.watchItems.filter((item) => item.id !== id),
+      }));
+    },
+    [setData],
+  );
+
+  /* ---------- Gestion Plus ---------- */
+
+  const addClient = useCallback(
+    (client: Client) => {
+      setData((current) => ({ ...current, clients: [...current.clients, client] }));
+    },
+    [setData],
+  );
+
+  const updateClient = useCallback(
+    (id: string, patch: Partial<Client>) => {
+      setData((current) => ({
+        ...current,
+        clients: current.clients.map((client) =>
+          client.id === id ? { ...client, ...patch } : client,
+        ),
+      }));
+    },
+    [setData],
+  );
+
+  const deleteClient = useCallback(
+    (id: string) => {
+      setData((current) => ({
+        ...current,
+        clients: current.clients.filter((client) => client.id !== id),
+        tasks: current.tasks.map((task) =>
+          task.clientId === id ? { ...task, clientId: undefined } : task,
+        ),
+      }));
+    },
+    [setData],
+  );
+
+  const addProduct = useCallback(
+    (product: Product) => {
+      setData((current) => ({ ...current, products: [...current.products, product] }));
+    },
+    [setData],
+  );
+
+  const updateProduct = useCallback(
+    (id: string, patch: Partial<Product>) => {
+      setData((current) => ({
+        ...current,
+        products: current.products.map((product) =>
+          product.id === id ? { ...product, ...patch } : product,
+        ),
+      }));
+    },
+    [setData],
+  );
+
+  const deleteProduct = useCallback(
+    (id: string) => {
+      setData((current) => ({
+        ...current,
+        products: current.products.filter((product) => product.id !== id),
+        tasks: current.tasks.map((task) =>
+          task.productId === id ? { ...task, productId: undefined } : task,
+        ),
+      }));
+    },
+    [setData],
+  );
+
+  const addQuote = useCallback(
+    (quote: Quote) => {
+      setData((current) => ({ ...current, quotes: [...current.quotes, quote] }));
+    },
+    [setData],
+  );
+
+  const updateQuote = useCallback(
+    (id: string, patch: Partial<Quote>) => {
+      setData((current) => ({
+        ...current,
+        quotes: current.quotes.map((quote) =>
+          quote.id === id ? { ...quote, ...patch } : quote,
+        ),
+      }));
+    },
+    [setData],
+  );
+
+  const deleteQuote = useCallback(
+    (id: string) => {
+      setData((current) => ({
+        ...current,
+        quotes: current.quotes.filter((quote) => quote.id !== id),
+        tasks: current.tasks.map((task) =>
+          task.quoteId === id ? { ...task, quoteId: undefined } : task,
+        ),
+      }));
+    },
+    [setData],
+  );
+
+  const updateQuoteLine = useCallback(
+    (quoteId: string, lineId: string, patch: Partial<QuoteLine>) => {
+      setData((current) => ({
+        ...current,
+        quotes: current.quotes.map((quote) =>
+          quote.id === quoteId
+            ? {
+                ...quote,
+                lines: quote.lines.map((line) =>
+                  line.id === lineId ? { ...line, ...patch } : line,
+                ),
+              }
+            : quote,
+        ),
+      }));
+    },
+    [setData],
+  );
+
   const openDeck = useCallback(
     (id: string) => {
       selectDeck(id);
@@ -718,6 +972,8 @@ export function WorkspaceApp() {
         budget: 0,
         deps: [],
         notes: "",
+        attachments: [],
+        updatedAt: Date.now(),
       };
       addTask(task);
       notify("Tâche ajoutée.");
@@ -827,6 +1083,7 @@ export function WorkspaceApp() {
     moveTask,
     updatePage,
     addPage,
+    addPageFromTemplate,
     deletePage,
     duplicatePage,
     addFormula,
@@ -836,6 +1093,7 @@ export function WorkspaceApp() {
     notify,
     openPalette,
     openPage,
+    openAttachment,
     mineOnly,
     setMineOnly,
     undo,
@@ -860,6 +1118,22 @@ export function WorkspaceApp() {
     deleteSlide,
     moveSlide,
     openDeck,
+    addWatchFeed,
+    removeWatchFeed,
+    addWatchItem,
+    addWatchItems,
+    updateWatchItem,
+    removeWatchItem,
+    addClient,
+    updateClient,
+    deleteClient,
+    addProduct,
+    updateProduct,
+    deleteProduct,
+    addQuote,
+    updateQuote,
+    deleteQuote,
+    updateQuoteLine,
   };
 
   const saveTask = (task: Task, isNew: boolean) => {
@@ -953,6 +1227,8 @@ export function WorkspaceApp() {
               {view === "docs" && <DocsView />}
               {view === "presentation" && <PresentationView />}
               {view === "charts" && <ChartsView />}
+              {view === "veille" && <WatchView />}
+              {view === "crm" && <CrmView />}
             </main>
 
             {view !== "docs" && view !== "table" && view !== "presentation" && (

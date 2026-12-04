@@ -2,10 +2,17 @@
 
 import { createContext, useContext } from "react";
 import type {
+  Attachment,
+  Client,
   FormulaField,
   Page,
+  Product,
+  Quote,
+  QuoteLine,
   Task,
   TaskStatus,
+  WatchFeed,
+  WatchItem,
   WorkspaceState,
 } from "@/lib/workspace-data";
 import type { Deck, Slide, SlideLayout } from "@/lib/presentation-data";
@@ -17,7 +24,9 @@ export type ViewId =
   | "table"
   | "docs"
   | "presentation"
-  | "charts";
+  | "charts"
+  | "veille"
+  | "crm";
 
 export type AccentId = "orange" | "blue" | "green" | "purple";
 
@@ -62,6 +71,7 @@ export interface WorkspaceContextValue {
   moveTask: (id: string, status: TaskStatus, beforeId?: string) => void;
   updatePage: (id: string, patch: Partial<Page>) => void;
   addPage: (title?: string) => string;
+  addPageFromTemplate: (template: Pick<Page, "title" | "emoji" | "html">) => string;
   deletePage: (id: string) => void;
   duplicatePage: (id: string) => void;
   addFormula: (formula: FormulaField) => void;
@@ -71,6 +81,7 @@ export interface WorkspaceContextValue {
   notify: (message: string) => void;
   openPalette: () => void;
   openPage: (id: string) => void;
+  openAttachment: (attachment: Attachment) => void;
   mineOnly: boolean;
   setMineOnly: (value: boolean) => void;
   undo: () => void;
@@ -99,6 +110,24 @@ export interface WorkspaceContextValue {
   deleteSlide: (deckId: string, slideId: string) => void;
   moveSlide: (deckId: string, from: number, to: number) => void;
   openDeck: (id: string) => void;
+  /* Veille & curation */
+  addWatchFeed: (feed: WatchFeed) => void;
+  removeWatchFeed: (id: string) => void;
+  addWatchItem: (item: WatchItem) => void;
+  addWatchItems: (items: WatchItem[]) => void;
+  updateWatchItem: (id: string, patch: Partial<WatchItem>) => void;
+  removeWatchItem: (id: string) => void;
+  /* Gestion Plus */
+  addClient: (client: Client) => void;
+  updateClient: (id: string, patch: Partial<Client>) => void;
+  deleteClient: (id: string) => void;
+  addProduct: (product: Product) => void;
+  updateProduct: (id: string, patch: Partial<Product>) => void;
+  deleteProduct: (id: string) => void;
+  addQuote: (quote: Quote) => void;
+  updateQuote: (id: string, patch: Partial<Quote>) => void;
+  deleteQuote: (id: string) => void;
+  updateQuoteLine: (quoteId: string, lineId: string, patch: Partial<QuoteLine>) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);

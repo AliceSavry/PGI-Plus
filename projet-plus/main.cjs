@@ -10,6 +10,7 @@ const icon = app.isPackaged ? path.join(site, 'icon.png') : path.join(__dirname,
 const policies = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
+  "connect-src 'self' https:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",

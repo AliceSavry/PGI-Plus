@@ -4,6 +4,9 @@ import "@/components/workspace/workspace.css";
 import "@/components/workspace/craft.css";
 import "@/components/workspace/deck.css";
 import "@/components/workspace/desktop.css";
+import "@/components/workspace/diagram.css";
+import "@/components/workspace/upgrade.css";
+import "@/components/workspace/pastel-glass.css";
 
 export const metadata: Metadata = {
   title: "Projet Plus — Gestion de projet",
