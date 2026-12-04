@@ -1,0 +1,111 @@
+name: Fabriquer Projet Plus
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: projet-plus-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-2022
+          - platform: mac
+            runner: macos-15
+          - platform: chromebook
+            runner: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: projet-plus
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: projet-plus/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - if: matrix.platform == 'windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: matrix.platform == 'windows'
+        name: Construire le MSI et son installateur autonome
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx --no-install electron-builder --win msi --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packaging/windows.py
+      - if: matrix.platform == 'mac'
+        name: Construire et vérifier le disque pour Mac Intel et Apple Silicon
+        run: |
+          npx --no-install electron-builder --mac dmg --universal --publish never
+          app=$(find dist -type d -name 'Projet Plus.app' -print -quit)
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
+          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/$executable"
+          codesign --verify --deep --strict "$app"
+          hdiutil verify dist/ProjetPlus-macOS.dmg
+      - if: matrix.platform == 'chromebook'
+        name: Construire le paquet pour Chromebook Intel, AMD et ARM
+        run: |
+          npx --no-install electron-builder --linux --dir --x64 --arm64 --publish never
+          bash packaging/chromebook.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projet-plus-${{ matrix.platform }}
+          path: projet-plus/dist/ProjetPlus-*
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    name: Préparer les téléchargements
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installateurs
+          pattern: projet-plus-*
+          merge-multiple: true
+      - name: Rassembler les installateurs et créer un brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' projet-plus/package.json)
+          tag="projet-plus-v$version"
+          cd installateurs
+          assets=(ProjetPlus-Windows-Setup.exe ProjetPlus-Windows-x64.msi ProjetPlus-macOS.dmg ProjetPlus-Chromebook-Autonome.deb)
+          sha256sum "${assets[@]}" > ProjetPlus-SHA256SUMS.txt
+          cat > notes.md <<'END'
+          Projet Plus s’ouvre désormais dans sa propre fenêtre et fonctionne hors connexion.
+
+          - **Mac Intel et Apple Silicon**. À partir de macOS 13 Ventura. Ouvrez le DMG et glissez Projet Plus dans Applications.
+          - **Windows Intel ou AMD 64 bits**. Ouvrez l’installateur EXE. Le MSI est également disponible.
+          - **Chromebook 64 bits**. Activez Linux, installez le fichier DEB, puis ouvrez Projet Plus dans les applications Linux.
+
+          Pour récupérer un projet enregistré dans la version qui s’ouvrait dans le navigateur, utilisez **Fichier → Exporter une copie**, puis **Fichier → Ouvrir un projet** dans l’application de bureau.
+
+          Les installateurs Windows et Mac ne disposent pas d’une signature éditeur reconnue. [Guide d’installation](https://alicesavry.github.io/PGI-Plus/#aide)
+          END
+          gh release create "$tag" "${assets[@]}" ProjetPlus-SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --title "Projet Plus $version — Application de bureau" --notes-file notes.md

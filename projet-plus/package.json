@@ -1,0 +1,40 @@
+{
+  "name": "projet-plus",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Espace de gestion de projet hors connexion",
+  "author": "PGI Plus",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --check main.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "fr.projetplus.app",
+    "productName": "Projet Plus",
+    "executableName": "projet-plus",
+    "files": ["main.cjs", "site/**"],
+    "npmRebuild": false,
+    "mac": {
+      "target": "dmg",
+      "artifactName": "ProjetPlus-macOS.dmg",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "minimumSystemVersion": "13.0",
+      "category": "public.app-category.productivity"
+    },
+    "win": { "target": "msi", "signAndEditExecutable": false },
+    "msi": {
+      "artifactName": "ProjetPlus-Windows-x64.msi",
+      "perMachine": false,
+      "upgradeCode": "5043B9E4-769E-5BDA-A6AE-8574532C4B40",
+      "createDesktopShortcut": false
+    },
+    "linux": { "category": "Office", "executableName": "projet-plus" }
+  }
+}
