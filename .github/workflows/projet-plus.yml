@@ -11,8 +11,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  interface:
+    if: github.ref == 'refs/heads/main'
+    name: Compiler l’interface locale
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: projet-plus/workspace
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: projet-plus/workspace/package-lock.json
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projet-plus-interface
+          path: projet-plus/workspace/out/
+          if-no-files-found: error
+
   build:
     if: github.ref == 'refs/heads/main'
+    needs: interface
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -38,6 +64,10 @@ jobs:
           cache-dependency-path: projet-plus/package-lock.json
       - run: npm ci
       - run: npm test
+      - uses: actions/download-artifact@v4
+        with:
+          name: projet-plus-interface
+          path: projet-plus/workspace/out
       - if: matrix.platform == 'windows'
         uses: actions/setup-python@v5
         with:
@@ -54,7 +84,10 @@ jobs:
         name: Construire et vérifier le disque pour Mac Intel et Apple Silicon
         run: |
           npx --no-install electron-builder --mac dmg --universal --publish never
-          app=$(find dist -type d -name 'Projet Plus.app' -print -quit)
+          apps=(dist/mac-universal/*.app)
+          test "${#apps[@]}" -eq 1
+          app="${apps[0]}"
+          test -d "$app"
           executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
           lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/$executable"
           codesign --verify --deep --strict "$app"
@@ -83,7 +116,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: installateurs
-          pattern: projet-plus-*
+          pattern: '{projet-plus-windows,projet-plus-mac,projet-plus-chromebook}'
           merge-multiple: true
       - name: Rassembler les installateurs et créer un brouillon
         env:

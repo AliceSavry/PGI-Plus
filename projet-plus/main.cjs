@@ -5,7 +5,8 @@ const { pathToFileURL } = require('node:url');
 const scheme = 'projet-plus';
 const host = 'espace';
 const workspace = `${scheme}://${host}/espace/`;
-const site = path.resolve(__dirname, 'site');
+const site = app.isPackaged ? path.join(process.resourcesPath, 'workspace') : path.join(__dirname, 'workspace', 'out');
+const icon = app.isPackaged ? path.join(site, 'icon.png') : path.join(__dirname, 'build', 'icon.png');
 const policies = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -24,8 +25,13 @@ protocol.registerSchemesAsPrivileged([{
 }]);
 
 function isLocal(url) {
+  if (!URL.canParse(url)) return false;
   const parsed = new URL(url);
   return parsed.protocol === `${scheme}:` && parsed.host === host && !parsed.username && !parsed.password;
+}
+
+function allowPermission(permission, url) {
+  return isLocal(url) && ['clipboard-sanitized-write', 'clipboard-read', 'fullscreen'].includes(permission);
 }
 
 async function serveWorkspace(request) {
@@ -52,7 +58,7 @@ const windowOptions = {
   minWidth: 700,
   minHeight: 450,
   title: 'Projet Plus',
-  icon: path.join(site, 'icon.png'),
+  icon,
   backgroundColor: '#ffffff',
   webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
 };
@@ -86,8 +92,15 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     protocol.handle(scheme, serveWorkspace);
-    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+      callback(details.isMainFrame && allowPermission(permission, details.requestingUrl));
+    });
+    session.defaultSession.setPermissionCheckHandler((_contents, permission, origin, details) => {
+      return details.isMainFrame && allowPermission(permission, details.requestingUrl ?? origin);
+    });
+    session.defaultSession.on('will-download', (_event, download) => {
+      download.setSaveDialogOptions({ title: 'Enregistrer le fichier', buttonLabel: 'Enregistrer' });
+    });
     Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([
       { label: 'Projet Plus', submenu: [
         { role: 'about', label: 'À propos de Projet Plus' },

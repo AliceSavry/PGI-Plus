@@ -6,6 +6,7 @@
   "author": "PGI Plus",
   "main": "main.cjs",
   "scripts": {
+    "build:interface": "npm --prefix workspace run build",
     "start": "electron .",
     "test": "node --check main.cjs"
   },
@@ -16,8 +17,11 @@
   "build": {
     "appId": "fr.projetplus.app",
     "productName": "Projet Plus",
-    "executableName": "projet-plus",
-    "files": ["main.cjs", "site/**"],
+    "files": ["main.cjs"],
+    "extraResources": [
+      { "from": "workspace/out", "to": "workspace" },
+      { "from": "build/icon.png", "to": "workspace/icon.png" }
+    ],
     "npmRebuild": false,
     "mac": {
       "target": "dmg",
