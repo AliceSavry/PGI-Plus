@@ -27,12 +27,17 @@ jobs:
           set -euo pipefail
           device=$(xcrun simctl list devices available --json | jq -er '[.devices[][] | select(.isAvailable and (.name | startswith("iPad")))][0].udid')
           briefcase create iOS --no-input
-          briefcase build iOS --no-input -d "$device"
+          project=$(find build/gestionplus/ios/xcode -type d -name '*.xcodeproj' -print -quit)
+          test -d "$project"
+          scheme=$(xcodebuild -list -json -project "$project" | jq -er '.project.schemes[0]')
+          xcodebuild -project "$project" -scheme "$scheme" -configuration Debug \
+            -sdk iphonesimulator -destination "id=$device" -derivedDataPath build/iPad \
+            CODE_SIGNING_ALLOWED=NO build
           printf 'IPAD_SIMULATOR=%s\n' "$device" >> "$GITHUB_ENV"
       - name: Ouvrir l’application dans le simulateur iPad
         run: |
           set -euo pipefail
-          bundle=$(find build -type d -name 'Gestion Plus.app' -print -quit)
+          bundle=$(find build/iPad/Build/Products -type d -name '*.app' -print -quit)
           test -d "$bundle"
           identifier=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Info.plist")
           xcrun simctl boot "$IPAD_SIMULATOR" || xcrun simctl list devices booted | grep -F "$IPAD_SIMULATOR"
