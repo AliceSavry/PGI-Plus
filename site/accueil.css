@@ -75,6 +75,11 @@ li + li { margin-top: .35rem; }
 .notification-help { display: block; margin-top: .7rem; }
 .footer { display: flex; gap: .65rem 1.4rem; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); padding-block: 1.3rem 2rem; }
 .footer a { font-size: .9rem; }
+.privacy { max-width: 52rem; }
+.privacy h1 { margin: 0 0 .8rem; font-size: clamp(2.15rem, 6vw, 3.75rem); line-height: 1.08; }
+.privacy-intro { color: var(--muted); margin-bottom: 1.35rem; }
+.privacy .card { display: grid; gap: .75rem; margin-block: 1rem; }
+.privacy h2 { font-size: clamp(1.25rem, 3vw, 1.55rem); letter-spacing: -.025em; }
 @media (max-width: 52rem) { .hero-inner, .support { grid-template-columns: 1fr; } }
 @media (max-width: 30rem) { .wrap { width: calc(100% - 2rem); } nav { gap: .55rem 1rem; } .top-inner { gap: .5rem 1rem; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

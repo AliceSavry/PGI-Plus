@@ -89,7 +89,7 @@ jobs:
           app="${apps[0]}"
           test -d "$app"
           executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
-          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/$executable"
+          lipo "$app/Contents/MacOS/$executable" -verify_arch x86_64 arm64
           codesign --verify --deep --strict "$app"
           hdiutil verify dist/ProjetPlus-macOS.dmg
       - if: matrix.platform == 'chromebook'
