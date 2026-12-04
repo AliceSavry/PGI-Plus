@@ -1,0 +1,35 @@
+{
+  "source": "Diagnostic_Risque_Qualite_3.4.xlsx",
+  "sha256": "9cbfac55058254a01f0764f4393c42828b8e7c13f539b5e7d32e2fe225814bd9",
+  "method": "Lists read from the OOXML dataValidation and cell values (no native code); addresses are Sheet!Range.",
+  "question_statuses": {
+    "address": "'Audit qualité'!V2:V7",
+    "validation": "'Audit qualité'!D7:D131",
+    "values": [
+      "Conforme",
+      "NC mineure",
+      "NC majeure",
+      "Amélioration",
+      "Non évalué",
+      "Non applicable"
+    ]
+  },
+  "action_statuses": {
+    "address": "'Actions qualité'!F7:F16",
+    "values": [
+      "À faire",
+      "En cours",
+      "Réalisée"
+    ]
+  },
+  "validation_error": {
+    "title": "Choix invalide",
+    "message": "Choisir une valeur de la liste.",
+    "addresses": [
+      "'Audit qualité'!D7:D131",
+      "'Actions qualité'!A7:A16",
+      "'Actions qualité'!F7:F16",
+      "'Consignes'!B10:B13"
+    ]
+  }
+}

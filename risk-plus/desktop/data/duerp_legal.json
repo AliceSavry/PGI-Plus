@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "checked_on": "27/11/2026",
+  "disclaimer": "Risk Plus aide à préparer et à suivre le DUERP. Il ne remplace ni l'évaluation réelle des risques sur le terrain, ni l'avis du service de prévention et de santé au travail, ni un conseil juridique. Vérifiez toujours la version en vigueur des textes.",
+  "thresholds": {
+    "cse": 11,
+    "annual_update": 11,
+    "pap": 50,
+    "retention_years": 40,
+    "portal_from": 150
+  },
+  "severity_bands": [
+    {"label": "Faible", "min": 1, "max": 4, "fg": "#15803d", "bg": "#dcfce7", "bar": "#1B9A68"},
+    {"label": "Modéré", "min": 5, "max": 9, "fg": "#a16207", "bg": "#fef9c3", "bar": "#eab308"},
+    {"label": "Élevé", "min": 10, "max": 14, "fg": "#c2410c", "bg": "#ffedd5", "bar": "#F5821F"},
+    {"label": "Critique", "min": 15, "max": 25, "fg": "#991b1b", "bg": "#fee2e2", "bar": "#D64545"}
+  ],
+  "principles": [
+    {"key": "eviter", "number": "1", "label": "Éviter les risques", "hint": "Supprimer le danger ou l'exposition au danger."},
+    {"key": "evaluer", "number": "2", "label": "Évaluer les risques qui ne peuvent pas être évités", "hint": "Apprécier l'exposition et l'importance du risque pour prioriser les actions."},
+    {"key": "source", "number": "3", "label": "Combattre les risques à la source", "hint": "Intégrer la prévention le plus en amont possible, dès la conception."},
+    {"key": "adapter", "number": "4", "label": "Adapter le travail à l'homme", "hint": "Concevoir les postes, les équipements et les méthodes pour limiter les effets sur la santé."},
+    {"key": "technique", "number": "5", "label": "Tenir compte de l'évolution de la technique", "hint": "Adapter la prévention aux évolutions techniques et organisationnelles."},
+    {"key": "remplacer", "number": "6", "label": "Remplacer ce qui est dangereux par ce qui l'est moins", "hint": "Choisir un produit ou un procédé présentant moins de dangers."},
+    {"key": "planifier", "number": "7", "label": "Planifier la prévention", "hint": "Intégrer technique, organisation, conditions de travail, relations sociales et environnement."},
+    {"key": "collectif", "number": "8", "label": "Prioriser la protection collective", "hint": "Utiliser l'équipement de protection individuelle en complément si nécessaire."},
+    {"key": "instructions", "number": "9", "label": "Donner les instructions appropriées", "hint": "Former et informer les travailleurs sur les risques et les mesures de prévention."}
+  ],
+  "sources": [
+    {
+      "id": "L4121-1",
+      "label": "Obligation de sécurité de l'employeur",
+      "article": "L4121-1",
+      "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000035640828",
+      "summary": "L'employeur prend les mesures nécessaires pour assurer la sécurité et protéger la santé physique et mentale des travailleurs : actions de prévention, information et formation, organisation et moyens adaptés."
+    },
+    {
+      "id": "L4121-2",
+      "label": "Neuf principes généraux de prévention",
+      "article": "L4121-2",
+      "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033019913",
+      "summary": "Éviter, évaluer, combattre à la source, adapter le travail, tenir compte de la technique, remplacer le dangereux, planifier, prioriser le collectif, donner les instructions."
+    },
+    {
+      "id": "L4121-3",
+      "label": "Évaluation des risques et consultation du CSE",
+      "article": "L4121-3",
+      "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043893923",
+      "summary": "L'employeur évalue les risques en tenant compte de l'impact différencié selon le sexe. Le CSE et sa commission SSCT, le salarié compétent et le service de prévention et de santé au travail contribuent à l'évaluation. Le CSE est consulté sur le DUERP et ses mises à jour."
+    },
+    {
+      "id": "L4121-3-1",
+      "label": "Contenu, actions, programme annuel et conservation",
+      "article": "L4121-3-1",
+      "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043893919",
+      "summary": "Le DUERP répertorie tous les risques et assure la traçabilité collective. À partir de 50 salariés, un programme annuel détaille les mesures, leurs conditions d'exécution, les indicateurs de résultat, l'estimation du coût, les ressources et le calendrier. En dessous de 50, les actions de prévention et de protection sont consignées dans le DUERP. Les versions sont conservées au moins 40 ans."
+    },
+    {
+      "id": "R4121-1",
+      "label": "Inventaire par unité de travail",
+      "article": "R4121-1",
+      "url": "https://code.travail.gouv.fr/code-du-travail/r4121-1",
+      "summary": "L'employeur transcrit et met à jour les résultats de l'évaluation. L'inventaire couvre chaque unité de travail, y compris les risques liés aux ambiances thermiques."
+    },
+    {
+      "id": "R4121-1-1",
+      "label": "Annexe expositions professionnelles",
+      "article": "R4121-1-1",
+      "url": "https://code.travail.gouv.fr/code-du-travail/r4121-1-1",
+      "summary": "L'employeur consigne en annexe du DUERP les données collectives utiles à l'évaluation des expositions individuelles aux facteurs de risques professionnels et la proportion de salariés exposés au-delà des seuils."
+    },
+    {
+      "id": "R4121-2",
+      "label": "Mise à jour du DUERP",
+      "article": "R4121-2",
+      "url": "https://code.travail.gouv.fr/code-du-travail/r4121-2",
+      "summary": "Mise à jour au moins chaque année dans les entreprises d'au moins 11 salariés, lors de toute décision d'aménagement importante et lorsqu'une information supplémentaire intéressant un risque est portée à la connaissance de l'employeur. Les actions ou le programme sont mis à jour en même temps si nécessaire."
+    },
+    {
+      "id": "R4121-3",
+      "label": "Rapport annuel du CSE",
+      "article": "R4121-3",
+      "url": "https://code.travail.gouv.fr/code-du-travail/r4121-3",
+      "summary": "Dans les établissements dotés d'un CSE, le DUERP sert à établir le rapport annuel prévu à l'article L2312-27."
+    },
+    {
+      "id": "R4121-4",
+      "label": "Conservation 40 ans et accès",
+      "article": "R4121-4",
+      "url": "https://code.travail.gouv.fr/code-du-travail/r4121-4",
+      "summary": "Le DUERP et ses versions antérieures sont tenus pendant 40 ans à la disposition des travailleurs, anciens travailleurs, CSE, service de prévention et de santé au travail, inspection du travail et organismes de sécurité sociale. Un avis indique les modalités d'accès et est affiché dans les lieux de travail."
+    },
+    {
+      "id": "F35360",
+      "label": "Fiche pratique DUERP",
+      "article": "Service-Public Entreprendre F35360",
+      "url": "https://entreprendre.service-public.gouv.fr/vosdroits/F35360",
+      "summary": "Fiche officielle mise à jour en 2026 : DUERP obligatoire dès le premier salarié, pas de modèle imposé, mise à jour annuelle à partir de 11 salariés, programme annuel à partir de 50, conservation 40 ans."
+    },
+    {
+      "id": "A18908",
+      "label": "Sanctions des manquements au DUERP",
+      "article": "Loi n° 2026-534 du 25 juin 2026, article 48",
+      "url": "https://entreprendre.service-public.gouv.fr/actualites/A18908",
+      "summary": "Depuis 2026, le défaut de DUERP peut être sanctionné par une amende pénale et par un avertissement ou une amende administrative de l'inspection du travail."
+    }
+  ]
+}

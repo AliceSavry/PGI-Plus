@@ -1,0 +1,1002 @@
+[
+ {
+  "code": "Q01",
+  "theme": "Tronc commun",
+  "question": "Q01 — Les activités et les principaux enjeux de l’entreprise sont-ils connus ?",
+  "tip": "Demander au tuteur quelles activités sont réalisées et quels problèmes ou changements peuvent les affecter. Consulter une présentation de l’entreprise, si elle existe.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q02",
+  "theme": "Tronc commun",
+  "question": "Q02 — Les attentes des clients, salariés et autres personnes concernées sont-elles identifiées ?",
+  "tip": "Demander un exemple d’attente importante et comment l’entreprise en tient compte. Chercher un contrat, une demande ou un échange concret.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q03",
+  "theme": "Tronc commun",
+  "question": "Q03 — Les salariés savent-ils qui est responsable de quoi ?",
+  "tip": "Interroger deux personnes sur les responsabilités et les contacts en cas de problème. Observer l’organisation réelle ; consulter un organigramme s’il existe.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q04",
+  "theme": "Tronc commun",
+  "question": "Q04 — La direction exprime-t-elle des priorités en matière de qualité, de sécurité ou d’environnement ?",
+  "tip": "Demander un exemple de priorité et de décision récente. Repérer un engagement écrit ou une consigne expliquée aux salariés.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q05",
+  "theme": "Tronc commun",
+  "question": "Q05 — Les salariés reçoivent-ils les informations et les compétences nécessaires à leur travail ?",
+  "tip": "Interroger une personne sur son accueil ou sa formation. Observer comment elle obtient les informations utiles et vérifier un exemple d’accompagnement.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q06",
+  "theme": "Tronc commun",
+  "question": "Q06 — Les problèmes et les idées d’amélioration peuvent-ils être signalés ?",
+  "tip": "Demander comment un salarié signale un problème, qui répond et ce qui a été fait dans un cas récent. Un échange oral précis peut constituer une observation.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q07",
+  "theme": "Tronc commun",
+  "question": "Q07 — Les améliorations décidées ont-elles un responsable et un délai ?",
+  "tip": "Choisir une action récente. Demander ce qui doit être fait, qui s’en charge et pour quand. Chercher un planning ou un suivi, même simple.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q08",
+  "theme": "Tronc commun",
+  "question": "Q08 — L’entreprise vérifie-t-elle que les améliorations ont été efficaces ?",
+  "tip": "Demander ce qui a changé après une action. Comparer un résultat avant et après, ou examiner un exemple montrant que le problème ne se reproduit plus.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q09",
+  "theme": "Tronc commun",
+  "question": "Q09 — Le périmètre du diagnostic est-il clairement défini ?",
+  "tip": "Demander quelles activités, quels sites et quelles personnes sont concernés. Vérifier un exemple de situation incluse ou exclue.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q10",
+  "theme": "Tronc commun",
+  "question": "Q10 — Les principales étapes de fonctionnement ont-elles un responsable identifié ?",
+  "tip": "Suivre une activité de son début à sa fin et demander qui prend les décisions à chaque étape.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q11",
+  "theme": "Tronc commun",
+  "question": "Q11 — Les échanges entre services permettent-ils de transmettre les informations utiles ?",
+  "tip": "Suivre une transmission récente entre deux personnes ou services. Vérifier ce que reçoit la personne suivante.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q12",
+  "theme": "Tronc commun",
+  "question": "Q12 — Les risques et les opportunités sont-ils examinés avant une décision importante ?",
+  "tip": "Choisir un projet récent. Demander quels problèmes et quels bénéfices ont été envisagés avant de décider.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q13",
+  "theme": "Tronc commun",
+  "question": "Q13 — Les objectifs annoncés sont-ils suffisamment précis pour être suivis ?",
+  "tip": "Demander un objectif concret, son résultat attendu et la façon de savoir s’il est atteint.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q14",
+  "theme": "Tronc commun",
+  "question": "Q14 — Les moyens nécessaires aux objectifs sont-ils prévus ?",
+  "tip": "Choisir un objectif et demander quel temps, quel budget ou quel matériel lui est consacré.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q15",
+  "theme": "Tronc commun",
+  "question": "Q15 — Les personnes concernées comprennent-elles les objectifs qui les touchent ?",
+  "tip": "Interroger un salarié sur une priorité de son travail et sur ce qui lui est demandé pour y contribuer.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q16",
+  "theme": "Tronc commun",
+  "question": "Q16 — Les remplacements et les absences sont-ils anticipés pour les activités importantes ?",
+  "tip": "Demander comment une tâche essentielle continue lorsque son responsable est absent. Examiner un cas réel.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q17",
+  "theme": "Tronc commun",
+  "question": "Q17 — Les connaissances utiles sont-elles transmises lorsqu’une personne change de poste ?",
+  "tip": "Demander comment un départ ou un remplacement a été préparé. Chercher un passage de consignes ou un accompagnement.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q18",
+  "theme": "Tronc commun",
+  "question": "Q18 — Les informations importantes sont-elles facilement accessibles aux bonnes personnes ?",
+  "tip": "Demander à une personne de retrouver une information nécessaire à son travail et observer sa démarche.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q19",
+  "theme": "Tronc commun",
+  "question": "Q19 — Les anciennes consignes sont-elles repérées pour éviter leur utilisation ?",
+  "tip": "Comparer deux versions d’une consigne si elles existent. Demander comment les personnes reconnaissent celle à utiliser.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q20",
+  "theme": "Tronc commun",
+  "question": "Q20 — Les informations sensibles sont-elles protégées selon leur usage ?",
+  "tip": "Demander comment sont gérés les accès et les échanges. Observer les règles de rangement sans consulter de données confidentielles.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q21",
+  "theme": "Tronc commun",
+  "question": "Q21 — Les obligations qui concernent le domaine étudié sont-elles connues du responsable ?",
+  "tip": "Demander qui recherche les obligations et comment une nouveauté est portée à la connaissance des personnes concernées.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q22",
+  "theme": "Tronc commun",
+  "question": "Q22 — Les contrôles prévus sont-ils réalisés avec une fréquence adaptée ?",
+  "tip": "Choisir un contrôle important. Demander quand il est effectué et examiner un exemple de réalisation.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q23",
+  "theme": "Tronc commun",
+  "question": "Q23 — Les résultats suivis reposent-ils sur des informations fiables ?",
+  "tip": "Choisir un indicateur. Demander d’où viennent les données et vérifier un calcul sur un exemple accessible.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "Conforme"
+ },
+ {
+  "code": "Q24",
+  "theme": "Tronc commun",
+  "question": "Q24 — Les causes d’un problème sont-elles recherchées avant de décider une action ?",
+  "tip": "Reprendre un problème récent et demander comment l’entreprise a distingué le symptôme de ses causes.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "NC mineure"
+ },
+ {
+  "code": "Q25",
+  "theme": "Tronc commun",
+  "question": "Q25 — La direction réexamine-t-elle régulièrement les priorités et les résultats ?",
+  "tip": "Demander quand le dernier bilan a eu lieu et quelle décision a été prise à partir des résultats et des difficultés.",
+  "frameworks": "ISO 9001 / ISO 14001 / ISO 45001 ; MASE",
+  "default_status": "NC mineure"
+ },
+ {
+  "code": "Q26",
+  "theme": "Qualité",
+  "question": "Q26 — Les besoins du client sont-ils vérifiés avant de s’engager ?",
+  "tip": "Examiner un devis, une commande ou un dossier client. Demander comment les besoins particuliers et la capacité à répondre sont vérifiés.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q27",
+  "theme": "Qualité",
+  "question": "Q27 — Les modifications demandées par le client sont-elles prises en compte ?",
+  "tip": "Suivre une modification récente : qui l’a reçue, qui a été informé et comment l’erreur a été évitée ?",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q28",
+  "theme": "Qualité",
+  "question": "Q28 — Les étapes importantes du travail sont-elles connues des personnes concernées ?",
+  "tip": "Observer une tâche et demander comment elle s’enchaîne avec le travail des autres. Chercher une explication, une consigne ou un schéma.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q29",
+  "theme": "Qualité",
+  "question": "Q29 — Les informations utilisées sont-elles correctes et à jour ?",
+  "tip": "Regarder un modèle, un document, un prix ou une instruction utilisé au travail. Demander comment une modification est diffusée.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q30",
+  "theme": "Qualité",
+  "question": "Q30 — Le travail est-il vérifié avant livraison ou fin de prestation ?",
+  "tip": "Choisir un produit, un dossier ou une prestation. Demander qui vérifie et quels critères sont utilisés ; chercher une trace du contrôle si elle est prévue.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q31",
+  "theme": "Qualité",
+  "question": "Q31 — Les erreurs ou les résultats non conformes sont-ils repérés et traités ?",
+  "tip": "Demander un exemple récent d’erreur. Observer comment elle a été corrigée et comment une livraison incorrecte a été évitée.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q32",
+  "theme": "Qualité",
+  "question": "Q32 — Les fournisseurs sont-ils choisis et suivis selon des critères adaptés ?",
+  "tip": "Interroger la personne qui achète. Demander un exemple de choix, de contrôle de réception ou de suivi d’un fournisseur défaillant.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q33",
+  "theme": "Qualité",
+  "question": "Q33 — Les attentes sont-elles clairement communiquées aux fournisseurs ?",
+  "tip": "Examiner une commande, un contrat ou un échange précisant les caractéristiques, les délais et les contrôles attendus.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q34",
+  "theme": "Qualité",
+  "question": "Q34 — Les équipements nécessaires au travail sont-ils entretenus et adaptés ?",
+  "tip": "Repérer un équipement important. Demander comment son entretien et sa disponibilité sont assurés ; examiner un exemple de panne traitée.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q35",
+  "theme": "Qualité",
+  "question": "Q35 — Les réclamations des clients sont-elles enregistrées et traitées ?",
+  "tip": "Suivre une réclamation récente : réception, responsable, réponse et délai. Comparer la pratique habituelle avec les traces disponibles.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q36",
+  "theme": "Qualité",
+  "question": "Q36 — La satisfaction des clients est-elle recherchée et utilisée ?",
+  "tip": "Chercher des avis, un questionnaire, des échanges ou des retours clients. Demander quelle décision a été prise à partir de ces informations.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q37",
+  "theme": "Qualité",
+  "question": "Q37 — L’entreprise suit-elle des résultats pour améliorer la qualité du travail ?",
+  "tip": "Chercher un résultat suivi : erreurs, retours, délais, réclamations… Demander comment il est calculé et ce qui se passe lorsqu’il se dégrade.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q38",
+  "theme": "Qualité",
+  "question": "Q38 — Les délais promis au client sont-ils réalistes et suivis ?",
+  "tip": "Choisir une commande et comparer le délai annoncé, le planning et la date réelle de réalisation.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q39",
+  "theme": "Qualité",
+  "question": "Q39 — Les informations du client sont-elles correctement transmises aux personnes qui réalisent le travail ?",
+  "tip": "Suivre un dossier depuis sa réception jusqu’à sa réalisation et vérifier une exigence particulière.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q40",
+  "theme": "Qualité",
+  "question": "Q40 — Les critères d’acceptation du produit ou de la prestation sont-ils connus ?",
+  "tip": "Demander ce qui permet de dire qu’un résultat est acceptable. Comparer la réponse avec un contrat ou une attente précise du client.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q41",
+  "theme": "Qualité",
+  "question": "Q41 — Les dossiers et les produits peuvent-ils être identifiés lorsque cela est nécessaire ?",
+  "tip": "Choisir un dossier ou un produit et demander comment il est retrouvé et distingué des autres.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q42",
+  "theme": "Qualité",
+  "question": "Q42 — Les biens confiés par les clients sont-ils préservés ?",
+  "tip": "Repérer un matériel ou une information confiée. Demander comment l’entreprise évite sa perte, sa détérioration ou son mauvais usage.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q43",
+  "theme": "Qualité",
+  "question": "Q43 — Le stockage et le transport préservent-ils la qualité des produits ?",
+  "tip": "Observer un stockage ou une expédition et demander quels dommages sont évités par les précautions prises.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q44",
+  "theme": "Qualité",
+  "question": "Q44 — Les outils de mesure donnent-ils des résultats suffisamment fiables ?",
+  "tip": "Choisir un outil utilisé pour accepter un résultat. Demander comment son état et sa précision sont vérifiés, si cela s’applique.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q45",
+  "theme": "Qualité",
+  "question": "Q45 — Les prestations confiées à un intervenant extérieur sont-elles vérifiées ?",
+  "tip": "Choisir une prestation achetée et demander comment le résultat reçu est comparé aux attentes de l’entreprise.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q46",
+  "theme": "Qualité",
+  "question": "Q46 — Les nouveaux produits ou services sont-ils vérifiés avant leur lancement ?",
+  "tip": "Demander un exemple de nouveauté et rechercher un essai, une validation ou un retour d’utilisateur avant sa généralisation.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q47",
+  "theme": "Qualité",
+  "question": "Q47 — Les autorisations de livraison ou de clôture d’un dossier sont-elles claires ?",
+  "tip": "Demander qui décide que le travail peut être remis au client et vérifier un exemple de cette décision.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q48",
+  "theme": "Qualité",
+  "question": "Q48 — Les retards ou les difficultés sont-ils communiqués au client en temps utile ?",
+  "tip": "Suivre un retard récent. Demander quand le client a été informé et quelle solution lui a été proposée.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q49",
+  "theme": "Qualité",
+  "question": "Q49 — Les réclamations récurrentes conduisent-elles à revoir la manière de travailler ?",
+  "tip": "Comparer plusieurs réclamations similaires et rechercher une modification du fonctionnement pour éviter leur répétition.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q50",
+  "theme": "Qualité",
+  "question": "Q50 — La qualité reste-t-elle maîtrisée lorsque la charge de travail augmente ?",
+  "tip": "Demander comment une période de forte activité a été gérée et quels contrôles ont été maintenus.",
+  "frameworks": "ISO 9001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q51",
+  "theme": "Environnement",
+  "question": "Q51 — Les principaux impacts environnementaux de l’activité sont-ils identifiés ?",
+  "tip": "Observer l’activité avec le tuteur : déchets, consommations, rejets, bruit, transport… Demander lesquels sont considérés comme importants.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q52",
+  "theme": "Environnement",
+  "question": "Q52 — Les situations pouvant provoquer une pollution sont-elles connues ?",
+  "tip": "Demander un scénario de fuite, rejet ou déversement. Vérifier que les personnes concernées savent le reconnaître.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q53",
+  "theme": "Environnement",
+  "question": "Q53 — Les règles environnementales applicables à l’activité sont-elles recherchées ?",
+  "tip": "Demander au responsable comment il connaît les obligations concernant les déchets, rejets ou installations. Examiner une source ou un document réellement applicable.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q54",
+  "theme": "Environnement",
+  "question": "Q54 — Les déchets sont-ils séparés et stockés de façon adaptée ?",
+  "tip": "Observer les bacs et zones de stockage. Demander quelles consignes sont utilisées et vérifier une situation concrète.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q55",
+  "theme": "Environnement",
+  "question": "Q55 — Le devenir des déchets est-il connu et vérifiable ?",
+  "tip": "Demander qui enlève les déchets et vers quelles filières. Chercher un justificatif adapté au type de déchet, sans supposer que tous les déchets exigent la même trace.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q56",
+  "theme": "Environnement",
+  "question": "Q56 — Les produits pouvant polluer sont-ils stockés et utilisés avec précaution ?",
+  "tip": "Observer un stockage et demander comment sont évitées les fuites et incompatibilités. Chercher les informations utiles sur les produits concernés.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q57",
+  "theme": "Environnement",
+  "question": "Q57 — Les consommations d’eau sont-elles suivies lorsque cela est pertinent ?",
+  "tip": "Chercher un relevé ou une facture. Demander si une hausse inhabituelle ou une fuite a déjà entraîné une action.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q58",
+  "theme": "Environnement",
+  "question": "Q58 — Les consommations d’énergie sont-elles suivies et maîtrisées ?",
+  "tip": "Examiner une facture ou un indicateur. Demander une action concrète de réduction et vérifier son effet lorsque l’information est disponible.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q59",
+  "theme": "Environnement",
+  "question": "Q59 — Les rejets et les nuisances pertinents sont-ils pris en compte ?",
+  "tip": "Demander s’il existe des rejets, du bruit, des odeurs ou des émissions à surveiller. Chercher un contrôle ou le traitement d’une plainte.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q60",
+  "theme": "Environnement",
+  "question": "Q60 — Les personnes savent-elles réagir en cas de pollution accidentelle ?",
+  "tip": "Demander quoi faire et qui prévenir. Repérer une consigne, un moyen de confinement ou un matériel adapté aux scénarios de l’entreprise.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q61",
+  "theme": "Environnement",
+  "question": "Q61 — Les achats et les prestations tiennent-ils compte d’enjeux environnementaux utiles ?",
+  "tip": "Choisir un achat ou une prestation. Demander si la consommation, le conditionnement, le transport ou la fin de vie ont été pris en compte.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q62",
+  "theme": "Environnement",
+  "question": "Q62 — Les actions environnementales donnent-elles lieu à un suivi des résultats ?",
+  "tip": "Choisir une action : tri, consommation, réduction des rejets… Comparer les résultats disponibles et demander comment ils sont examinés.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q63",
+  "theme": "Environnement",
+  "question": "Q63 — Les impacts environnementaux sont-ils hiérarchisés selon leur importance ?",
+  "tip": "Choisir deux impacts et demander pourquoi l’un est traité en priorité : volume, gravité, fréquence ou situation locale.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q64",
+  "theme": "Environnement",
+  "question": "Q64 — Les impacts liés aux étapes avant et après l’activité sont-ils pris en compte ?",
+  "tip": "Suivre un produit de son achat à sa fin de vie et demander sur quelles étapes l’entreprise peut agir.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q65",
+  "theme": "Environnement",
+  "question": "Q65 — Les objectifs environnementaux portent-ils sur les impacts importants ?",
+  "tip": "Comparer une priorité environnementale avec les principaux impacts identifiés et demander le résultat recherché.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q66",
+  "theme": "Environnement",
+  "question": "Q66 — Les emballages sont-ils limités ou réutilisés lorsque cela est possible ?",
+  "tip": "Observer une réception ou une expédition et demander un exemple de réduction ou de réemploi.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q67",
+  "theme": "Environnement",
+  "question": "Q67 — Les déchets dangereux sont-ils distingués des autres déchets ?",
+  "tip": "Demander quels déchets nécessitent des précautions particulières et observer leur identification et leur stockage.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q68",
+  "theme": "Environnement",
+  "question": "Q68 — Les salariés connaissent-ils les gestes environnementaux liés à leur poste ?",
+  "tip": "Interroger une personne sur le tri, les consommations ou les rejets de son activité et observer une pratique.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q69",
+  "theme": "Environnement",
+  "question": "Q69 — Les intervenants extérieurs reçoivent-ils les consignes environnementales utiles ?",
+  "tip": "Choisir une intervention récente et demander quelles consignes ont été transmises et comment leur application est vérifiée.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q70",
+  "theme": "Environnement",
+  "question": "Q70 — Les équipements pouvant provoquer une fuite sont-ils entretenus ?",
+  "tip": "Repérer un équipement concerné et demander quel entretien permet d’éviter une fuite ou un rejet accidentel.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q71",
+  "theme": "Environnement",
+  "question": "Q71 — Les anomalies de consommation donnent-elles lieu à une recherche de cause ?",
+  "tip": "Choisir une hausse d’eau ou d’énergie et demander comment l’entreprise a vérifié s’il s’agissait d’une fuite, d’un usage ou d’un changement d’activité.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q72",
+  "theme": "Environnement",
+  "question": "Q72 — Les déplacements et les transports font-ils l’objet d’améliorations pertinentes ?",
+  "tip": "Demander comment sont organisées les tournées ou les déplacements et chercher une action évitant des trajets inutiles.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q73",
+  "theme": "Environnement",
+  "question": "Q73 — Les situations d’urgence environnementale font-elles l’objet d’un exercice ou d’une vérification ?",
+  "tip": "Demander comment l’entreprise vérifie que sa réaction à une fuite serait efficace, sans déclencher ni simuler une situation dangereuse.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q74",
+  "theme": "Environnement",
+  "question": "Q74 — Le respect des obligations environnementales est-il vérifié ?",
+  "tip": "Choisir une obligation identifiée avec le responsable et rechercher comment il vérifie qu’elle est effectivement respectée.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q75",
+  "theme": "Environnement",
+  "question": "Q75 — Les incidents environnementaux conduisent-ils à améliorer les pratiques ?",
+  "tip": "Demander un exemple de déversement ou de nuisance et vérifier les mesures prises pour éviter sa répétition.",
+  "frameworks": "ISO 14001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q76",
+  "theme": "Santé et sécurité",
+  "question": "Q76 — Les dangers des tâches courantes et occasionnelles sont-ils identifiés ?",
+  "tip": "Observer une activité avec l’accord du responsable. Interroger un salarié sur les dangers et consulter l’évaluation des risques disponible.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q77",
+  "theme": "Santé et sécurité",
+  "question": "Q77 — L’évaluation des risques est-elle revue lorsque le travail change ?",
+  "tip": "Demander un exemple de nouveau matériel, de changement de tâche ou d’incident et vérifier si les risques ont été réexaminés.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q78",
+  "theme": "Santé et sécurité",
+  "question": "Q78 — Les salariés sont-ils consultés sur les risques et les mesures de prévention ?",
+  "tip": "Demander comment leur avis est recueilli. Chercher un exemple où leur proposition a été examinée ou prise en compte.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q79",
+  "theme": "Santé et sécurité",
+  "question": "Q79 — Les protections collectives et la réduction des dangers sont-elles recherchées ?",
+  "tip": "Choisir un danger identifié. Demander quelles solutions ont été envisagées avant de compter uniquement sur les équipements individuels.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q80",
+  "theme": "Santé et sécurité",
+  "question": "Q80 — Les protections individuelles nécessaires sont-elles adaptées et utilisées ?",
+  "tip": "Observer une situation de travail. Demander comment les équipements sont choisis, entretenus et remplacés.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q81",
+  "theme": "Santé et sécurité",
+  "question": "Q81 — Les salariés sont-ils formés et autorisés pour les tâches qui le nécessitent ?",
+  "tip": "Choisir une tâche concernée. Vérifier une formation, un accompagnement ou une autorisation adaptée, avec le responsable.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q82",
+  "theme": "Santé et sécurité",
+  "question": "Q82 — Les risques liés aux produits chimiques sont-ils pris en compte ?",
+  "tip": "Repérer un produit utilisé. Chercher ses informations de sécurité et demander comment les expositions sont évitées ou réduites.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q83",
+  "theme": "Santé et sécurité",
+  "question": "Q83 — Les efforts physiques et les contraintes de poste sont-ils examinés ?",
+  "tip": "Observer une manutention ou un poste répétitif. Demander aux personnes concernées quelles difficultés existent et quels moyens sont utilisés.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q84",
+  "theme": "Santé et sécurité",
+  "question": "Q84 — Les difficultés liées à la charge de travail et à l’organisation peuvent-elles être signalées ?",
+  "tip": "Interroger le tuteur sur le traitement des alertes et des surcharges. Utiliser des exemples anonymisés et des informations collectives.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q85",
+  "theme": "Santé et sécurité",
+  "question": "Q85 — Les risques de circulation et d’intervention de personnes extérieures sont-ils maîtrisés ?",
+  "tip": "Observer les déplacements et demander comment sont coordonnés les intervenants, livraisons ou travaux extérieurs.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q86",
+  "theme": "Santé et sécurité",
+  "question": "Q86 — L’organisation des secours et des urgences est-elle connue ?",
+  "tip": "Demander qui prévenir et comment réagir. Repérer les consignes et moyens de secours adaptés à l’activité.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q87",
+  "theme": "Santé et sécurité",
+  "question": "Q87 — Les accidents et presque-accidents sont-ils analysés pour éviter leur répétition ?",
+  "tip": "Demander un exemple anonymisé d’événement. Chercher les causes recherchées, les mesures prises et leur suivi.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q88",
+  "theme": "Santé et sécurité",
+  "question": "Q88 — Les tâches peu fréquentes sont-elles préparées en tenant compte de leurs dangers ?",
+  "tip": "Choisir un nettoyage, une maintenance ou une intervention inhabituelle et demander comment les risques sont examinés.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q89",
+  "theme": "Santé et sécurité",
+  "question": "Q89 — Les risques sont-ils hiérarchisés pour choisir les actions de prévention ?",
+  "tip": "Demander au responsable quels risques sont prioritaires et quels critères ont conduit à ce choix.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q90",
+  "theme": "Santé et sécurité",
+  "question": "Q90 — Les mesures de prévention prévues sont-elles réellement en place au poste ?",
+  "tip": "Choisir une mesure dans l’évaluation des risques et observer avec le responsable comment elle est appliquée.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q91",
+  "theme": "Santé et sécurité",
+  "question": "Q91 — Les salariés savent-ils à qui signaler une situation dangereuse ?",
+  "tip": "Interroger une personne sur un danger découvert au travail et demander qui elle prévient et comment la réponse est apportée.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q92",
+  "theme": "Santé et sécurité",
+  "question": "Q92 — Les personnes peuvent-elles se retirer d’une situation dangereuse sans pression ?",
+  "tip": "Demander au responsable comment une alerte urgente est traitée et comment les salariés sont informés des modalités d’arrêt du travail.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q93",
+  "theme": "Santé et sécurité",
+  "question": "Q93 — Les voies de circulation et les accès sont-ils dégagés ?",
+  "tip": "Observer les accès, les zones de passage et les sorties avec le responsable et rechercher un obstacle ou une difficulté.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q94",
+  "theme": "Santé et sécurité",
+  "question": "Q94 — Les équipements présentant un danger sont-ils contrôlés avant utilisation ?",
+  "tip": "Choisir un équipement et demander quels signes conduisent à ne pas l’utiliser et à le faire réparer.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q95",
+  "theme": "Santé et sécurité",
+  "question": "Q95 — Les interventions de maintenance empêchent-elles une remise en marche dangereuse ?",
+  "tip": "Demander au responsable comment une intervention est sécurisée et qui autorise la remise en service. Observer uniquement une situation autorisée.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q96",
+  "theme": "Santé et sécurité",
+  "question": "Q96 — Les expositions au bruit, aux poussières ou aux autres agents sont-elles examinées ?",
+  "tip": "Choisir une exposition pertinente et demander comment son importance est appréciée et quelles protections sont mises en place.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q97",
+  "theme": "Santé et sécurité",
+  "question": "Q97 — Les besoins particuliers des personnes sont-ils pris en compte dans la prévention ?",
+  "tip": "Demander comment les postes sont adaptés aux nouveaux arrivants ou aux personnes ayant des besoins particuliers, sans accéder aux données médicales.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q98",
+  "theme": "Santé et sécurité",
+  "question": "Q98 — La fatigue et les horaires de travail sont-ils pris en compte dans l’organisation ?",
+  "tip": "Interroger le tuteur sur une période chargée et demander comment les pauses, les horaires et les alertes sont gérés.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q99",
+  "theme": "Santé et sécurité",
+  "question": "Q99 — Les consignes d’urgence sont-elles vérifiées par un exercice ou un retour d’expérience ?",
+  "tip": "Demander quand les consignes ont été vérifiées et quelle difficulté a conduit à une amélioration.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q100",
+  "theme": "Santé et sécurité",
+  "question": "Q100 — Les obligations de santé et de sécurité sont-elles vérifiées avec le responsable ?",
+  "tip": "Choisir une obligation applicable identifiée par le responsable et demander comment sa mise en œuvre est contrôlée.",
+  "frameworks": "ISO 45001",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q101",
+  "theme": "Organisation SSE",
+  "question": "Q101 — Les engagements de la direction en santé, sécurité et environnement sont-ils visibles dans les décisions ?",
+  "tip": "Demander un exemple de décision, de moyens ou de priorité SSE. Comparer l’engagement annoncé et une situation réelle.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q102",
+  "theme": "Organisation SSE",
+  "question": "Q102 — Des personnes sont-elles désignées pour animer les actions SSE ?",
+  "tip": "Demander qui coordonne les actions et comment cette personne travaille avec les responsables et les salariés.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q103",
+  "theme": "Organisation SSE",
+  "question": "Q103 — L’accueil SSE est-il réalisé pour les nouveaux arrivants et intervenants ?",
+  "tip": "Interroger une personne arrivée récemment. Demander ce qui lui a été expliqué avant de travailler et rechercher une trace si elle est prévue.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q104",
+  "theme": "Organisation SSE",
+  "question": "Q104 — Les compétences sont-elles vérifiées avant l’affectation à une tâche ?",
+  "tip": "Choisir une tâche ou une intervention. Demander comment l’entreprise s’assure que la personne sait la réaliser en sécurité.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q105",
+  "theme": "Organisation SSE",
+  "question": "Q105 — Les tâches ou interventions sont-elles préparées en tenant compte des risques ?",
+  "tip": "Demander comment une intervention est préparée : matériel, dangers, personnes présentes, consignes et coordination.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q106",
+  "theme": "Organisation SSE",
+  "question": "Q106 — Les changements et les situations inhabituelles sont-ils réexaminés avant de poursuivre le travail ?",
+  "tip": "Demander un exemple d’imprévu. Vérifier comment la décision de poursuivre, adapter ou arrêter a été prise.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q107",
+  "theme": "Organisation SSE",
+  "question": "Q107 — Les activités simultanées sont-elles coordonnées ?",
+  "tip": "Choisir un cas de coactivité entre salariés ou avec un prestataire. Demander comment chacun connaît les risques créés par les autres.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q108",
+  "theme": "Organisation SSE",
+  "question": "Q108 — Les salariés disposent-ils des moyens nécessaires à un travail sûr ?",
+  "tip": "Observer une tâche. Demander si le matériel, le temps et les informations nécessaires sont disponibles et comment un manque est signalé.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q109",
+  "theme": "Organisation SSE",
+  "question": "Q109 — Des échanges SSE sont-ils organisés avec les salariés ?",
+  "tip": "Chercher une causerie, un briefing ou un échange régulier. Demander un sujet traité et une décision qui en est sortie.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q110",
+  "theme": "Organisation SSE",
+  "question": "Q110 — Des vérifications terrain permettent-elles de repérer les écarts SSE ?",
+  "tip": "Demander comment sont réalisés les contrôles ou visites. Chercher un exemple d’écart détecté et de réponse apportée.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q111",
+  "theme": "Organisation SSE",
+  "question": "Q111 — Les résultats SSE et les situations dangereuses sont-ils examinés régulièrement ?",
+  "tip": "Chercher un suivi simple des événements, contrôles ou actions. Demander comment les résultats influencent les priorités.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q112",
+  "theme": "Organisation SSE",
+  "question": "Q112 — Un bilan des actions SSE permet-il de fixer les prochaines améliorations ?",
+  "tip": "Demander ce qui a été amélioré, ce qui reste à faire et quelles actions sont prévues. Chercher un bilan, un échange ou un plan simple.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q113",
+  "theme": "Organisation SSE",
+  "question": "Q113 — Un plan SSE fixe-t-il des actions adaptées aux priorités de l’entreprise ?",
+  "tip": "Demander un exemple d’action, son objectif, son responsable et les moyens affectés. Comparer avec une difficulté du terrain.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q114",
+  "theme": "Organisation SSE",
+  "question": "Q114 — Les responsables montrent-ils l’exemple dans l’application des consignes SSE ?",
+  "tip": "Observer une situation autorisée et demander comment les responsables participent aux pratiques attendues.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q115",
+  "theme": "Organisation SSE",
+  "question": "Q115 — Les responsabilités SSE sont-elles connues des personnes qui encadrent le travail ?",
+  "tip": "Demander à un responsable ce qu’il doit vérifier avant, pendant et après une intervention.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q116",
+  "theme": "Organisation SSE",
+  "question": "Q116 — La compréhension de l’accueil SSE est-elle vérifiée ?",
+  "tip": "Demander à un nouvel arrivant une consigne essentielle et vérifier comment l’entreprise s’assure qu’elle a été comprise.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q117",
+  "theme": "Organisation SSE",
+  "question": "Q117 — Les intérimaires et les personnes en contrat court bénéficient-ils des consignes utiles ?",
+  "tip": "Demander comment leur prise de poste est préparée et rechercher un accompagnement ou une vérification adaptée.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q118",
+  "theme": "Organisation SSE",
+  "question": "Q118 — Les formations SSE sont-elles suivies pour éviter une compétence devenue insuffisante ?",
+  "tip": "Choisir une compétence nécessaire et demander comment l’entreprise repère un besoin de remise à niveau.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q119",
+  "theme": "Organisation SSE",
+  "question": "Q119 — Les interventions sont-elles préparées avec le client ou le site d’accueil ?",
+  "tip": "Choisir une intervention extérieure et demander comment sont échangées les informations sur les risques et les règles du site.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q120",
+  "theme": "Organisation SSE",
+  "question": "Q120 — Les prestataires sont-ils choisis en tenant compte de leurs pratiques SSE ?",
+  "tip": "Demander quels critères SSE sont examinés avant de confier un travail et chercher un exemple de vérification.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q121",
+  "theme": "Organisation SSE",
+  "question": "Q121 — Les moyens de travail sont-ils vérifiés avant le démarrage d’une intervention ?",
+  "tip": "Choisir une intervention et demander comment sont contrôlés le matériel, les protections et les informations nécessaires.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q122",
+  "theme": "Organisation SSE",
+  "question": "Q122 — Les écarts constatés sur le terrain sont-ils suivis jusqu’à leur traitement ?",
+  "tip": "Suivre un écart détecté lors d’une visite et demander qui l’a traité et comment sa résolution a été vérifiée.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q123",
+  "theme": "Organisation SSE",
+  "question": "Q123 — Les retours d’expérience sont-ils partagés avec les personnes concernées ?",
+  "tip": "Demander un exemple d’événement dont les enseignements ont été expliqués à d’autres équipes ou intervenants.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q124",
+  "theme": "Organisation SSE",
+  "question": "Q124 — Les indicateurs SSE tiennent-ils compte des actions de prévention réalisées ?",
+  "tip": "Chercher un suivi des visites, échanges, formations ou actions et demander comment il complète le suivi des événements.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ },
+ {
+  "code": "Q125",
+  "theme": "Organisation SSE",
+  "question": "Q125 — Le bilan SSE permet-il d’adapter le plan d’action suivant ?",
+  "tip": "Comparer une difficulté relevée dans le bilan avec une action prévue pour la période suivante.",
+  "frameworks": "MASE",
+  "default_status": "Non évalué"
+ }
+]

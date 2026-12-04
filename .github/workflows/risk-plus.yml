@@ -1,0 +1,41 @@
+name: Créer les installateurs de Risk Plus
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - risk-plus/**
+      - .github/workflows/risk-plus.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-2022
+          - platform: mac
+            runner: macos-26
+          - platform: chromebook
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Construire l’installateur
+        run: python -B risk-plus/packaging/package-risk.py ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: risk-plus-${{ matrix.platform }}
+          path: risk-plus/dist/*
+          if-no-files-found: error
+          compression-level: 0
