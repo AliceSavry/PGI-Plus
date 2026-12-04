@@ -7,6 +7,7 @@
   <title>Gestion Plus, Projet Plus et Risk Plus — Téléchargements | PGI Plus</title>
   <link rel="stylesheet" href="site/accueil.css">
   <script src="site/versions.js" defer></script>
+  <script src="site/carrousel.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#telecharger">Accéder aux téléchargements</a>
@@ -24,23 +25,51 @@
   </header>
 
   <main>
-    <section class="hero" aria-labelledby="titre">
+    <section class="hero" aria-labelledby="titre" data-carrousel>
       <div class="wrap hero-inner">
         <div>
-          <p class="category">Gestion commerciale</p>
-          <h1 id="titre">Télécharger<br><span>Gestion Plus</span></h1>
-          <p class="hero-description">Retrouvez vos clients, devis, factures et stocks dans une application de bureau pour Windows, Mac et Chromebook.</p>
+          <p class="category" data-carrousel-category>Gestion commerciale</p>
+          <h1 id="titre">Télécharger<br><span data-carrousel-name>Gestion Plus</span></h1>
+          <p class="hero-description" data-carrousel-description>Retrouvez vos clients, devis, factures et stocks dans une application de bureau pour Windows, Mac et Chromebook.</p>
           <div class="hero-actions">
-            <a class="button primary" href="#telecharger">Choisir mon installateur <span aria-hidden="true">↓</span></a>
+            <a class="button primary" href="#telecharger" data-carrousel-download>Choisir mon installateur <span aria-hidden="true">↓</span></a>
             <a class="quiet-link" href="#aide">Guide d’installation</a>
           </div>
         </div>
-        <figure class="preview">
-          <div class="preview-frame">
-            <img src="site/apercu-gestion-plus.png" width="1440" height="900" alt="Tableau de bord avec le chiffre d’affaires, les devis et les échéances d’un dossier de démonstration">
+        <div class="preview" role="region" aria-label="Aperçus des logiciels PGI Plus">
+          <div id="apercus" aria-live="polite">
+            <figure data-apercu data-name="Gestion Plus" data-category="Gestion commerciale" data-download="#telecharger"
+                data-description="Retrouvez vos clients, devis, factures et stocks dans une application de bureau pour Windows, Mac et Chromebook.">
+              <div class="preview-frame">
+                <img src="site/apercu-gestion-plus.png" width="1440" height="900" alt="Gestion Plus, tableau de bord avec le chiffre d’affaires, les devis et les échéances">
+              </div>
+              <figcaption>Tableau de bord · Données de démonstration</figcaption>
+            </figure>
+            <figure hidden data-apercu data-name="Projet Plus" data-category="Gestion de projet" data-download="#projet-plus"
+                data-description="Organisez vos tâches, visualisez votre planning et rassemblez les documents de votre projet.">
+              <div class="preview-frame">
+                <img src="site/apercu-projet-plus.png" width="1344" height="861" loading="lazy" alt="Projet Plus, tableau Kanban avec ses colonnes de suivi des tâches">
+              </div>
+              <figcaption>Tableau Kanban · Données de démonstration</figcaption>
+            </figure>
+            <figure hidden data-apercu data-name="Risk Plus" data-category="Qualité et risques" data-download="#risk-plus"
+                data-description="Réalisez un diagnostic qualité, suivez vos actions et préparez votre document unique d’évaluation des risques.">
+              <div class="preview-frame">
+                <img src="site/apercu-risk-plus.png" width="1440" height="900" loading="lazy" alt="Risk Plus, tableau de bord du diagnostic qualité et du DUERP">
+              </div>
+              <figcaption>Tableau de bord qualité et risques · Données de démonstration</figcaption>
+            </figure>
           </div>
-          <figcaption>Aperçu du tableau de bord · Données de démonstration</figcaption>
-        </figure>
+          <div class="preview-controls" data-carrousel-controls hidden>
+            <button type="button" class="preview-arrow" data-step="-1" aria-controls="apercus" aria-label="Aperçu précédent">‹</button>
+            <div class="preview-choices" role="group" aria-label="Choisir le logiciel à afficher">
+              <button type="button" aria-controls="apercus" aria-pressed="true" data-choice="0">Gestion Plus</button>
+              <button type="button" aria-controls="apercus" aria-pressed="false" data-choice="1">Projet Plus</button>
+              <button type="button" aria-controls="apercus" aria-pressed="false" data-choice="2">Risk Plus</button>
+            </div>
+            <button type="button" class="preview-arrow" data-step="1" aria-controls="apercus" aria-label="Aperçu suivant">›</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -49,7 +78,7 @@
         <h2 id="titre-telecharger">Télécharger Gestion Plus</h2>
         <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest">Voir la dernière version de Gestion Plus</a>
       </div>
-      <p class="release-info" data-gestion-plus><strong>Version <span>1.1.5</span></strong> · Mise à jour le <time datetime="2026-12-04T16:13:59Z">4 décembre 2026 à 17:13</time> (heure de Paris)</p>
+      <p class="release-info" data-gestion-plus><strong>Version <span>1.1.6</span></strong> · Mise à jour le <time datetime="2026-12-04T18:35:49Z">4 décembre 2026 à 19:35</time> (heure de Paris)</p>
       <div class="platforms">
         <article class="card platform">
           <div class="card-heading"><h3>Windows</h3><span class="format">.exe</span></div>
@@ -68,8 +97,8 @@
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Android</h3><span class="format">.apk</span></div>
-          <p>Gestion Plus 1.1.5 pour tablettes Android 64 bits. Ouvrez le fichier APK depuis la tablette pour installer l’application.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/v1.1.5/GestionPlus-Android-1.1.5.apk">Télécharger pour Android <span aria-hidden="true">↓</span></a>
+          <p>Gestion Plus 1.1.6 pour tablettes Android 64 bits. Ouvrez le fichier APK depuis la tablette pour installer l’application.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/v1.1.6/GestionPlus-Android-1.1.6.apk">Télécharger pour Android <span aria-hidden="true">↓</span></a>
         </article>
       </div>
     </section>
@@ -77,25 +106,25 @@
     <section class="wrap section" id="projet-plus" aria-labelledby="titre-projet-plus">
       <div class="section-heading">
         <h2 id="titre-projet-plus">Télécharger Projet Plus</h2>
-        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/projet-plus-v1.1.1">Voir la version de bureau</a>
+        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/projet-plus-v1.1.2">Voir la version de bureau</a>
       </div>
       <p>Organisez vos projets et suivez vos tâches dans une application de bureau qui fonctionne hors connexion.</p>
-      <p class="release-info"><strong>Version 1.1.1</strong> · Mise à jour le <time datetime="2026-12-04T06:46:17Z">4 décembre 2026 à 07:46</time> (heure de Paris)</p>
+      <p class="release-info"><strong>Version 1.1.2</strong> · Mise à jour le <time datetime="2026-12-04T18:46:05Z">4 décembre 2026 à 19:46</time> (heure de Paris)</p>
       <div class="platforms">
         <article class="card platform">
           <div class="card-heading"><h3>Windows</h3><span class="format">.exe</span></div>
           <p>Pour les PC Intel ou AMD 64 bits. Ouvrez l’installateur et suivez les étapes à l’écran.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.1/ProjetPlus-Windows-Setup.exe">Projet Plus pour Windows <span aria-hidden="true">↓</span></a>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.2/ProjetPlus-Windows-Setup.exe">Projet Plus pour Windows <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Mac</h3><span class="format">.dmg</span></div>
           <p>Pour les Mac Intel et Apple Silicon sous macOS 13 Ventura ou plus récent. Ouvrez le disque, puis glissez <strong>Projet Plus</strong> dans <strong>Applications</strong>.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.1/ProjetPlus-macOS.dmg">Projet Plus pour Mac <span aria-hidden="true">↓</span></a>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.2/ProjetPlus-macOS.dmg">Projet Plus pour Mac <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Chromebook</h3><span class="format">.deb</span></div>
           <p>Pour les Chromebook 64 bits. Activez <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a>, installez le fichier, puis ouvrez Projet Plus dans les applications Linux.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.1/ProjetPlus-Chromebook-Autonome.deb">Projet Plus pour Chromebook <span aria-hidden="true">↓</span></a>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.2/ProjetPlus-Chromebook-Autonome.deb">Projet Plus pour Chromebook <span aria-hidden="true">↓</span></a>
         </article>
       </div>
       <details>
@@ -147,7 +176,7 @@
         <div class="products">
           <article class="card product available">
             <h3>Gestion Plus</h3><p>Gestion commerciale</p>
-            <p class="release-info" data-gestion-plus><strong>Version <span>1.1.5</span></strong><br><time datetime="2026-12-04T16:13:59Z">4 décembre 2026 à 17:13</time></p>
+            <p class="release-info" data-gestion-plus><strong>Version <span>1.1.6</span></strong><br><time datetime="2026-12-04T18:35:49Z">4 décembre 2026 à 19:35</time></p>
             <a href="#telecharger">Télécharger <span aria-hidden="true">↗</span></a>
           </article>
           <article class="card product available">
@@ -157,7 +186,7 @@
           </article>
           <article class="card product available">
             <h3>Projet Plus</h3><p>Gestion de projet</p>
-            <p class="release-info"><strong>Version 1.1.1</strong><br><time datetime="2026-12-04T06:46:17Z">4 décembre 2026 à 07:46</time></p>
+            <p class="release-info"><strong>Version 1.1.2</strong><br><time datetime="2026-12-04T18:46:05Z">4 décembre 2026 à 19:46</time></p>
             <a href="#projet-plus">Télécharger <span aria-hidden="true">↗</span></a>
           </article>
           <article class="card product">
@@ -184,7 +213,7 @@
           <summary>Sur Windows</summary>
           <ol>
             <li>Si SmartScreen affiche « Windows a protégé votre ordinateur », choisissez <strong>Informations complémentaires → Exécuter quand même</strong>, si cette option est proposée.</li>
-            <li>Si seul le format EXE est refusé, essayez le fichier MSI de <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-Windows-x64.msi">Gestion Plus</a>, de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.1/ProjetPlus-Windows-x64.msi">Projet Plus</a> ou de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v2.0.4/RiskPlus-Windows-x64.msi">Risk Plus</a>.</li>
+            <li>Si seul le format EXE est refusé, essayez le fichier MSI de <a href="https://github.com/AliceSavry/PGI-Plus/releases/latest/download/ComptaPlus-Windows-x64.msi">Gestion Plus</a>, de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-v1.1.2/ProjetPlus-Windows-x64.msi">Projet Plus</a> ou de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v2.0.4/RiskPlus-Windows-x64.msi">Risk Plus</a>.</li>
           </ol>
           <p>Si la politique de votre établissement bloque l’installation, demandez à votre administrateur de valider le logiciel et conservez les protections de Windows. <a href="https://learn.microsoft.com/fr-fr/windows/apps/package-and-deploy/smartscreen-reputation">Consulter l’aide Microsoft</a></p>
         </details>
