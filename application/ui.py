@@ -29,6 +29,7 @@ import model
 import pdp
 import suite_plus
 import calendar_sync
+import assistant as assistant_mod
 from model import (
     ALL_TYPES, CREDIT_TARGETS, DOC_STATE, DOCUMENT_TEMPLATES, ITEM_TYPES, PAYMENT_MODES, PAYMENT_TERMS,
     PROGRESS_TRANCHE_PRESETS, PURCHASE_TYPES, RANGE_MAX_OPTIONS, REMITTANCE_MODES, SALE_TYPES, SERIES,
@@ -158,6 +159,32 @@ def _hex_rgb(value):
         return tuple(int(value[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
     except (ValueError, IndexError):
         return (0.08, 0.15, 0.24)
+
+
+def layout_units(widget, width):
+    """Convertit des pixels physiques en unités de mise en page (DPI 100 %)."""
+    try:
+        scaling = float(widget.tk.call("tk", "scaling"))
+        return float(width) / max(1.0, scaling / (96.0 / 72.0))
+    except (tk.TclError, ValueError, TypeError):
+        return float(width or 0)
+
+
+def draw_brand_logo(canvas, size=34, background=None):
+    """Logo de l'application : G+ blanc sur un carré orange."""
+    size = max(18, int(size))
+    try:
+        canvas.configure(width=size, height=size)
+        if background is not None:
+            canvas.configure(bg=background)
+        canvas.delete("all")
+        canvas.create_rectangle(0, 0, size, size, fill=ORANGE, outline="")
+        canvas.create_rectangle(2, 2, size - 2, size - 2,
+                                outline=blend(ORANGE, WHITE, 0.28))
+        canvas.create_text(size / 2, size / 2, text="G+", fill=WHITE,
+                           font=_font(max(8, int(round(size * 0.40))), True))
+    except tk.TclError:
+        pass
 
 
 def draw_icon(canvas, name, cx, cy, size=18, color=WHITE, width=1.6):
@@ -910,7 +937,7 @@ class GlassCard(tk.Frame):
 
 
 class ScrollRow(tk.Frame):
-    """Bandeau horizontal défilant (rubans Wordcraft et Gridcraft).
+    """Bandeau horizontal défilant (rubans Document et Tableur).
 
     Les groupes du ruban gardent leur taille naturelle ; sur une fenêtre
     étroite, une barre horizontale apparaît au lieu de couper les derniers
@@ -1292,6 +1319,7 @@ class GestionPlusApp:
         self._nav_drag = None
         self._nav_resize_job = None
         self._nav_scroll = None
+        self._action_bucket = None
         self._nav_group_headers = {}
         self.tree = None
         self.list_rows = {}
@@ -1529,8 +1557,8 @@ class GestionPlusApp:
         accent_bar(self.header, height=3, side="bottom")
         logo = tk.Canvas(self.header, width=32, height=32, bg=NAVY, highlightthickness=0)
         logo.pack(side="left", padx=(14, 8), pady=6)
-        logo.create_rectangle(0, 0, 32, 32, fill=ORANGE, outline="")
-        logo.create_text(16, 16, text="GP", fill="white", font=_font(12, True))
+        draw_brand_logo(logo, 32, background=NAVY)
+        self._brand_logo = logo
         name = tk.Frame(self.header, bg=NAVY)
         name.pack(side="left", pady=5)
         tk.Label(name, text="Gestion Plus", bg=NAVY, fg=WHITE, font=_font(12, True)).pack(anchor="w")
@@ -1551,6 +1579,8 @@ class GestionPlusApp:
         sep.pack(side="left", padx=10, pady=9)
         folder = tk.Frame(self.header, bg=NAVY, cursor="hand2")
         folder.pack(side="left", pady=6)
+        self._header_folder = folder
+        self._header_sep = sep
         for w in (folder,):
             w.bind("<Button-1>", lambda e: self.dossier_menu())
         line1 = tk.Frame(folder, bg=NAVY)
@@ -1578,6 +1608,7 @@ class GestionPlusApp:
                               highlightbackground="#D9CEEC", highlightthickness=1)
         search_box.pack(side="left", padx=16, pady=7)
         search_box.pack_propagate(False)
+        self._header_search = search_box
         sc = tk.Canvas(search_box, width=26, height=28, bg="#FBF7FF", highlightthickness=0)
         sc.pack(side="left")
         draw_icon(sc, "search", 14, 14, 13, "#8C84A6")
@@ -1594,6 +1625,7 @@ class GestionPlusApp:
         # actions a droite
         right = tk.Frame(self.header, bg=NAVY)
         right.pack(side="right", padx=(0, 8))
+        self._header_right = right
         icon_button(right, "sparkle", self.open_assistant, "Assistant Gestion Plus",
                     size=30, bg=NAVY, fg="#D9E3EF").pack(side="left", padx=2)
         icon_button(right, "download", lambda: self.open_screen("backup"),
@@ -1649,11 +1681,12 @@ class GestionPlusApp:
             ]),
             ("gedeon", "GEDéon", "grid", [
                 ("gedeon", "Tous les documents", None),
-                ("wordcraft", "Wordcraft · Documents", len(self.dossier.data.get("wordcraft_docs") or [])),
-                ("gridcraft", "Gridcraft · Tableurs", len(self.dossier.data.get("gridcraft_docs") or [])),
-                ("deckcraft", "Deckcraft · Présentations", len(self.dossier.data.get("deckcraft_decks") or [])),
+                ("wordcraft", "Document · Traitement de texte", len(self.dossier.data.get("wordcraft_docs") or [])),
+                ("gridcraft", "Tableur · Classeurs", len(self.dossier.data.get("gridcraft_docs") or [])),
+                ("deckcraft", "Présentation · Diaporamas", len(self.dossier.data.get("deckcraft_decks") or [])),
             ]),
             ("data", "Données & exports", "download", [
+                ("assistant", "Assistant", None),
                 ("data_exports", "Exporter les bases", None),
             ]),
             ("sales", "Clients | Ventes", "users", [
@@ -2013,10 +2046,47 @@ class GestionPlusApp:
             return
         if width <= 1 or width > 2400:
             return
+        width = layout_units(self.root, width)
+        self._adapt_header(width)
         if width < 1120 and not self.nav_collapsed and self._nav_drawer is None:
             self.set_nav_collapsed(True, auto=True)
         elif width >= 1240 and self.nav_collapsed and self._nav_auto_collapsed:
             self.set_nav_collapsed(False)
+        bucket = int(width // 90)
+        if bucket != self._action_bucket:
+            self._action_bucket = bucket
+            try:
+                self._build_action_strip()
+            except tk.TclError:
+                pass
+
+    def _adapt_header(self, width):
+        """En-tête progressif : la recherche et l'identité s'effacent avant
+        que les boutons ne soient rognés sur un petit écran."""
+        if self.screenshot_mode:
+            return
+        try:
+            if width < 1180:
+                if getattr(self, "_header_search", None) is not None \
+                        and self._header_search.winfo_ismapped():
+                    self._header_search.pack_forget()
+            elif getattr(self, "_header_search", None) is not None \
+                    and not self._header_search.winfo_ismapped():
+                self._header_search.pack(side="left", padx=12, pady=7,
+                                         before=self._header_right)
+            if width < 980:
+                if getattr(self, "_header_folder", None) is not None \
+                        and self._header_folder.winfo_ismapped():
+                    self._header_folder.pack_forget()
+                    self._header_sep.pack_forget()
+            elif getattr(self, "_header_folder", None) is not None \
+                    and not self._header_folder.winfo_ismapped():
+                self._header_sep.pack(side="left", padx=10, pady=9,
+                                      before=self._header_right)
+                self._header_folder.pack(side="left", pady=6,
+                                         before=self._header_right)
+        except tk.TclError:
+            pass
 
     # -- menu développé (petits écrans, Mac) ---------------------------
     def toggle_nav_drawer(self):
@@ -2289,7 +2359,7 @@ class GestionPlusApp:
             "replenish": ("Réapprovisionnement", "Propositions de commandes fournisseurs"),
             "reports": ("Impressions", "États, modèles et exports"),
             "data_exports": ("Données & exports",
-                             "Clients, articles, factures, fournisseurs… vers Excel ou Gridcraft"),
+                             "Clients, articles, factures, fournisseurs… vers Excel ou Tableur"),
             "suite_links": ("Suite Plus · Dossiers liés",
                             "Reliez le même dossier à Projet Plus, Risk Plus et aux logiciels suivants"),
             "settings": ("Paramètres société", "Configuration du dossier"),
@@ -2301,8 +2371,9 @@ class GestionPlusApp:
             "fec": ("Export FEC", "Fichier des écritures comptables"),
             "analytics": ("Sections analytiques", "Axes, sections et ventilation comptable"),
             "reminders": ("Relances", "Courriers et niveaux de relance"),
-            "wordcraft": ("Wordcraft · Documents", "Modèles, contrats, relances et courriers"),
-            "gridcraft": ("Gridcraft · Tableurs", "Classeurs, tableaux et bases de données"),
+            "wordcraft": ("Document · Traitement de texte", "Modèles, contrats, relances et courriers"),
+            "gridcraft": ("Tableur · Classeurs", "Classeurs, tableaux et bases de données"),
+            "deckcraft": ("Présentation · Diaporamas", "Diaporamas, soutenance et export PowerPoint"),
             "cgv": ("Conditions générales de vente", "Rédiger, exporter et joindre vos CGV"),
             "gedeon": ("GEDéon", "Documents et classeurs classés par dossier"),
             "doc_editor": (self._editor_title(), "Fiche document"),
@@ -2315,15 +2386,76 @@ class GestionPlusApp:
         right = tk.Frame(self.action, bg=CARD)
         right.pack(side="right", fill="y", padx=12)
         actions = self._actions_for_screen()
-        for label, icon, command, kind in reversed(actions):
-            if kind == "icon":
-                b = icon_button(right, icon, command, label, size=30, bg=CARD, fg=NAVY,
-                                hover="#EEF3F8")
-                b.pack(side="right", padx=2, pady=12)
-            else:
-                style = "Accent.TButton" if kind == "accent" else ("Ghost.TButton" if kind == "ghost" else "TButton")
-                ttk.Button(right, text=label, style=style, command=command).pack(
-                    side="right", padx=3, pady=11)
+        # Sur un écran étroit, les actions secondaires passent dans « Plus » :
+        # aucune commande ne disparaît, mais le titre et les actions principales
+        # restent lisibles.
+        hidden = []
+        if not self.screenshot_mode and self.root.winfo_width() > 200:
+            nav_w = 62 if self.nav_collapsed else self.nav_width
+            budget = max(260, self.root.winfo_width() - nav_w - 300)
+            try:
+                font = tkfont.Font(font=_font(9))
+                font_bold = tkfont.Font(font=_font(9, True))
+            except tk.TclError:
+                font = font_bold = None
+            sizes = []
+            for label, icon, command, kind in actions:
+                if kind == "icon":
+                    width = 36
+                else:
+                    measure = (font_bold if kind == "accent" else font)
+                    width = (measure.measure(label) if measure else len(label) * 7) \
+                        + (38 if kind == "accent" else 30)
+                sizes.append(width)
+            keep = [False] * len(actions)
+            used = 0
+            # Les boutons d'action principaux passent d'abord.
+            for index, action in enumerate(actions):
+                if action[3] != "accent":
+                    continue
+                if used + sizes[index] <= budget - 70 or not any(keep):
+                    keep[index] = True
+                    used += sizes[index]
+            for index, action in enumerate(actions):
+                if keep[index]:
+                    continue
+                if used + sizes[index] <= budget - 70:
+                    keep[index] = True
+                    used += sizes[index]
+            if not any(keep) and actions:
+                keep[0] = True
+            for index, action in enumerate(actions):
+                label, icon, command, kind = action
+                if keep[index]:
+                    if kind == "icon":
+                        b = icon_button(right, icon, command, label, size=30, bg=CARD,
+                                        fg=NAVY, hover="#EEF3F8")
+                        b.pack(side="left", padx=2, pady=12)
+                    else:
+                        style = "Accent.TButton" if kind == "accent" else (
+                            "Ghost.TButton" if kind == "ghost" else "TButton")
+                        ttk.Button(right, text=label, style=style,
+                                   command=command).pack(side="left", padx=3, pady=11)
+                else:
+                    hidden.append(action)
+        else:
+            for label, icon, command, kind in actions:
+                if kind == "icon":
+                    b = icon_button(right, icon, command, label, size=30, bg=CARD,
+                                    fg=NAVY, hover="#EEF3F8")
+                    b.pack(side="left", padx=2, pady=12)
+                else:
+                    style = "Accent.TButton" if kind == "accent" else (
+                        "Ghost.TButton" if kind == "ghost" else "TButton")
+                    ttk.Button(right, text=label, style=style,
+                               command=command).pack(side="left", padx=3, pady=11)
+        if hidden:
+            menu_button = ttk.Menubutton(right, text="Plus ▾", style="Ghost.TButton")
+            menu = tk.Menu(menu_button, tearoff=0)
+            for label, icon, command, kind in hidden:
+                menu.add_command(label=label, command=command)
+            menu_button["menu"] = menu
+            menu_button.pack(side="left", padx=(5, 0), pady=11)
 
     def _actions_for_screen(self):
         s = self.screen
@@ -2439,7 +2571,7 @@ class GestionPlusApp:
         if s == "data_exports":
             return [("Tout exporter en Excel", "download",
                      self.export_all_databases_excel, "accent"),
-                    ("Créer un classeur Gridcraft", "grid",
+                    ("Créer un classeur Tableur", "grid",
                      self.export_all_databases_gridcraft, "ghost"),
                     ("Actualiser", "refresh", self.refresh, "icon")]
         if s == "reports":
@@ -2481,7 +2613,7 @@ class GestionPlusApp:
                     ("Aide", "help", self.show_fec_help, "icon")]
         if s == "reminders":
             return [("Générer la relance", "printer", self.open_reminder, "accent"),
-                    ("Wordcraft", "pencil", lambda: self.open_screen("wordcraft", add_tab=True),
+                    ("Document", "pencil", lambda: self.open_screen("wordcraft", add_tab=True),
                      "ghost"),
                     ("Actualiser", "refresh", self.refresh, "icon")]
         if s == "gridcraft":
@@ -2497,7 +2629,7 @@ class GestionPlusApp:
                      lambda: self._wc_export_dialog(self._wc_doc()), "icon")]
         if s == "cgv":
             return [("Enregistrer", "check", self.save_cgv_screen, "accent"),
-                    ("Vers Wordcraft", "pencil", self.cgv_to_wordcraft, "ghost"),
+                    ("Vers Document", "pencil", self.cgv_to_wordcraft, "ghost"),
                     ("Export Word", "download", self.export_cgv_docx, "ghost"),
                     ("Imprimer", "printer", self.print_cgv, "icon"),
                     ("Texte type", None, self.reset_cgv_text, "icon")]
@@ -2536,6 +2668,10 @@ class GestionPlusApp:
                                 "arrow_left", self.open_credit_dialog, "ghost"))
             if typ in (1, 3, 4, 5) and not (self.doc and self.doc.get("transfer_sealed")):
                 acts.insert(2, ("Facture d'avancement", "euro", self.open_progress_dialog, "ghost"))
+            if self.doc and self.doc.get("flow") == "sale" and typ in (1, 2, 3, 4, 5, 7, 9, 10, 11):
+                acts.insert(-1, ("CGV jointes" if self.doc.get("attach_cgv")
+                                 else "Joindre les CGV", "printer",
+                                 self.toggle_attach_cgv, "ghost"))
             if self.doc and int(self.doc.get("type")) in (4, 21):
                 try:
                     delivery_state = self.dossier.order_delivery_state(self.doc)
@@ -2665,8 +2801,8 @@ class GestionPlusApp:
             "suite_links": "Suite Plus · Dossiers liés",
             "families": "Familles & tarifs", "replenish": "Réapprovisionnement",
             "reminders": "Relances", "bank": "Remises en banque",
-            "wordcraft": "Wordcraft", "gridcraft": "Gridcraft",
-            "deckcraft": "Deckcraft",
+            "wordcraft": "Document", "gridcraft": "Tableur",
+            "deckcraft": "Présentation",
             "cgv": "Conditions générales de vente",
             "gedeon": "GEDéon",
         }.get(screen, screen)
@@ -2843,6 +2979,7 @@ class GestionPlusApp:
             "ebp_bridge": self.build_ebp_bridge,
             "backup": self.build_backup,
             "fec": self.build_fec,
+            "assistant": self.build_assistant,
             "analytics": self.build_analytics,
             "reminders": self.build_reminders,
             "wordcraft": self.build_wordcraft,
@@ -2872,6 +3009,8 @@ class GestionPlusApp:
     def build_dashboard(self):
         k = self.dossier.kpis()
         dl = self.dossier.dashboard_lists()
+        self._dash_kpi_cards = []
+        self._dash_last_width = 0
         self.hud_snapshot = {
             "ca": money(k["ca"]), "margin": money(k["margin"]), "unpaid": money(k["unpaid"]),
             "quotes": k["quotes"], "low": k["low"], "year": k["year"],
@@ -2903,6 +3042,7 @@ class GestionPlusApp:
         # KPI
         kpis = tk.Frame(inner, bg=BG)
         kpis.pack(fill="x", pady=(9, 9))
+        self._dash_kpis = kpis
         for i in range(4):
             kpis.grid_columnconfigure(i, weight=1, uniform="kpi")
         kpi_data = [
@@ -2920,6 +3060,10 @@ class GestionPlusApp:
             kpi_bg = ("#FFF0EB", "#EAF8F3", "#EDF2FE", "#F4EFFD")[i]
             c = card(kpis, bg=kpi_bg)
             c.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 5, 0 if i == 3 else 5))
+            kpi_cards = getattr(self, "_dash_kpi_cards", None)
+            if kpi_cards is None:
+                kpi_cards = self._dash_kpi_cards = []
+            kpi_cards.append(c)
             inner_c = tk.Frame(c, bg=kpi_bg)
             inner_c.pack(fill="both", expand=True, padx=13, pady=8)
             top = tk.Frame(inner_c, bg=kpi_bg)
@@ -2951,6 +3095,7 @@ class GestionPlusApp:
         mid.grid_columnconfigure(1, weight=2)
         chart_card = card(mid)
         chart_card.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        self._dash_chart_card = chart_card
         cc = tk.Frame(chart_card, bg=CARD)
         cc.pack(fill="both", expand=True, padx=13, pady=10)
         ch_head = tk.Frame(cc, bg=CARD)
@@ -2968,6 +3113,8 @@ class GestionPlusApp:
         # top clients
         top_card = card(mid)
         top_card.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+        self._dash_top_card = top_card
+        self._dash_mid = mid
         tc = tk.Frame(top_card, bg=CARD)
         tc.pack(fill="both", expand=True, padx=13, pady=10)
         top_head = tk.Frame(tc, bg=CARD)
@@ -2997,6 +3144,8 @@ class GestionPlusApp:
         bottom.grid_columnconfigure(1, weight=2)
         doc_card = card(bottom)
         doc_card.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        self._dash_doc_card = doc_card
+        self._dash_bottom = bottom
         dc = tk.Frame(doc_card, bg=CARD)
         dc.pack(fill="both", expand=True, padx=13, pady=10)
         dh = tk.Frame(dc, bg=CARD)
@@ -3040,6 +3189,7 @@ class GestionPlusApp:
             self._bind_click(row, lambda dd=d: self.open_screen("doc_editor", {"doc_id": dd["id"]}))
         alerts = card(bottom)
         alerts.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+        self._dash_alerts = alerts
         ac = tk.Frame(alerts, bg=CARD)
         ac.pack(fill="both", expand=True, padx=13, pady=10)
         ah = tk.Frame(ac, bg=CARD)
@@ -3080,6 +3230,74 @@ class GestionPlusApp:
                  fg=MUTED, font=_font(8)).pack(side="left")
         tk.Label(foot, text="Données mises à jour à l'ouverture du tableau de bord", bg=BG,
                  fg="#9AA8B7", font=_font(7)).pack(side="right")
+        try:
+            inner.bind("<Configure>", lambda e: self._dashboard_reflow(
+                layout_units(inner, e.width)) if e.widget is inner else None)
+            inner.after(40, lambda: self._dashboard_reflow(
+                layout_units(inner, inner.winfo_width())))
+        except tk.TclError:
+            pass
+
+    def _dashboard_reflow(self, width):
+        """Réorganise le tableau de bord : 4 colonnes, puis 2 sur petit écran."""
+        try:
+            width = int(width)
+        except (TypeError, ValueError):
+            return
+        if width <= 1:
+            return
+        if abs(width - getattr(self, "_dash_last_width", 0)) < 32:
+            return
+        self._dash_last_width = width
+        cards = getattr(self, "_dash_kpi_cards", [])
+        kpis = getattr(self, "_dash_kpis", None)
+        if kpis is not None:
+            cols = 4 if width >= 1040 else 2
+            for c in range(4):
+                kpis.grid_columnconfigure(c, weight=1, uniform="kpi")
+            for i, tile in enumerate(cards):
+                try:
+                    tile.grid_forget()
+                    if cols == 4:
+                        tile.grid(row=0, column=i, columnspan=1, sticky="nsew",
+                                  padx=3, pady=3)
+                    else:
+                        # Deux tuiles par ligne, chacune sur deux des quatre
+                        # colonnes uniformes : elles occupent toute la largeur.
+                        tile.grid(row=i // 2, column=(i % 2) * 2, columnspan=2,
+                                  sticky="nsew", padx=3, pady=3)
+                except tk.TclError:
+                    pass
+        side = width >= 960
+        for name, container in (("_dash_mid", getattr(self, "_dash_mid", None)),
+                                ("_dash_bottom", getattr(self, "_dash_bottom", None))):
+            if container is None or not name:
+                continue
+            try:
+                if side:
+                    container.grid_columnconfigure(0, weight=3)
+                    container.grid_columnconfigure(1, weight=2)
+                else:
+                    container.grid_columnconfigure(0, weight=1)
+                    container.grid_columnconfigure(1, weight=0)
+            except tk.TclError:
+                pass
+        for attr in ("_dash_chart_card", "_dash_top_card",
+                     "_dash_doc_card", "_dash_alerts"):
+            tile = getattr(self, attr, None)
+            if tile is None:
+                continue
+            second = attr in ("_dash_top_card", "_dash_alerts")
+            try:
+                tile.grid_forget()
+                if side:
+                    tile.grid(row=0, column=1 if second else 0, sticky="nsew",
+                              padx=(7, 0) if second else (0, 7))
+                else:
+                    tile.grid(row=1 if second else 0, column=0, sticky="nsew",
+                              pady=(7, 0) if second else (0, 7))
+            except tk.TclError:
+                pass
 
     def _sparkline(self, canvas, values, color):
         def draw(_=None):
@@ -3548,7 +3766,7 @@ class GestionPlusApp:
         draw_icon(sc, "search", 14, 15, 13, MUTED)
         var = tk.StringVar(value=self.filters[fkey])
         ent = tk.Entry(search, textvariable=var, bg="#F7F9FC", fg=TEXT, relief="flat",
-                       insertbackground=TEXT, font=_font(9), width=34, bd=0)
+                       insertbackground=TEXT, font=_font(9), width=28, bd=0)
         ent.pack(side="left", fill="y", padx=(2, 8))
         ent.bind("<KeyRelease>", lambda e: self._apply_search(list_key, var.get()))
         self.filters[fkey] = var.get()
@@ -3557,16 +3775,16 @@ class GestionPlusApp:
             self._list_status_var = tk.StringVar(value="Tous les statuts")
             status_box = ttk.Combobox(filterbox, textvariable=self._list_status_var,
                                       values=["Tous les statuts", "Actif", "En sommeil", "Bloqué"],
-                                      state="readonly", width=16)
+                                      state="readonly", width=14)
             status_box.pack(side="left", padx=8)
             status_box.bind("<<ComboboxSelected>>", lambda e: self._refresh_list())
             self._list_status_box = status_box
             self._sleep_var = tk.BooleanVar(value=False)
-            ttk.Checkbutton(filterbox, text="Inclure les fiches en sommeil",
+            ttk.Checkbutton(filterbox, text="En sommeil",
                             variable=self._sleep_var,
                             command=self._refresh_list).pack(side="left", padx=6)
             self._archive_var = tk.BooleanVar(value=False)
-            ttk.Checkbutton(filterbox, text="Afficher les archives",
+            ttk.Checkbutton(filterbox, text="Archives",
                             variable=self._archive_var,
                             command=self._refresh_list).pack(side="left", padx=6)
         if list_key in ("sales_docs", "purchase_docs", "expenses"):
@@ -3588,10 +3806,8 @@ class GestionPlusApp:
             filterbox, text=filter_label, style="TButton",
             command=lambda: self.open_column_filters(list_key))
         self._column_filter_button.pack(side="right", padx=(4, 0))
-        ttk.Button(filterbox, text="Réinitialiser les filtres", style="TButton",
+        ttk.Button(filterbox, text="Réinitialiser", style="TButton",
                    command=lambda: self._reset_filters(list_key)).pack(side="right", padx=(4, 0))
-        tk.Label(filterbox, text="Recherche :", bg=CARD, fg=MUTED, font=_font(8)).pack(
-            side="right", padx=(10, 4))
         # carte tableau
         table_card = card(inner)
         table_card.pack(fill="both", expand=True, pady=(8, 0))
@@ -8177,7 +8393,7 @@ class GestionPlusApp:
         return [i for i in ids if i]
 
     def transfer_selected_planning(self, target):
-        """Transfère les créneaux cochés en devis ou en contrat Wordcraft.
+        """Transfère les créneaux cochés en devis ou en contrat Document.
 
         ``target`` vaut ``devis``, ``prestation`` ou ``sous_traitance``. Les
         sessions restent réservées : un devis ou un contrat n'éteint pas la
@@ -8330,7 +8546,7 @@ class GestionPlusApp:
     def _planning_transfer_contracts(self, report, template_id,
                                      subcontract_role="sous_traitant",
                                      remember_role=False):
-        """Crée un contrat Wordcraft par client à partir des créneaux cochés."""
+        """Crée un contrat Document par client à partir des créneaux cochés."""
         import wordcraft as wc
         role = wc.normalise_subcontract_role(subcontract_role)
         contracts = []
@@ -8403,7 +8619,7 @@ class GestionPlusApp:
             self.dossier.save()
             self.planning_selection = []
             self._planning_refresh()
-            message = f"{len(contracts)} contrat(s) créé(s) dans Wordcraft."
+            message = f"{len(contracts)} contrat(s) créé(s) dans Document."
             if template_id == "contrat_sous_traitance":
                 message += " " + wc.SUBCONTRACT_ROLE_LABELS[role] + "."
             self.toast(message, "ok")
@@ -12709,7 +12925,7 @@ class GestionPlusApp:
         self.toast("Planification filtrée sur %s." % partner.get("name", "le client"))
 
     def open_partner_letter(self, partner_id, template_id="courrier_type"):
-        """Écrit un courrier Wordcraft à un client ou à un fournisseur."""
+        """Écrit un courrier Document à un client ou à un fournisseur."""
         import wordcraft as wc
         partner = self.dossier.partner(partner_id)
         if not partner:
@@ -13645,6 +13861,7 @@ class GestionPlusApp:
         self.doc_vars["shipping"] = tk.StringVar(value=number_fr(doc.get("shipping_ht", 0), 2))
         self.doc_vars["ecotax"] = tk.StringVar(value=number_fr(doc.get("ecotax_ht", 0), 2))
         self.doc_vars["notes"] = tk.StringVar(value=doc.get("notes", ""))
+        self.doc_vars["delivery"] = tk.StringVar(value=fr_date(doc.get("delivery_date")))
         self._doc_field(tab, "% Remise en pied", self.doc_vars["discount"], 0, 0, readonly=sealed)
         self._doc_field(tab, "% Escompte financier", self.doc_vars["financial"], 0, 1, readonly=sealed)
         self._doc_field(tab, "Port HT", self.doc_vars["shipping"], 1, 0, readonly=sealed)
@@ -13653,10 +13870,24 @@ class GestionPlusApp:
         # s'affiche. Une pièce importée garde sa saisie d'en-tête.
         self._doc_field(tab, "Éco-contribution HT", self.doc_vars["ecotax"], 1, 1,
                         readonly=(sealed or bool(doc.get("ecotax_from_lines"))))
-        self._doc_field(tab, "Notes / mentions particulières", self.doc_vars["notes"], 2, 0,
+        if doc.get("flow") == "sale" and int(doc.get("type", 0)) == 2:
+            # Date de livraison de la facture : si l'option du dossier est
+            # active et que la facture est directe, valider la décale de
+            # l'écart de la date de la pièce (DateChangedOnValidating).
+            self._doc_field(tab, "Date de livraison", self.doc_vars["delivery"], 2, 0,
+                            readonly=sealed)
+            tk.Label(tab, text=("Facture directe : si l'option est active, cette date se "
+                                "décale à la validation du même écart que la date de la pièce."),
+                     bg=CARD, fg=MUTED, font=_font(7), anchor="w", justify="left",
+                     wraplength=420).grid(row=2, column=1, sticky="w", padx=8, pady=(18, 0))
+            notes_row = 3
+        else:
+            notes_row = 2
+        self._doc_field(tab, "Notes / mentions particulières", self.doc_vars["notes"], notes_row, 0,
                         colspan=2, readonly=sealed)
         ttk.Button(tab, text="Appliquer les paramètres", style="Ghost.TButton",
-                   command=self.save_current_document).grid(row=3, column=0, sticky="w", padx=16, pady=6)
+                   command=self.save_current_document).grid(row=notes_row + 1, column=0, sticky="w",
+                                                            padx=16, pady=6)
         # Conformité légale de la pièce. Le modèle de document n'est plus
         # affiché sur la pièce : seule la conformité compte ici.
         tab = tk.Frame(nb, bg=CARD)
@@ -14161,7 +14392,7 @@ class GestionPlusApp:
         win.title(f"Pièces jointes — {doc_type_label(doc.get('type'))} "
                   f"{doc.get('number') or ''}".strip())
         win.configure(bg=BG)
-        win.geometry("760x430")
+        self._center(win, 760, 430)
         head = tk.Frame(win, bg=BG)
         head.pack(fill="x", padx=14, pady=(12, 6))
         tk.Label(head, text=f"Pièces jointes de {partner.get('name', 'ce tiers')}",
@@ -14608,7 +14839,12 @@ class GestionPlusApp:
         if self.dossier.partner(pid):
             doc["partner_id"] = pid
             doc["partner_name"] = self.dossier.partner(pid)["name"]
+        old_date = doc.get("date")
         doc["date"] = (parse_date(self.doc_vars["date"].get(), today()) or today()).isoformat()
+        # L'écart de date est la valeur que DateChangedOnValidating ajoute à la
+        # date de livraison d'une facture directe. Il est remplacé à chaque
+        # enregistrement, jamais cumulé (PreviousValue dans l'original).
+        model.note_document_date_change(doc, doc["date"], old_date)
         if is_quote(doc.get("type")):
             end = parse_date(self.doc_vars.get("validity").get() if self.doc_vars.get("validity") else None)
             start = parse_date(doc["date"], today())
@@ -14646,6 +14882,9 @@ class GestionPlusApp:
                 doc[key] = parse_number(self.doc_vars[src].get())
         if "notes" in self.doc_vars:
             doc["notes"] = self.doc_vars["notes"].get()
+        if "delivery" in self.doc_vars:
+            delivery = parse_date(self.doc_vars["delivery"].get())
+            doc["delivery_date"] = delivery.isoformat() if delivery else ""
         if "analytical" in self.doc_vars:
             doc["analytical_section_id"] = self._analytical_id_from_label(
                 self.doc_vars["analytical"].get())
@@ -15866,6 +16105,7 @@ class GestionPlusApp:
         win.transient(self.root)
         win.geometry("820x760")
         win.minsize(620, 520)
+        self._center(win, 820, 760)
         win.protocol("WM_DELETE_WINDOW", win.destroy)
         header = tk.Frame(win, bg=NAVY, height=52)
         header.pack(fill="x")
@@ -15937,6 +16177,23 @@ class GestionPlusApp:
     def preview_current_document(self):
         if self.doc:
             self.preview_document(self.doc)
+
+    def toggle_attach_cgv(self, doc=None):
+        """Bouton « Joindre les CGV » de la fiche, de l'aperçu et du PDF."""
+        target = doc or self.doc
+        if not target:
+            return
+        target["attach_cgv"] = not bool(target.get("attach_cgv"))
+        if self.dossier.doc(target.get("id")) is not None:
+            self.dossier.save()
+        joined = bool(target.get("attach_cgv"))
+        self.toast("CGV jointes : elles seront imprimées avec la pièce." if joined
+                   else "CGV retirées de l'impression.", "ok" if joined else "info")
+        try:
+            self._build_action_strip()
+        except Exception:
+            pass
+        return joined
 
     def transform_current_document(self):
         if not self.doc:
@@ -18150,21 +18407,40 @@ class GestionPlusApp:
         canvas.bind("<MouseWheel>", lambda e: go(-1 if e.delta > 0 else 1))
 
         attach_var = tk.BooleanVar(value=bool(doc.get("attach_cgv")))
+        cgv_button = None
+        cgv_hint = None
+
+        def refresh_cgv_button():
+            if cgv_button is None:
+                return
+            joined = bool(doc.get("attach_cgv"))
+            cgv_button.configure(
+                text=("CGV jointes — retirer" if joined else "Joindre les CGV"),
+                style=("Accent.TButton" if joined else "Ghost.TButton"))
+            if cgv_hint is not None:
+                cgv_hint.configure(
+                    text=("Les conditions générales suivent la pièce, avec la même "
+                          "pagination." if joined else
+                          "Ajoute les conditions générales à l'impression et au PDF."),
+                    fg=(ORANGE_DARK if joined else MUTED))
 
         def toggle_cgv():
-            doc["attach_cgv"] = bool(attach_var.get())
+            doc["attach_cgv"] = not bool(doc.get("attach_cgv"))
+            attach_var.set(bool(doc.get("attach_cgv")))
             if self.dossier.doc(doc.get("id")) is not None:
                 self.dossier.save()
             page_state["index"] = 0
+            refresh_cgv_button()
             redraw()
 
         foot = tk.Frame(win, bg=CARD, height=52)
         foot.pack(fill="x")
-        ttk.Checkbutton(foot, text="Joindre les CGV",
-                        variable=attach_var, command=toggle_cgv).pack(
-            side="left", padx=(12, 4), pady=9)
-        tk.Label(foot, text="en annexe de la pièce", bg=CARD, fg=MUTED,
-                 font=_font(7)).pack(side="left", padx=(0, 8))
+        cgv_button = ttk.Button(foot, text="Joindre les CGV",
+                                style="Ghost.TButton", command=toggle_cgv)
+        cgv_button.pack(side="left", padx=(12, 6), pady=9)
+        cgv_hint = tk.Label(foot, text="", bg=CARD, fg=MUTED, font=_font(7))
+        cgv_hint.pack(side="left", padx=(0, 8))
+        refresh_cgv_button()
         ttk.Button(foot, text="Fermer", style="Ghost.TButton", command=win.destroy).pack(
             side="right", padx=12, pady=9)
         ttk.Button(foot, text="Exporter PDF", style="Accent.TButton",
@@ -20785,7 +21061,7 @@ class GestionPlusApp:
                    else "Export CSV terminé.")
 
     # ------------------------------------------------------------------
-    # export des bases de données (Excel / Gridcraft)
+    # export des bases de données (Excel / Tableur)
     # ------------------------------------------------------------------
     def _database_keys(self, keys=None):
         import gridcraft as gc
@@ -20830,7 +21106,7 @@ class GestionPlusApp:
         return path
 
     def open_databases_in_gridcraft(self, keys=None):
-        """Crée un classeur Gridcraft relié au dossier, puis l'ouvre."""
+        """Crée un classeur Tableur relié au dossier, puis l'ouvre."""
         import gridcraft as gc
         chosen = self._database_keys(keys)
         if not chosen:
@@ -20843,14 +21119,14 @@ class GestionPlusApp:
             book = gc.workbook_from_datasets(self.dossier, chosen, name=name)
             gc.add(self.dossier, book)
         except Exception as exc:
-            messagebox.showerror("Gridcraft impossible", str(exc), parent=self.root)
+            messagebox.showerror("Tableur impossible", str(exc), parent=self.root)
             return None
         self.open_screen("gridcraft", {"book_id": book.get("id")})
-        self.toast("Classeur Gridcraft créé : il reste relié aux données du dossier.")
+        self.toast("Classeur Tableur créé : il reste relié aux données du dossier.")
         return book
 
     def database_export_dialog(self, keys=None):
-        """Fenêtre commune : cocher les bases, puis Excel ou Gridcraft."""
+        """Fenêtre commune : cocher les bases, puis Excel ou Tableur."""
         import gridcraft as gc
         win = tk.Toplevel(self.root)
         win.title("Exporter les données")
@@ -20858,7 +21134,7 @@ class GestionPlusApp:
         win.transient(self.root)
         tk.Label(win, text="Exporter les données", bg=BG, fg=TEXT,
                  font=_font(14, True)).pack(anchor="w", padx=18, pady=(16, 2))
-        tk.Label(win, text="Les tables cochées partent en Excel ou s'ouvrent dans Gridcraft, "
+        tk.Label(win, text="Les tables cochées partent en Excel ou s'ouvrent dans Tableur, "
                            "avec toutes leurs colonnes.",
                  bg=BG, fg=MUTED, font=_font(8), wraplength=660,
                  justify="left").pack(anchor="w", padx=18)
@@ -20885,7 +21161,7 @@ class GestionPlusApp:
         actions.pack(fill="x", padx=18, pady=(2, 14))
         info = tk.Frame(actions, bg=BG)
         info.pack(side="left")
-        tk.Label(info, text="Astuce : Gridcraft garde le lien avec le dossier.",
+        tk.Label(info, text="Astuce : Tableur garde le lien avec le dossier.",
                  bg=BG, fg=MUTED, font=_font(7)).pack(anchor="w")
         tk.Label(info, text="Toutes les colonnes des fiches sont reprises, pas seulement la vue affichée.",
                  bg=BG, fg=MUTED, font=_font(7)).pack(anchor="w", pady=(2, 0))
@@ -20910,7 +21186,7 @@ class GestionPlusApp:
             if self.open_databases_in_gridcraft(picked):
                 win.destroy()
 
-        ttk.Button(actions, text="Ouvrir dans Gridcraft", style="Ghost.TButton",
+        ttk.Button(actions, text="Ouvrir dans Tableur", style="Ghost.TButton",
                    command=do_gridcraft).pack(side="right", padx=(6, 0))
         ttk.Button(actions, text="Exporter en Excel", style="Accent.TButton",
                    command=do_excel).pack(side="right")
@@ -21397,7 +21673,7 @@ class GestionPlusApp:
         tk.Label(left, text="Données & exports", bg=BG, fg=TEXT,
                  font=_font(17, True)).pack(anchor="w")
         tk.Label(left, text="Toutes les bases du dossier, toutes colonnes : Excel pour analyser, "
-                            "Gridcraft pour continuer à travailler sur les données.",
+                            "Tableur pour continuer à travailler sur les données.",
                  bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w")
         body = tk.Frame(inner, bg=BG)
         body.pack(fill="both", expand=True, pady=(10, 0))
@@ -21438,7 +21714,7 @@ class GestionPlusApp:
              "Un classeur, une feuille par base, avec les montants, dates et "
              "pourcentages en vraies valeurs numériques pour vos tableaux croisés "
              "et vos filtres."),
-            ("Gridcraft",
+            ("Tableur",
              "Un classeur éditable dans Gestion Plus, relié au dossier : le bouton "
              "« Base de données → Actualiser » recharge les dernières données."),
         ]:
@@ -21459,13 +21735,13 @@ class GestionPlusApp:
         ttk.Button(buttons, text="Exporter la sélection en Excel",
                    style="Accent.TButton",
                    command=self.export_selected_databases_excel).pack(fill="x", pady=(0, 5))
-        ttk.Button(buttons, text="Ouvrir la sélection dans Gridcraft",
+        ttk.Button(buttons, text="Ouvrir la sélection dans Tableur",
                    style="Ghost.TButton",
                    command=self.export_selected_databases_gridcraft).pack(fill="x")
         ttk.Button(buttons, text="Exporter toutes les bases en Excel",
                    style="TButton",
                    command=self.export_all_databases_excel).pack(fill="x", pady=(5, 0))
-        ttk.Button(buttons, text="Tout ouvrir dans Gridcraft",
+        ttk.Button(buttons, text="Tout ouvrir dans Tableur",
                    style="TButton",
                    command=self.export_all_databases_gridcraft).pack(fill="x", pady=(5, 0))
 
@@ -21498,6 +21774,201 @@ class GestionPlusApp:
             self.refresh()
         except Exception as exc:
             messagebox.showerror("Import impossible", str(exc))
+
+    # ------------------------------------------------------------------
+    # assistant en langage naturel
+    # ------------------------------------------------------------------
+    ASSISTANT_TONES = {
+        "orange": "#FFF0EB", "green": "#EAF8F3", "blue": "#EDF2FE",
+        "purple": "#F4EFFD", "red": "#FDECEC",
+    }
+
+    def build_assistant(self):
+        """Panneau de questions en francais, calcule sur le dossier."""
+        if not getattr(self, "assistant_result", None):
+            self.assistant_result = assistant_mod.ask(self.dossier, "")
+        if not hasattr(self, "assistant_question"):
+            self.assistant_question = tk.StringVar(value="")
+        if not hasattr(self, "assistant_history"):
+            self.assistant_history = []
+        result = self.assistant_result
+        outer = tk.Frame(self.content, bg=BG)
+        outer.pack(fill="both", expand=True)
+        wrap = ScrollFrame(outer, bg=BG, pad=0)
+        wrap.pack(fill="both", expand=True)
+        inner = tk.Frame(wrap.body, bg=BG)
+        inner.pack(fill="both", expand=True, padx=18, pady=(10, 16))
+        head = tk.Frame(inner, bg=BG)
+        head.pack(fill="x")
+        left = tk.Frame(head, bg=BG)
+        left.pack(side="left")
+        tk.Label(left, text="Assistant", bg=BG, fg=TEXT,
+                 font=_font(17, True)).pack(anchor="w")
+        tk.Label(left, text="Posez une question sur l'activité du dossier, "
+                            "en français.",
+                 bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w")
+        right = tk.Frame(head, bg=BG)
+        right.pack(side="right", pady=4)
+        tag = tk.Frame(right, bg=GREEN_SOFT, highlightbackground=GREEN_SOFT,
+                       highlightthickness=1)
+        tag.pack(side="right")
+        tk.Label(tag, text="Calculé dans le dossier · aucun service externe",
+                 bg=GREEN_SOFT, fg=GREEN, font=_font(8, True),
+                 padx=10, pady=5).pack()
+
+        # -- question -----------------------------------------------------
+        ask_card = card(inner)
+        ask_card.pack(fill="x", pady=(10, 9))
+        ask = tk.Frame(ask_card, bg=CARD)
+        ask.pack(fill="x", padx=14, pady=12)
+        tk.Label(ask, text="Votre question", bg=CARD, fg=TEXT,
+                 font=_font(10, True)).pack(anchor="w")
+        row = tk.Frame(ask, bg=CARD)
+        row.pack(fill="x", pady=(6, 4))
+        entry = tk.Entry(row, textvariable=self.assistant_question,
+                         bg="#FFFFFF", fg=TEXT, font=_font(10), relief="flat",
+                         highlightbackground=BORDER, highlightcolor=ORANGE,
+                         highlightthickness=1, insertbackground=TEXT)
+        entry.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 7))
+        entry.bind("<Return>", lambda _event: self.ask_assistant())
+        ttk.Button(row, text="Demander", style="Accent.TButton",
+                   command=self.ask_assistant).pack(side="left")
+        entry.focus_set()
+        self.assistant_entry = entry
+        examples = tk.Frame(ask, bg=CARD)
+        examples.pack(fill="x", pady=(3, 0))
+        tk.Label(examples, text="Exemples :", bg=CARD, fg=MUTED,
+                 font=_font(8, True)).grid(row=0, column=0, sticky="nw",
+                                           padx=(0, 5), pady=3)
+        for index, text in enumerate(assistant_mod.SUGGESTIONS[:4]):
+            chip = tk.Button(examples, text=text, bg=BG, fg=NAVY,
+                             activebackground=ORANGE_SOFT, activeforeground=ORANGE_DARK,
+                             font=_font(8), relief="flat", bd=0, padx=7, pady=3,
+                             cursor="hand2", anchor="w",
+                             command=lambda q=text: self.ask_assistant(q))
+            chip.grid(row=index // 2, column=1 + index % 2, sticky="w",
+                      padx=2, pady=1)
+
+        # -- reponse ------------------------------------------------------
+        answer_card = card(inner)
+        answer_card.pack(fill="both", expand=True)
+        body = tk.Frame(answer_card, bg=CARD)
+        body.pack(fill="both", expand=True, padx=14, pady=12)
+        title_row = tk.Frame(body, bg=CARD)
+        title_row.pack(fill="x")
+        icon = tk.Canvas(title_row, width=22, height=22, bg=CARD,
+                         highlightthickness=0)
+        icon.pack(side="left", padx=(0, 6))
+        draw_icon(icon, "sparkle", 11, 11, 18, ORANGE, 1.4)
+        tk.Label(title_row, text=result.get("title", "Assistant"), bg=CARD,
+                 fg=TEXT, font=_font(13, True)).pack(side="left")
+        tk.Label(title_row, text=f"{len(result.get('cards') or [])} indicateur(s) · "
+                                 f"{len(result.get('rows') or [])} ligne(s)",
+                 bg=CARD, fg=MUTED, font=_font(8)).pack(side="right")
+        answer_label = tk.Label(
+            body, text=result.get("answer", ""), bg=CARD, fg=TEXT,
+            font=_font(10), justify="left", anchor="w", wraplength=980)
+        answer_label.pack(fill="x", pady=(7, 10))
+        self.assistant_answer_label = answer_label
+        self.assistant_answer_title = result.get("title", "")
+
+        cards = result.get("cards") or []
+        metrics = tk.Frame(body, bg=CARD)
+        metrics.pack(fill="x", pady=(0, 10))
+        self.assistant_cards_frame = metrics
+        for index in range(max(1, len(cards))):
+            metrics.grid_columnconfigure(index, weight=1, uniform="assistant")
+        for index, item in enumerate(cards):
+            tone = self.ASSISTANT_TONES.get(item.get("tone"), "#EDF2FE")
+            box = card(metrics, bg=tone)
+            box.grid(row=0, column=index, sticky="nsew",
+                     padx=(0 if index == 0 else 5,
+                           0 if index == len(cards) - 1 else 5))
+            bc = tk.Frame(box, bg=tone)
+            bc.pack(fill="both", expand=True, padx=11, pady=8)
+            tk.Label(bc, text=item.get("label", ""), bg=tone, fg=MUTED,
+                     font=_font(8, True)).pack(anchor="w")
+            tk.Label(bc, text=item.get("value", ""), bg=tone, fg=TEXT,
+                     font=_font(14, True)).pack(anchor="w", pady=(2, 0))
+            if item.get("hint"):
+                tk.Label(bc, text=item["hint"], bg=tone, fg=MUTED,
+                         font=_font(7), wraplength=190, justify="left").pack(
+                    anchor="w")
+
+        rows = result.get("rows") or []
+        if rows:
+            detail_head = tk.Frame(body, bg=CARD)
+            detail_head.pack(fill="x", pady=(2, 3))
+            tk.Label(detail_head, text="Détail", bg=CARD, fg=TEXT,
+                     font=_font(9, True)).pack(side="left")
+            tk.Label(detail_head, text=f"{len(rows)} ligne(s)", bg=CARD,
+                     fg=MUTED, font=_font(8)).pack(side="right")
+            table = tk.Frame(body, bg=CARD)
+            table.pack(fill="x")
+            for index, item in enumerate(rows):
+                line_bg = "#FAF9FE" if index % 2 == 0 else CARD
+                line = tk.Frame(table, bg=line_bg)
+                line.pack(fill="x")
+                tk.Label(line, text=item.get("value", ""), bg=line_bg, fg=TEXT,
+                         font=_font(9, True), anchor="e", width=18).pack(
+                    side="right", padx=8, pady=4)
+                left_box = tk.Frame(line, bg=line_bg)
+                left_box.pack(side="left", fill="x", expand=True,
+                              padx=8, pady=3)
+                tk.Label(left_box, text=item.get("label", ""), bg=line_bg,
+                         fg=TEXT, font=_font(9), anchor="w",
+                         justify="left").pack(anchor="w")
+                if item.get("detail"):
+                    tk.Label(left_box, text=item["detail"], bg=line_bg,
+                             fg=MUTED, font=_font(7), anchor="w",
+                             justify="left").pack(anchor="w")
+        actions = result.get("actions") or []
+        if actions:
+            bar = tk.Frame(body, bg=CARD)
+            bar.pack(fill="x", pady=(10, 0))
+            for item in actions:
+                screen = item.get("screen")
+                ttk.Button(bar, text=item.get("label", "Ouvrir"),
+                           style="Ghost.TButton",
+                           command=(lambda s=screen: self.open_screen(s))
+                           if screen else None).pack(side="left", padx=(0, 6))
+        tk.Label(body, text=result.get("basis", ""), bg=CARD, fg=MUTED,
+                 font=_font(7), justify="left", wraplength=980).pack(
+            anchor="w", pady=(9, 0))
+
+        # -- historique ---------------------------------------------------
+        history = getattr(self, "assistant_history", [])
+        if history:
+            hist = tk.Frame(inner, bg=BG)
+            hist.pack(fill="x", pady=(9, 0))
+            tk.Label(hist, text="Questions récentes", bg=BG, fg=MUTED,
+                     font=_font(8, True)).pack(anchor="w")
+            for question in history[:6]:
+                tk.Button(hist, text="↺  " + question, bg=BG, fg=NAVY,
+                          activebackground=BG, activeforeground=NAVY,
+                          font=_font(8), relief="flat", bd=0,
+                          cursor="hand2", anchor="w",
+                          command=lambda q=question: self.ask_assistant(q)).pack(
+                    anchor="w", pady=1)
+
+    def ask_assistant(self, question=None):
+        """Calcule une reponse et reaffiche le panneau."""
+        if question is None:
+            question = self.assistant_question.get()
+        text = str(question or "").strip()
+        if not text:
+            return None
+        self.assistant_result = assistant_mod.ask(self.dossier, text)
+        history = list(getattr(self, "assistant_history", []))
+        history = [item for item in history if item != text]
+        history.insert(0, text)
+        self.assistant_history = history[:8]
+        try:
+            self.assistant_question.set("")
+        except tk.TclError:
+            pass
+        self._render_content()
+        return self.assistant_result
 
     def build_fec(self):
         outer = tk.Frame(self.content, bg=BG)
@@ -22398,6 +22869,8 @@ class GestionPlusApp:
             value=normalise_payment_term(s.get("quote_payment_term", "30 jours fin de mois"))
             or "30 jours fin de mois")
         self.settings_vars["post_date_max"] = tk.StringVar(value=str(s.get("post_date_max_days", 10)))
+        self.settings_vars["update_delivery_date"] = tk.BooleanVar(
+            value=model.update_delivery_date_on_validation(self.dossier.settings))
         self.settings_vars["commitment_action"] = tk.StringVar(
             value=model.COMMITMENT_DATE_ACTIONS[model.commitment_date_action(self.dossier.settings)])
         self.settings_vars["commitment_authorized"] = tk.BooleanVar(
@@ -22520,6 +22993,13 @@ class GestionPlusApp:
                  bg=CARD, fg=MUTED, font=_font(8), wraplength=820, justify="left").pack(anchor="w", pady=(0, 6))
         tk.Label(parent, text=("Une pièce de vente ne peut pas être datée au-delà de la postdate maximale "
                                "(10 jours par défaut dans l'original, réglable de 0 à 365)."),
+                 bg=CARD, fg=MUTED, font=_font(8), wraplength=820, justify="left").pack(anchor="w", pady=(0, 6))
+        ttk.Checkbutton(
+            parent, text=("Décaler la date de livraison des factures directes quand la date de la pièce change"),
+            variable=self.settings_vars["update_delivery_date"]).pack(anchor="w", pady=(2, 2))
+        tk.Label(parent, text=("UpdateDeliveryDateOnDirectInvoiceValidating, faux par défaut dans l'original. "
+                               "À la validation d'une facture sans pièce d'origine, la date de livraison "
+                               "avance ou recule du même nombre de jours que la date de la facture."),
                  bg=CARD, fg=MUTED, font=_font(8), wraplength=820, justify="left").pack(anchor="w", pady=(0, 6))
         tk.Label(parent, text=("Une facture validée est scellée : sa date, ses adresses et ses lignes ne sont plus modifiables. "
                                "Le devis porte une condition de règlement (comptant, 30 jours fin de mois, "
@@ -23701,6 +24181,8 @@ class GestionPlusApp:
                 s["sales"]["post_date_max_days"] = max(0, min(
                     model.POST_DATE_MAX_DAYS_LIMIT,
                     int(parse_number(self.settings_vars["post_date_max"].get(), 10))))
+                s["sales"]["update_delivery_date_on_direct_invoice_validating"] = bool(
+                    self.settings_vars["update_delivery_date"].get())
                 s["sales"]["commitment_date_action"] = next(
                     (kind for kind, caption in model.COMMITMENT_DATE_ACTIONS.items()
                      if caption == self.settings_vars["commitment_action"].get()),
@@ -24705,7 +25187,7 @@ class GestionPlusApp:
     # conditions générales de vente
     # ------------------------------------------------------------------
     def build_cgv(self):
-        """Écran des CGV : rédaction, export Wordcraft/Word et impression."""
+        """Écran des CGV : rédaction, export Document/Word et impression."""
         import wordcraft as wc
         cgv = model.cgv_settings(self.dossier)
         outer = tk.Frame(self.content, bg=BG)
@@ -24717,7 +25199,8 @@ class GestionPlusApp:
         tk.Label(left, text="Conditions générales de vente", bg=BG, fg=TEXT,
                  font=_font(15, True)).pack(anchor="w")
         tk.Label(left, text="Un menu à part dans l'univers clients : rédigez, "
-                           "exportez vers Wordcraft ou Word, et joignez les CGV à l'impression.",
+                           "exportez vers le module Document ou vers Word, et joignez "
+                           "les CGV à l'impression.",
                  bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w")
         status = tk.StringVar(value=(
             "Version %s · mise à jour %s" % (
@@ -24765,7 +25248,7 @@ class GestionPlusApp:
         tk.Label(card, text="Exporter et imprimer", bg=CARD, fg=TEXT,
                  font=_font(10, True)).pack(anchor="w", padx=12, pady=(10, 2))
         for label, command, style in (
-                ("Vers Wordcraft", self.cgv_to_wordcraft, "Accent.TButton"),
+                ("Vers Document", self.cgv_to_wordcraft, "Accent.TButton"),
                 ("Exporter en Word (.docx)", self.export_cgv_docx, "Ghost.TButton"),
                 ("Imprimer les CGV", self.print_cgv, "Ghost.TButton"),
                 ("Rétablir le texte type", self.reset_cgv_text, "Ghost.TButton")):
@@ -24777,8 +25260,8 @@ class GestionPlusApp:
         hint.pack(fill="x", pady=8)
         tk.Label(hint, text="À l'impression", bg=CARD_ALT, fg=TEXT,
                  font=_font(9, True)).pack(anchor="w", padx=12, pady=(8, 2))
-        tk.Label(hint, text=("Dans l'aperçu d'une facture ou d'un devis, cochez "
-                             "« Joindre les CGV » : elles suivent la pièce, "
+        tk.Label(hint, text=("Dans l'aperçu d'une facture ou d'un devis, cliquez sur "
+                             "le bouton « Joindre les CGV » : elles suivent la pièce, "
                              "avec la même pagination et le même pied de page."),
                  bg=CARD_ALT, fg=MUTED, font=_font(7), justify="left",
                  wraplength=240).pack(anchor="w", padx=12, pady=(0, 8))
@@ -24789,7 +25272,7 @@ class GestionPlusApp:
                  wraplength=240).pack(anchor="w", padx=12, pady=(0, 10))
         count = len([p for p in wc.TEMPLATE_BY_ID.values()
                      if p.get("category") == "Courriers"])
-        tk.Label(side, text="%d modèle(s) de courrier disponible(s) dans Wordcraft."
+        tk.Label(side, text="%d modèle(s) de courrier disponible(s) dans le module Document."
                             % count, bg=BG, fg=MUTED, font=_font(7),
                  wraplength=270, justify="left").pack(anchor="w", padx=2, pady=4)
 
@@ -24836,7 +25319,7 @@ class GestionPlusApp:
         doc = wc.create_from_text(
             self.dossier, cgv.get("title") or "Conditions générales de vente",
             model.cgv_text(self.dossier), kind="document")
-        self.toast("CGV copiées dans Wordcraft.")
+        self.toast("CGV copiées dans Document.")
         self.open_screen("wordcraft", {"doc_id": doc.get("id")})
 
     def export_cgv_docx(self):
@@ -24884,7 +25367,7 @@ class GestionPlusApp:
     # GEDéon : le coffre des documents et classeurs
     # ------------------------------------------------------------------
     def build_gedeon(self):
-        """Vue GED : documents Wordcraft, classeurs Gridcraft et pièces."""
+        """Vue GED : documents Document, classeurs Tableur et pièces."""
         import wordcraft as wc
         import gridcraft as gc
         import deckcraft as dc
@@ -24897,8 +25380,8 @@ class GestionPlusApp:
         tk.Label(left, text="GEDéon", bg=BG, fg=TEXT,
                  font=_font(15, True)).pack(anchor="w")
         tk.Label(left, text="Tous les documents produits : courriers et contrats "
-                           "Wordcraft, classeurs Gridcraft, présentations "
-                           "Deckcraft, pièces des clients.",
+                           "Document, classeurs Tableur, présentations "
+                           "Présentation, pièces des clients.",
                  bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w")
         search_var = tk.StringVar()
         ttk.Entry(head, textvariable=search_var, width=30).pack(side="right", pady=12)
@@ -24927,7 +25410,7 @@ class GestionPlusApp:
                 partner = self.dossier.partner(doc.get("partner_id")) or {}
                 rows.append((
                     str(doc.get("updated") or doc.get("created") or ""),
-                    ("Wordcraft", doc), "Wordcraft", str(doc.get("title") or "Document"),
+                    ("Document", doc), "Document", str(doc.get("title") or "Document"),
                     str(partner.get("name") or ""),
                     str(doc.get("updated") or "")[:10],
                     "%s · %s" % (wc.KIND_LABELS.get(doc.get("kind"), "Document"),
@@ -24935,14 +25418,14 @@ class GestionPlusApp:
             for book in gc.all_workbooks(self.dossier):
                 rows.append((
                     str(book.get("updated") or ""),
-                    ("Gridcraft", book), "Gridcraft", str(book.get("name") or "Classeur"),
+                    ("Tableur", book), "Tableur", str(book.get("name") or "Classeur"),
                     str(book.get("partner_name") or ""),
                     str(book.get("updated") or "")[:10],
                     "%d feuille(s)" % len(book.get("sheets") or [])))
             for deck in dc.all_decks(self.dossier):
                 rows.append((
                     str(deck.get("updated") or ""),
-                    ("Deckcraft", deck), "Deckcraft",
+                    ("Présentation", deck), "Présentation",
                     str(deck.get("title") or "Présentation"), "",
                     str(deck.get("updated") or "")[:10],
                     "%d diapositive(s) · %s" % (
@@ -24973,11 +25456,11 @@ class GestionPlusApp:
             if not selection:
                 return
             kind, obj = mapping.get(selection[0], ("", {}))
-            if kind == "Wordcraft":
+            if kind == "Document":
                 self.open_screen("wordcraft", {"doc_id": obj.get("id")})
-            elif kind == "Gridcraft":
+            elif kind == "Tableur":
                 self.open_screen("gridcraft", {"book_id": obj.get("id")})
-            elif kind == "Deckcraft":
+            elif kind == "Présentation":
                 self.open_screen("deckcraft", {"deck_id": obj.get("id")})
             elif kind == "Document":
                 self.open_document(obj.get("id"))
@@ -25120,7 +25603,7 @@ class GestionPlusApp:
             candidate["sending_mode_label"] = mode_var.get()
             self._wc_from_reminder(candidate, level, model_var.get(),
                                    preview.get("1.0", "end-1c"), win)
-        ttk.Button(win, text="Ouvrir dans Wordcraft", style="Accent.TButton",
+        ttk.Button(win, text="Ouvrir dans Document", style="Accent.TButton",
                    command=edit_in_wordcraft).pack(side="right", padx=(0, 6), pady=12)
         ttk.Button(win, text="Générer la lettre", style="Ghost.TButton", command=mark).pack(
             side="right", padx=6, pady=12)
@@ -25160,8 +25643,8 @@ class GestionPlusApp:
             ("Planification", "calendar", lambda: self.open_screen("planning")),
             ("Répertoire", "search", lambda: self.global_search("")),
             ("Éditeur de docs", "pencil", lambda: self.open_doc_designer()),
-            ("Wordcraft", "pencil", lambda: self.open_screen("wordcraft")),
-            ("Gridcraft", "grid", lambda: self.open_screen("gridcraft")),
+            ("Document", "pencil", lambda: self.open_screen("wordcraft")),
+            ("Tableur", "grid", lambda: self.open_screen("gridcraft")),
             ("Sauvegarde", "download", self.do_backup),
             ("Fermer le dossier", "close", self.close_dossier),
             ("Fermer", "close", win.destroy),
@@ -25459,8 +25942,7 @@ class GestionPlusApp:
         top.pack(fill="x")
         c = tk.Canvas(top, width=54, height=54, bg=NAVY, highlightthickness=0)
         c.pack(side="left", padx=(22, 14), pady=30)
-        c.create_rectangle(0, 0, 54, 54, fill=ORANGE, outline="")
-        c.create_text(27, 27, text="GP", fill=WHITE, font=_font(20, True))
+        draw_brand_logo(c, 54, background=NAVY)
         box = tk.Frame(top, bg=NAVY)
         box.pack(side="left", pady=30)
         tk.Label(box, text="Gestion Plus", bg=NAVY, fg=WHITE, font=_font(18, True)).pack(anchor="w")
@@ -25750,7 +26232,7 @@ class DossierChooser:
 
     def _initials(self, name):
         letters = "".join(part[0] for part in str(name or "").split() if part)[:2]
-        return letters.upper() or "GP"
+        return letters.upper() or "G+"
 
     def _short_path(self, path):
         """Chemin lisible dans une carte : dossier de donnees ou ~/..."""
@@ -25778,19 +26260,40 @@ class DossierChooser:
         left = tk.Frame(wrap, bg=NAVY, width=430)
         left.pack(side="left", fill="y")
         left.pack_propagate(False)
+        self._chooser_left = left
+        self._chooser_wrap = wrap
         self._build_brand(left)
         right = tk.Frame(wrap, bg=BG)
         right.pack(side="left", fill="both", expand=True)
         self.right = right
         self._build_content(right)
+        wrap.bind("<Configure>", self._chooser_configure)
+
+    def _chooser_configure(self, event=None):
+        """Sur un petit écran, la colonne de marque s'efface au profit des dossiers."""
+        if event is None or event.widget is not self._chooser_wrap:
+            return
+        width = layout_units(self.root, event.width)
+        left = getattr(self, "_chooser_left", None)
+        if left is None:
+            return
+        try:
+            if width < 1000:
+                if left.winfo_ismapped():
+                    left.pack_forget()
+            elif not left.winfo_ismapped():
+                left.pack(side="left", fill="y", before=self.right)
+            if left.winfo_ismapped():
+                left.configure(width=min(430, max(320, int(width * 0.34))))
+        except tk.TclError:
+            pass
 
     def _build_brand(self, parent):
         top = tk.Frame(parent, bg=NAVY)
         top.pack(fill="x", padx=38, pady=(46, 0))
         logo = tk.Canvas(top, width=54, height=54, bg=NAVY, highlightthickness=0)
         logo.pack(side="left")
-        logo.create_rectangle(0, 0, 54, 54, fill=ORANGE, outline="")
-        logo.create_text(27, 27, text="GP", fill=WHITE, font=_font(20, True))
+        draw_brand_logo(logo, 54, background=NAVY)
         box = tk.Frame(top, bg=NAVY)
         box.pack(side="left", padx=14)
         tk.Label(box, text="Gestion Plus", bg=NAVY, fg=WHITE, font=_font(20, True)).pack(anchor="w")
@@ -25810,7 +26313,7 @@ class DossierChooser:
         ]
         for icon, title, detail in features:
             row = tk.Frame(parent, bg=NAVY)
-            row.pack(fill="x", padx=38, pady=(22, 0))
+            row.pack(fill="x", padx=38, pady=(16, 0))
             canvas = tk.Canvas(row, width=34, height=34, bg="#1D3552", highlightthickness=0)
             canvas.pack(side="left")
             draw_icon(canvas, icon, 17, 17, 17, "#F5B26B")
@@ -25819,6 +26322,15 @@ class DossierChooser:
             tk.Label(text, text=title, bg=NAVY, fg=WHITE, font=_font(10, True)).pack(anchor="w")
             tk.Label(text, text=detail, bg=NAVY, fg="#8FA6BE", font=_font(8),
                      wraplength=300, justify="left").pack(anchor="w")
+        suite = tk.Frame(parent, bg=NAVY)
+        suite.pack(fill="x", padx=38, pady=(18, 0))
+        tk.Label(suite, text="LES LOGICIELS DE LA SUITE", bg=NAVY, fg="#8FA6BE",
+                 font=_font(7, True)).pack(anchor="w")
+        tk.Label(suite, text="Tableur  ·  Document  ·  Présentation", bg=NAVY,
+                 fg="#F5B26B", font=_font(11, True)).pack(anchor="w", pady=(2, 0))
+        tk.Label(suite, text="Le tableur, le traitement de texte et les diaporamas du dossier.",
+                 bg=NAVY, fg="#8FA6BE", font=_font(8), wraplength=310,
+                 justify="left").pack(anchor="w")
         bottom = tk.Frame(parent, bg=NAVY)
         bottom.pack(side="bottom", fill="x", padx=38, pady=26)
         for text, icon, color in (("Base locale portable", "shield", GREEN),
@@ -25846,7 +26358,7 @@ class DossierChooser:
                    command=self.new_dossier).pack(side="left", padx=3)
         ttk.Button(actions, text="Importer EBP", style="Ghost.TButton",
                    command=self.import_backup).pack(side="left", padx=3)
-        ttk.Button(actions, text="Sauvegarde dans Téléchargements", style="Ghost.TButton",
+        ttk.Button(actions, text="Sauvegarde", style="Ghost.TButton",
                    command=self.find_download_backup).pack(side="left", padx=3)
         self.search_var = tk.StringVar()
         search = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
@@ -25947,10 +26459,6 @@ class DossierChooser:
         avatar.create_rectangle(1, 1, 45, 45, fill=ORANGE_SOFT if selected else "#EEF3F8", outline="")
         avatar.create_text(23, 23, text=self._initials(entry.get("company")),
                            fill=ORANGE_DARK if selected else "#526A82", font=_font(13, True))
-        # Les actions sont reservees en premier : un chemin tres long ne peut
-        # plus rogner le bouton « Supprimer ».
-        actions = tk.Frame(row, bg=CARD)
-        actions.pack(side="right", padx=4)
         info = tk.Frame(row, bg=CARD)
         info.pack(side="left", fill="both", expand=True, padx=(0, 6))
         title_row = tk.Frame(info, bg=CARD)
@@ -25980,6 +26488,10 @@ class DossierChooser:
             opened = str(entry["last_opened"]).replace("T", " ")[:16]
             tk.Label(info, text="Dernière ouverture : " + opened, bg=CARD, fg="#9AA8B7",
                      font=_font(7)).pack(anchor="w")
+        # Les actions vivent sur leur propre ligne : sur un petit écran, elles
+        # ne rognent plus le nom, la ville ni le chemin du dossier.
+        actions = tk.Frame(card, bg=CARD)
+        actions.pack(fill="x", padx=12, pady=(0, 8))
         if entry.get("exists"):
             ttk.Button(actions, text="Ouvrir", style="Accent.TButton" if selected else "Ghost.TButton",
                        command=lambda p=entry["path"]: self.on_open(p)).pack(side="right", padx=(4, 0))
@@ -26591,9 +27103,30 @@ class DossierChooser:
 
     def _center(self, win, width, height):
         win.update_idletasks()
-        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
-        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
+        try:
+            screen_w = win.winfo_screenwidth()
+            screen_h = win.winfo_screenheight()
+        except tk.TclError:
+            screen_w, screen_h = 1440, 900
+        width = max(320, min(int(width), screen_w - 40))
+        height = max(240, min(int(height), screen_h - 80))
+        try:
+            if self.root.winfo_viewable():
+                x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - width) // 2)
+                y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - height) // 2)
+            else:
+                x = max(0, (screen_w - width) // 2)
+                y = max(0, (screen_h - height) // 2)
+        except tk.TclError:
+            x = max(0, (screen_w - width) // 2)
+            y = max(0, (screen_h - height) // 2)
+        x = max(0, min(x, screen_w - width))
+        y = max(0, min(y, screen_h - height))
         win.geometry(f"{width}x{height}+{x}+{y}")
+        try:
+            win.maxsize(screen_w - 20, screen_h - 60)
+        except tk.TclError:
+            pass
 
     def _quit(self):
         if self.on_quit is not None:
@@ -26619,21 +27152,20 @@ def show_dossier_chooser(root, on_open, on_quit=None):
 
 
 # ---------------------------------------------------------------------------
-# Studio Wordcraft (module séparé, greffé sur la classe principale)
+# Studio Document (module séparé, greffé sur la classe principale)
 # ---------------------------------------------------------------------------
 from wordcraft_ui import install as _install_wordcraft_ui
 _install_wordcraft_ui(GestionPlusApp, sys.modules[__name__])
 
 # ---------------------------------------------------------------------------
-# Studio Gridcraft (tableurs et bases de donnees, module separe)
+# Studio Tableur (tableurs et bases de donnees, module separe)
 # ---------------------------------------------------------------------------
 from gridcraft_ui import install as _install_gridcraft_ui
 _install_gridcraft_ui(GestionPlusApp, sys.modules[__name__])
 
 # ---------------------------------------------------------------------------
-# Studio Deckcraft (présentations, diaporama, export PDF et PowerPoint)
+# Studio Présentation (présentations, diaporama, export PDF et PowerPoint)
 # ---------------------------------------------------------------------------
 from deckcraft_ui import install as _install_deckcraft_ui
 _install_deckcraft_ui(GestionPlusApp, sys.modules[__name__])
 _install_wordcraft_ui(GestionPlusApp, sys.modules[__name__])
-

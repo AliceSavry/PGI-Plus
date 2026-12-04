@@ -408,6 +408,13 @@ QUOTE_VALIDITY_MAX_DAYS = 900
 # (IL_0733), avec un minimum de 0 (IL_0201) et un maximum de 365 (IL_04BD).
 POST_DATE_MAX_DAYS_DEFAULT = 10
 POST_DATE_MAX_DAYS_LIMIT = 365
+# SaleDocumentValidationComplexEntityMember.CreateMembers
+# (0x06005DEA / RVA 0x212B44) : UpdateDeliveryDateOnDirectInvoiceValidating vaut
+# faux par défaut (IL_0709..IL_0724). Le consommateur est
+# SaleInvoiceDbEntityDataAdapter.DateChangedOnValidating
+# (0x0601316E / RVA 0x8EA358) : sur une facture directe, la date de livraison
+# est décalée du même nombre de jours que la date de la pièce.
+UPDATE_DELIVERY_DATE_ON_DIRECT_INVOICE_DEFAULT = False
 # Contrôle du retard de paiement, lu dans l'IL de EBP.Invoicing.Module.dll :
 #  - CustomerEntity porte CheckExceedCommitmentDate (champ 0x0400691F, bool?)
 #    et DueCommitmentsXDays (champ 0x04006920, int?) ; le schéma du dossier
@@ -3284,6 +3291,36 @@ def post_date_limit(settings=None, base=None):
     return start + dt.timedelta(days=post_date_max_days(settings))
 
 
+def update_delivery_date_on_validation(settings=None) -> bool:
+    """Option « mettre à jour la date de livraison des factures directes ».
+
+    Lue dans SaleDocumentValidationComplexEntityMember.CreateMembers
+    (0x06005DEA / RVA 0x212B44) et consommée par
+    SaleInvoiceDbEntityDataAdapter.DateChangedOnValidating
+    (0x0601316E / RVA 0x8EA358). Défaut faux.
+    """
+    sales = (settings or {}).get("sales", {}) if settings else {}
+    return as_bool(sales.get("update_delivery_date_on_direct_invoice_validating"),
+                   UPDATE_DELIVERY_DATE_ON_DIRECT_INVOICE_DEFAULT)
+
+
+def note_document_date_change(doc, new_date, previous_date=None) -> int:
+    """Mémorise l'écart de date, comme NewInvoiceDateInterval.
+
+    DateChangedOnValidating calcule
+    NewInvoiceDateInterval = DocumentDate.Value - DocumentDate.PreviousValue.Value
+    (IL_0118..IL_0149). PreviousValue est la date enregistrée avant la
+    modification : l'écart ne se cumule donc pas d'un enregistrement à l'autre,
+    il est remplacé à chaque sauvegarde (zéro si la date n'a pas bougé).
+    """
+    old = parse_date(previous_date) if previous_date is not None else parse_date(doc.get("date"))
+    new = parse_date(new_date)
+    doc["pending_date_shift_days"] = (new - old).days if (old and new) else 0
+    if new:
+        doc["date"] = new.isoformat()
+    return int(doc["pending_date_shift_days"])
+
+
 def as_bool(value, default=False) -> bool:
     """Lit un booléen venant du formulaire, du JSON ou d'un CSV EBP."""
     if value is None:
@@ -4440,6 +4477,9 @@ def default_settings():
             "quote_validity_days": QUOTE_VALIDITY_DEFAULT_DAYS,
             "quote_payment_term": DEFAULT_PAYMENT_TERM,
             "post_date_max_days": POST_DATE_MAX_DAYS_DEFAULT,
+            # UpdateDeliveryDateOnDirectInvoiceValidating : faux par défaut.
+            "update_delivery_date_on_direct_invoice_validating":
+                UPDATE_DELIVERY_DATE_ON_DIRECT_INVOICE_DEFAULT,
             # CheckItemStock et StockControlType viennent de
             # SaleDocumentOptionComplexEntityMember / ItemOptionsComplexEntityMember.
             "check_item_stock": CHECK_ITEM_STOCK_DEFAULT,
@@ -4859,11 +4899,15 @@ class Dossier:
         # existants sans perdre les devis ni les acomptes déjà saisis.
         sales_options = self.data["settings"]["sales"]
         sales_options.setdefault("post_date_max_days", POST_DATE_MAX_DAYS_DEFAULT)
+        sales_options.setdefault("update_delivery_date_on_direct_invoice_validating",
+                                 UPDATE_DELIVERY_DATE_ON_DIRECT_INVOICE_DEFAULT)
         sales_options.setdefault("quote_payment_term", DEFAULT_PAYMENT_TERM)
         default_days = clamp_quote_validity_days(
             sales_options.get("quote_validity_days", QUOTE_VALIDITY_DEFAULT_DAYS))
         for doc in self.data.get("documents", []):
             doc.setdefault("validity_date", "")
+            doc.setdefault("delivery_date", "")
+            doc.setdefault("pending_date_shift_days", 0)
             doc.setdefault("validity_days", 0)
             doc.setdefault("payment_term", "")
             doc.setdefault("remittance_mode", "")
@@ -7912,7 +7956,7 @@ class Dossier:
         for account_key in ("account", "subsidiary"):
             existing[account_key] = _account_text(existing.get(account_key))[
                 :THIRD_ACCOUNT_MAX_LENGTH]
-        # Identifiants stables des contacts : les courriers Wordcraft désignent
+        # Identifiants stables des contacts : les courriers Document désignent
         # le destinataire par cet identifiant, pas par sa position dans la liste.
         partner_contacts(existing)
         # Une condition de règlement explicite n'est conservée que si elle est
@@ -10139,6 +10183,10 @@ class Dossier:
             # pas modifier rétroactivement ses totaux et ses échéances.
             "ecotax_from_lines": not self._seeding,
             "notes": "", "reference": "", "origin_type": 0, "origin_number": "", "origin_id": "",
+            # Date de livraison : la facture directe peut la voir décaler à la
+            # validation (UpdateDeliveryDateOnDirectInvoiceValidating). L'écart
+            # de date est mémorisé séparément, comme NewInvoiceDateInterval.
+            "delivery_date": "", "pending_date_shift_days": 0,
             "origin_chain": [],
             "analytical_section_id": "",
             "lines": [], "deposit_ids": [], "deposit_amount": 0.0,
@@ -10556,12 +10604,19 @@ class Dossier:
         doc = self.doc(doc_id)
         if not doc:
             return False, "Document introuvable."
+        old_date = doc.get("date")
         if values:
             for key, value in values.items():
                 if (doc.get("sealed") or doc.get("transfer_sealed")) and key not in (
                         "notes", "buyer_reference", "service_code", "target_pa"):
                     continue
                 doc[key] = value
+            if "date" in values:
+                note_document_date_change(doc, doc.get("date"), old_date)
+            else:
+                # Une sauvegarde sans changement de date remet l'intervalle à
+                # zéro, comme PreviousValue == valeur courante dans l'original.
+                doc["pending_date_shift_days"] = 0
         if recalc:
             self.recalc(doc)
         self.save()
@@ -10818,6 +10873,38 @@ class Dossier:
                     "Une justification est obligatoire.", "chronology")
         if not doc.get("number") or str(doc.get("number", "")).startswith("TMP"):
             self.assign_number(doc, final=True)
+        # Date de livraison d'une facture directe. Preuve IL :
+        # SaleInvoiceDbEntityDataAdapter.DateChangedOnValidating
+        # (0x0601316E / RVA 0x8EA358) ne traite que SaleInvoiceEntity, sort si
+        # OriginDocumentType a une valeur (IL_00B3), puis, si
+        # UpdateDeliveryDateOnDirectInvoiceValidating est vrai (IL_017B), pose
+        # DeliveryDate = DeliveryDate + (DocumentDate - DocumentDate.PreviousValue)
+        # en jours (IL_01A8..IL_01E8). Ce n'est ni la date de la pièce ni la date
+        # du jour : seule la différence des dates décale la livraison.
+        if (not seed and doc.get("flow") == "sale"
+                and int(doc.get("type", 0)) == 2
+                and not doc.get("origin_type") and not doc.get("origin_id")
+                and doc.get("delivery_date")
+                and update_delivery_date_on_validation(self.settings)):
+            delta = int(doc.get("pending_date_shift_days", 0) or 0)
+            current_delivery = parse_date(doc.get("delivery_date"))
+            if current_delivery and delta:
+                shifted = current_delivery + dt.timedelta(days=delta)
+                doc["delivery_date"] = shifted.isoformat()
+                doc.setdefault("validation_history", []).append({
+                    "at": dt.datetime.now().isoformat(timespec="seconds"),
+                    "by": "Administrateur",
+                    "action": "Date de livraison ajustée",
+                    "detail": (f"{fr_date(current_delivery)} → {fr_date(shifted)} "
+                               f"({delta:+d} jour(s), écart de la date de la pièce)"),
+                    "ebp_rule": ("SaleInvoiceDbEntityDataAdapter.DateChangedOnValidating "
+                                 "0x0601316E / RVA 0x8EA358, IL_0118..IL_01E8 : "
+                                 "DeliveryDate += DocumentDate - PreviousDocumentDate"),
+                })
+                self.add_history(doc, "Date de livraison ajustée",
+                                 f"{fr_date(current_delivery)} → {fr_date(shifted)} "
+                                 f"({delta:+d} jour(s)).")
+        doc["pending_date_shift_days"] = 0
         # Une facture de planification naît désormais en brouillon : ses
         # créneaux ont mémorisé « brouillon » ou un numéro temporaire. La
         # validation par l'utilisateur met à jour leur numéro définitif.
@@ -14523,7 +14610,7 @@ class Dossier:
             data["quality_docs"] = qualite.demo_documents(self)
         except Exception:
             data.setdefault("quality_docs", [])
-        # Une présentation de démonstration, pour que Deckcraft s'ouvre sur un
+        # Une présentation de démonstration, pour que Présentation s'ouvre sur un
         # vrai diaporama plutôt que sur une bibliothèque vide.
         try:
             import deckcraft

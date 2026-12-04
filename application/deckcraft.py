@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Deckcraft — présentations et diaporamas de Gestion Plus.
+"""Présentation — présentations et diaporamas de Gestion Plus.
 
 Réimplémentation indépendante, en Python, d'un studio de présentations :
 modèles, dispositions, thèmes, aperçu, diaporama plein écran, export PDF et
@@ -532,7 +532,7 @@ def _assemble_pdf(contents, title=""):
     for offset in offsets:
         out += ("%010d 00000 n \n" % offset).encode("ascii")
     out += ("trailer\n<< /Size %d /Root 1 0 R /Info << /Title (%s) "
-            "/Producer (Gestion Plus Deckcraft) >> >>\nstartxref\n%d\n%%%%EOF\n"
+            "/Producer (Gestion Plus Présentation) >> >>\nstartxref\n%d\n%%%%EOF\n"
             % (len(objects) + 1, _pdf_escape(title or "Présentation"),
                xref)).encode("latin-1", "replace")
     return bytes(out)
@@ -639,8 +639,8 @@ def _theme_xml(deck):
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-        'name="Deckcraft"><a:themeElements>'
-        '<a:clrScheme name="Deckcraft"><a:dk1><a:srgbClr val="%s"/></a:dk1>'
+        'name="Présentation"><a:themeElements>'
+        '<a:clrScheme name="Présentation"><a:dk1><a:srgbClr val="%s"/></a:dk1>'
         '<a:lt1><a:srgbClr val="%s"/></a:lt1><a:dk2><a:srgbClr val="243447"/></a:dk2>'
         '<a:lt2><a:srgbClr val="F4F7FB"/></a:lt2>'
         '<a:accent1><a:srgbClr val="%s"/></a:accent1>'
@@ -651,11 +651,11 @@ def _theme_xml(deck):
         '<a:accent6><a:srgbClr val="46346E"/></a:accent6>'
         '<a:hlink><a:srgbClr val="2F6FED"/></a:hlink>'
         '<a:folHlink><a:srgbClr val="6E2239"/></a:folHlink></a:clrScheme>'
-        '<a:fontScheme name="Deckcraft"><a:majorFont><a:latin typeface="Georgia"/>'
+        '<a:fontScheme name="Présentation"><a:majorFont><a:latin typeface="Georgia"/>'
         '<a:ea typeface=""/><a:cs typeface=""/></a:majorFont>'
         '<a:minorFont><a:latin typeface="Segoe UI"/><a:ea typeface=""/>'
         '<a:cs typeface=""/></a:minorFont></a:fontScheme>'
-        '<a:fmtScheme name="Deckcraft">'
+        '<a:fmtScheme name="Présentation">'
         '<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
         '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
         '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
@@ -770,14 +770,14 @@ def export_pptx(deck, path, footer=""):
     now = dt.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
     core = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-            '<dc:title>%s</dc:title><dc:creator>Gestion Plus — Deckcraft</dc:creator>'
+            '<dc:title>%s</dc:title><dc:creator>Gestion Plus — Présentation</dc:creator>'
             '<dcterms:created xsi:type="dcterms:W3CDTF">%s</dcterms:created>'
             '<dcterms:modified xsi:type="dcterms:W3CDTF">%s</dcterms:modified>'
             '</cp:coreProperties>' % (xml_escape(deck.get("title", "Présentation")),
                                       now, now))
     app = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
-           '<Application>Gestion Plus Deckcraft</Application><Company>Gestion Plus</Company>'
+           '<Application>Gestion Plus Présentation</Application><Company>Gestion Plus</Company>'
            '</Properties>')
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:

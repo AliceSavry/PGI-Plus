@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Wordcraft — studio de documents de Gestion Plus.
+"""Document — studio de documents de Gestion Plus.
 
 Ce module est une réimplémentation indépendante, en Python, d'un traitement de
 texte orienté gestion : modèles, courriers, contrats, relances, publipostage,
-export .docx / PDF / HTML. Il s'inspire de l'ergonomie de Wordcraft
+export .docx / PDF / HTML. Il s'inspire de l'ergonomie de Document
 (https://github.com/storytold/wordcraft, ArtCraft, MIT OR Apache-2.0) sans
 recopier son code ni ses ressources. Aucune dépendance externe n'est requise.
 
@@ -29,7 +29,7 @@ import model
 import model as model_module
 
 APP = "Gestion Plus"
-MODULE = "Wordcraft"
+MODULE = "Document"
 DATA_KEY = "wordcraft_docs"
 META_KEY = "wordcraft_meta"
 PAGE_W = dd.A4_W
@@ -65,10 +65,10 @@ STYLE_FROM_LABEL = {label: key for key, label in STYLE_LABELS}
 FONT_CHOICES = ["Georgia", "Times New Roman", "Segoe UI", "Arial", "Calibri", "Courier New"]
 SIZE_CHOICES = ["8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28"]
 MARGIN_PRESETS = {"Normale (2,5 cm)": 71.0, "Étroite (1,5 cm)": 43.0,
-                  "Large (3,5 cm)": 99.0, "Wordcraft (2 cm)": DEFAULT_MARGIN}
+                  "Large (3,5 cm)": 99.0, "Document (2 cm)": DEFAULT_MARGIN}
 
 # ---------------------------------------------------------------------------
-# Charte graphique commune à tous les documents Wordcraft
+# Charte graphique commune à tous les documents Document
 # ---------------------------------------------------------------------------
 BRAND_KEY = "wordcraft_brand"
 DEFAULT_BRAND = {
@@ -987,7 +987,7 @@ _template(
 )
 
 def brand_settings(dossier):
-    """Charte Wordcraft du dossier, complétée par les valeurs par défaut."""
+    """Charte Document du dossier, complétée par les valeurs par défaut."""
     saved = {}
     try:
         saved = ((dossier.data.get(META_KEY) or {}).get(BRAND_KEY) or {})
@@ -1045,7 +1045,7 @@ def apply_brand(doc, dossier):
 
 
 def apply_brand_to_all(dossier):
-    """Applique la charte à tous les documents Wordcraft non archivés."""
+    """Applique la charte à tous les documents Document non archivés."""
     count = 0
     for doc in ensure(dossier):
         if doc.get("status") == "Archivé":
@@ -1077,7 +1077,7 @@ def create_tender_kit(dossier, title="", buyer="", reference="", deadline="",
                       partner_id=""):
     """Crée le dossier complet d'un appel d'offres : un document par pièce.
 
-    Le dossier est un ensemble de documents Wordcraft partageant un
+    Le dossier est un ensemble de documents Document partageant un
     identifiant de dossier (`tender_kit_id`), listé dans l'onglet
     « Appels d'offres » de la bibliothèque.
     """
@@ -1114,7 +1114,7 @@ def create_tender_kit(dossier, title="", buyer="", reference="", deadline="",
         "doc_ids": [doc.get("id") for doc in docs],
     })
     try:
-        dossier.log("Wordcraft — dossier d'appel d'offres", title, kit_id)
+        dossier.log("Document — dossier d'appel d'offres", title, kit_id)
         dossier.save()
     except Exception:
         pass
@@ -1631,7 +1631,7 @@ def save_document(dossier, doc_id, title=None, paragraphs=None, status=None,
     })
     doc["history"] = doc["history"][:40]
     try:
-        dossier.log("Wordcraft — " + action, doc.get("title", ""), doc.get("id", ""))
+        dossier.log("Document — " + action, doc.get("title", ""), doc.get("id", ""))
         dossier.save()
     except Exception:
         pass
@@ -1700,7 +1700,7 @@ def create_from_template(dossier, template_id="lettre", partner_id="", document_
     apply_brand(doc, dossier)
     ensure(dossier).insert(0, doc)
     try:
-        dossier.log("Wordcraft — document créé",
+        dossier.log("Document — document créé",
                     "%s · %s" % (doc["title"], template["name"]), doc["id"])
         dossier.save()
     except Exception:
@@ -1727,7 +1727,7 @@ def add_blank(dossier, kind="document", title="Nouveau document"):
     want_save = not dossier.demo
     if want_save:
         try:
-            dossier.log("Wordcraft — document créé", doc["title"], doc["id"])
+            dossier.log("Document — document créé", doc["title"], doc["id"])
             dossier.save()
         except Exception:
             pass
@@ -1783,7 +1783,7 @@ def archive(dossier, doc_id):
 
 def create_from_text(dossier, title, text, kind="document", partner_id="",
                      register=True):
-    """Crée un document Wordcraft à partir d'un texte brut (CGV, courrier)."""
+    """Crée un document Document à partir d'un texte brut (CGV, courrier)."""
     paragraphs = []
     heading_seen = False
     for raw in str(text or "").splitlines():
@@ -1820,7 +1820,7 @@ def create_from_text(dossier, title, text, kind="document", partner_id="",
     if register:
         ensure(dossier).insert(0, doc)
         try:
-            dossier.log("Wordcraft — document créé", doc["title"], doc["id"])
+            dossier.log("Document — document créé", doc["title"], doc["id"])
             dossier.save()
         except Exception:
             pass
@@ -1828,7 +1828,7 @@ def create_from_text(dossier, title, text, kind="document", partner_id="",
 
 
 def refresh_document(dossier, doc_id):
-    """« Mettre à jour depuis les fiches » pour un document Wordcraft.
+    """« Mettre à jour depuis les fiches » pour un document Document.
 
     Les valeurs figées à la création sont conservées dans `merge_snapshot` ;
     on remplace uniquement ce qui a changé (nom, adresse, contact, société)
@@ -1930,7 +1930,7 @@ def merge_document(dossier, doc_id, extra=None):
 
 
 def create_reminder(dossier, candidate, model="Modèle courtois", level=None):
-    """Crée une relance Wordcraft depuis une échéance de l'écran Relances.
+    """Crée une relance Document depuis une échéance de l'écran Relances.
 
     Le niveau est borné à 1..4 et les mentions de pénalités viennent des
     réglages de relance du dossier, eux-mêmes lus dans l'IL de l'original
@@ -2002,7 +2002,7 @@ def _q(tag):
 
 
 def import_docx(path):
-    """Lit un .docx simple et renvoie des paragraphes Wordcraft.
+    """Lit un .docx simple et renvoie des paragraphes Document.
 
     Les tableaux sont aplatis en lignes « cellule | cellule » ; les images et
     les champs complexes sont ignorés. Le but est de reprendre le texte et sa
@@ -2342,12 +2342,12 @@ def export_docx(doc, dossier, path):
     title = xml_escape(doc.get("title", "Document"))
     core = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<dc:title>%s</dc:title><dc:creator>Gestion Plus — Wordcraft</dc:creator><cp:lastModifiedBy>Administrateur</cp:lastModifiedBy>
+<dc:title>%s</dc:title><dc:creator>Gestion Plus — Document</dc:creator><cp:lastModifiedBy>Administrateur</cp:lastModifiedBy>
 <dcterms:created xsi:type="dcterms:W3CDTF">%s</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">%s</dcterms:modified>
 </cp:coreProperties>""" % (title, now, now)
     app = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
-<Application>Gestion Plus Wordcraft</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>
+<Application>Gestion Plus Document</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>
 <Company>Gestion Plus</Company><AppVersion>1.0</AppVersion>
 </Properties>"""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Écran Gridcraft : classeurs, tableaux et bases de données.
+"""Écran Tableur : classeurs, tableaux et bases de données.
 
 Le module est greffé sur GestionPlusApp par `install`, comme wordcraft_ui.
 La grille est dessinée sur un Canvas (une seule surface, pas des centaines
@@ -144,7 +144,7 @@ def build_gridcraft(self):
     head.pack(fill="x", padx=14, pady=(6, 3))
     left = tk.Frame(head, bg=UI.BG)
     left.pack(side="left")
-    tk.Label(left, text="Gridcraft", bg=UI.BG, fg=UI.TEXT,
+    tk.Label(left, text="Tableur", bg=UI.BG, fg=UI.TEXT,
              font=_f(17, True)).pack(anchor="w")
     tk.Label(left, text=("Tableurs et bases de données — formules, tableaux, "
                          "tri, totaux et export Excel .xlsx"),
@@ -814,7 +814,7 @@ def _gc_ribbon_body(self):
             _gc_button(self, row, "Recalculer", self._gc_recalculate, "Recalculer la feuille")))
         _gc_group(self, holder, "Aide", lambda row: (
             _gc_button(self, row, "Formules", self._gc_formula_help, "Liste des fonctions disponibles"),
-            _gc_button(self, row, "À propos", self._gc_about, "Gridcraft et formats")))
+            _gc_button(self, row, "À propos", self._gc_about, "Tableur et formats")))
     elif name == "Automatiser":
         _gc_group(self, holder, "Actions rapides", lambda row: (
             _gc_button(self, row, "Créer un tableau", self._gc_make_table, "Créer un tableau nommé"),
@@ -2024,7 +2024,7 @@ def _gc_statistics(self):
     cells = sheet.get("cells") or {}
     formulas = [cell for cell in cells.values() if cell.get("f")]
     messagebox.showinfo(
-        "Statistiques Gridcraft",
+        "Statistiques Tableur",
         "Feuille : %s\n%d ligne(s), %d colonne(s)\n"
         "%d cellule(s) remplie(s), dont %d formule(s)\n%d feuille(s) dans le classeur"
         % (self._gc_state.get("sheet"), sheet.get("rows", 0), sheet.get("cols", 0),
@@ -2407,7 +2407,7 @@ def _gc_clear_partner(self, book_id):
 
 
 def _gc_link_partner(self, book_id):
-    """Rattacher un classeur Gridcraft à un client ou à un fournisseur."""
+    """Rattacher un classeur Tableur à un client ou à un fournisseur."""
     book_id = book_id or self._gc_state.get("book_id")
     book = gc.get(self.dossier, book_id)
     if not book:
@@ -2490,7 +2490,7 @@ def _gc_database_dialog(self):
     win.transient(self.root)
     tk.Label(win, text="Bases de données", bg=UI.BG, fg=UI.TEXT,
              font=_f(14, True)).pack(anchor="w", padx=18, pady=(16, 2))
-    tk.Label(win, text=("Générez des tables Gridcraft depuis les données du dossier, "
+    tk.Label(win, text=("Générez des tables Tableur depuis les données du dossier, "
                         "ou exportez-les toutes en une fois au format .xlsx."),
              bg=UI.BG, fg=UI.MUTED, font=_f(8), wraplength=640,
              justify="left").pack(anchor="w", padx=18)
@@ -2620,7 +2620,7 @@ def _gc_export_all(self):
 
 def _gc_import_csv(self):
     path = filedialog.askopenfilename(
-        parent=self.root, title="Importer un CSV dans Gridcraft",
+        parent=self.root, title="Importer un CSV dans Tableur",
         filetypes=[("Fichiers CSV", "*.csv *.txt *.tsv"),
                    ("Tous les fichiers", "*.*")])
     if not path:
@@ -2641,7 +2641,7 @@ def _gc_import_csv(self):
 
 def _gc_formula_help(self):
     win = tk.Toplevel(self.root)
-    win.title("Fonctions Gridcraft")
+    win.title("Fonctions Tableur")
     win.configure(bg=UI.BG)
     win.transient(self.root)
     tk.Label(win, text="Fonctions disponibles", bg=UI.BG, fg=UI.TEXT,
@@ -2674,8 +2674,8 @@ def _gc_formula_help(self):
 
 def _gc_about(self):
     messagebox.showinfo(
-        "Gridcraft",
-        "Gridcraft pour Gestion Plus\n\n"
+        "Tableur",
+        "Tableur pour Gestion Plus\n\n"
         "Classeurs multi-feuilles, formules, tableaux, tri, totaux et "
         "export .xlsx.\n"
         "Réimplémentation indépendante inspirée du README public de GridCraft "

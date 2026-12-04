@@ -36,6 +36,7 @@ from pathlib import Path
 import model
 import suite_plus
 import xlsx
+import assistant as assistant_api
 
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -332,6 +333,7 @@ def _doc_summary(dossier, doc):
         "rfe_status": dossier.rfe_label(doc.get("rfe_status", 0)),
         "payment_mode": doc.get("payment_mode", ""),
         "remaining_to_deliver": model.parse_number(doc.get("remaining_to_deliver")),
+        "attach_cgv": bool(doc.get("attach_cgv")),
     }
 
 
@@ -377,6 +379,7 @@ def _doc_detail(dossier, doc):
         "partner": _partner_row(dossier, partner) if partner else None,
         "date": doc.get("date", ""),
         "due_date": doc.get("due_date", ""),
+        "delivery_date": doc.get("delivery_date", ""),
         "validity_date": doc.get("validity_date", ""),
         "payment_term": doc.get("payment_term", ""),
         "payment_mode": doc.get("payment_mode", ""),
@@ -774,8 +777,15 @@ def api_update_document(dossier, doc_id, payload):
     if not doc:
         return None, "Document introuvable."
     if doc.get("sealed") or doc.get("transfer_sealed"):
-        return None, "Cette pi\u00e8ce est scell\u00e9e : son contenu ne peut plus \u00eatre modifi\u00e9."
-    allowed = {"date", "due_date", "payment_mode", "payment_term", "reference",
+        # Une pièce scellée reste figée, sauf pour la seule option d'impression
+        # « Joindre les CGV », qui ne change ni ses lignes ni ses montants.
+        extra = set(payload) - {"attach_cgv"}
+        if extra:
+            return None, "Cette pi\u00e8ce est scell\u00e9e : son contenu ne peut plus \u00eatre modifi\u00e9."
+        doc["attach_cgv"] = bool(payload.get("attach_cgv"))
+        dossier.save()
+        return _doc_detail(dossier, doc), None
+    allowed = {"date", "due_date", "delivery_date", "payment_mode", "payment_term", "reference",
                "notes", "buyer_reference", "service_code", "operation_category",
                "discount_rate", "financial_discount_rate", "shipping_ht",
                "shipping_vat_rate", "ecotax_ht", "attach_cgv"}
@@ -785,6 +795,9 @@ def api_update_document(dossier, doc_id, payload):
             continue
         if key in ("date", "due_date"):
             values[key] = model.parse_date(value, model.today()).isoformat()
+        elif key == "delivery_date":
+            parsed_delivery = model.parse_date(value)
+            values[key] = parsed_delivery.isoformat() if parsed_delivery else ""
         elif key == "attach_cgv":
             values[key] = bool(value)
         elif key in ("discount_rate", "financial_discount_rate", "shipping_ht",
@@ -1617,6 +1630,9 @@ class WebHandler(BaseHTTPRequestHandler):
                     self._json(200, {"ok": True, "data": api_stock(dossier)})
                 elif path == "/api/search":
                     self._json(200, {"ok": True, "data": api_search(dossier, query)})
+                elif path == "/api/assistant":
+                    self._json(200, {"ok": True, "data": assistant_api.ask(
+                        dossier, query.get("q", ""))})
                 elif path == "/api/export/fec":
                     start = query.get("start") or dossier.settings.get("exercise_start")
                     end = query.get("end") or dossier.settings.get("exercise_end")
@@ -1739,7 +1755,12 @@ class WebHandler(BaseHTTPRequestHandler):
             path = parsed.path
             dossier = self.server.dossier
             with self.server.lock:
-                if method == "POST" and path == "/api/suite/code":
+                if method == "POST" and path == "/api/assistant":
+                    data = {"ok": True, "data": assistant_api.ask(
+                        dossier, str(payload.get("question") or "")[:500]
+                    )}
+                    error = None
+                elif method == "POST" and path == "/api/suite/code":
                     ok, message = dossier.set_suite_code(
                         payload.get("code"), cascade=payload.get("cascade", True))
                     data = api_suite(dossier) if ok else None
@@ -1974,6 +1995,26 @@ def run_self_test(output_path):
              f"{data.get('counts', {}).get('clients', 0)} client(s) \u00b7 "
              f"CA {model.money(kpis.get('ca', 0))} \u00b7 "
              f"{len(lookups.get('items') or [])} article(s)")
+
+        # Assistant : la meme reponse doit sortir en POST et en GET, et le CA
+        # annonce doit egaler le KPI du dossier.
+        status_a, body_a, _, _ = _json_response(base, "/api/assistant", "POST", {
+            "question": "Quel est mon chiffre d'affaires de l'exercice ?",
+        })
+        answer_a = body_a.get("data") or {}
+        status_b, body_b, _, _ = _json_response(
+            base, "/api/assistant?q=" + urllib.parse.quote("Quelles factures sont échues ?"))
+        answer_b = body_b.get("data") or {}
+        revenue_ok = (status_a == 200 and answer_a.get("intent") == "revenue"
+                      and abs((answer_a.get("facts") or {}).get("ht", -1)
+                              - kpis.get("ca", 0)) < 0.01)
+        overdue_ok = (status_b == 200 and answer_b.get("intent") == "overdue"
+                      and len(answer_b.get("cards") or []) == 4)
+        step("assistant", revenue_ok and overdue_ok,
+             f"CA assistant {model.money((answer_a.get('facts') or {}).get('ht', 0))} "
+             f"= KPI {model.money(kpis.get('ca', 0))} \u00b7 "
+             f"{answer_b.get('facts', {}).get('count', 0)} "
+             f"\u00e9ch\u00e9ance(s) \u00b7 {len(answer_b.get('cards') or [])} carte(s)")
 
         status, body, _, _ = _json_response(base, "/api/partners", "POST", {
             "id": "WEBSUP1", "name": "Fournisseur Web", "kind": "supplier",

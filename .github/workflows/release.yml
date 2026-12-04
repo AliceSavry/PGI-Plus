@@ -29,7 +29,7 @@ jobs:
           - platform: windows
             runner: windows-2022
           - platform: mac
-            runner: macos-15
+            runner: macos-26
           - platform: chromebook
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}

@@ -29,6 +29,7 @@ from ctypes import wintypes
 from tkinter import filedialog, messagebox, ttk
 
 import calendar_sync
+import assistant as assistant_mod
 import ebp_compat
 import model
 import pdp
@@ -301,6 +302,7 @@ def run_self_test(path):
         from ui import GestionPlusApp
         dossier = model.Dossier(demo=True, autosave=False)
         app = GestionPlusApp(root, dossier=dossier, demo=True, screenshot_mode=True)
+        root._gestion_plus_app = app
         root.update()
         # L'auto-test pilote les parcours sans personne devant l'écran : les
         # avertissements « Valider le document / Annuler » sont acceptés. Le
@@ -461,6 +463,58 @@ def run_self_test(path):
         except Exception as exc:
             steps.append({"step": "decimals", "passed": False,
                           "detail": f"réglage des décimales impossible : {exc}"})
+        # 0 quater) assistant en langage naturel : reponses calculees dans le
+        #           dossier (aucun service externe) et panneau reellement affiche.
+        try:
+            expected_ca = dossier.kpis()["ca"]
+            revenue = assistant_mod.ask(
+                dossier, "Quel est mon chiffre d'affaires de l'exercice ?")
+            clients = assistant_mod.ask(
+                dossier, "Quels sont mes 5 meilleurs clients ?")
+            first_client = (dossier.top_clients(1) or [{}])[0]
+            overdue = assistant_mod.ask(dossier, "Quelles factures sont echues ?")
+            best_sellers = assistant_mod.ask(
+                dossier, "Quels articles se vendent le mieux ?")
+            unknown = assistant_mod.ask(dossier, "Quelle est la meteo demain ?")
+            app.open_screen("assistant")
+            root.update()
+            screen_ok = bool(app.screen == "assistant"
+                             and app.assistant_answer_title)
+            app.ask_assistant("Quelles factures sont echues ?")
+            root.update()
+            ui_ok = (app.assistant_result.get("intent") == "overdue"
+                     and len(app.assistant_cards_frame.winfo_children()) == 4
+                     and "echeance" in app.assistant_answer_label.cget("text").lower())
+            label_ok = False
+            if first_client:
+                label_ok = clients["rows"][0]["label"].endswith(
+                    first_client["partner"]["name"])
+            passed = bool(
+                revenue.get("intent") == "revenue"
+                and abs(revenue.get("facts", {}).get("ht", -1) - expected_ca) < 0.01
+                and clients.get("intent") == "top_clients" and label_ok
+                and overdue.get("intent") == "overdue"
+                and len(overdue.get("cards") or []) == 4
+                and best_sellers.get("intent") == "top_items"
+                and best_sellers.get("rows")
+                and unknown.get("intent") == "help"
+                and unknown.get("suggestions")
+                and screen_ok and ui_ok)
+            steps.append({
+                "step": "assistant", "passed": passed,
+                "detail": (f"CA {revenue.get('facts', {}).get('ht')} = KPI "
+                           f"{expected_ca} · classement "
+                           f"{clients.get('rows', [{}])[0].get('label', '')} · "
+                           f"ventes -> {best_sellers.get('intent')} · "
+                           f"{overdue.get('facts', {}).get('count', 0)} "
+                           f"echeance(s) echue(s) · panneau {screen_ok} et "
+                           f"{len(app.assistant_cards_frame.winfo_children())} "
+                           f"carte(s) · question inconnue -> "
+                           f"{unknown.get('intent')}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "assistant", "passed": False,
+                          "detail": f"assistant impossible : {exc}"})
         # 1) navigation
         try:
             app.open_screen("customers")
@@ -4553,7 +4607,7 @@ def run_self_test(path):
         except Exception as exc:
             steps.append({"step": "stock-reservation", "passed": False,
                           "detail": f"réservation de stock impossible : {exc}"})
-        # 18) Wordcraft : contrat, retouche, enregistrement, .docx, PDF,
+        # 18) Document : contrat, retouche, enregistrement, .docx, PDF,
         #     import, modèle à champs et relance.
         try:
             import zipfile
@@ -4573,7 +4627,7 @@ def run_self_test(path):
                              and app.wc_ribbon_body.winfo_children()
                              and len(app.wc_doc_rows) >= 1)
             loaded_text = app.wc_text.get("1.0", "end-1c")
-            app.wc_text.insert("end-1c", "\n\nClause de test Wordcraft.")
+            app.wc_text.insert("end-1c", "\n\nClause de test Document.")
             app.wc_text.tag_add("sel", "1.0", "1.4")
             app._wc_toggle_run("bold")
             app._wc_save()
@@ -4596,7 +4650,7 @@ def run_self_test(path):
                        and "Contrat de prestation" in open(html_path, encoding="utf-8").read())
             imported = wc.import_docx(docx_path)
             imported_text = "\n".join(wc.paragraph_text(p) for p in imported)
-            import_ok = "Clause de test Wordcraft" in imported_text
+            import_ok = "Clause de test Document" in imported_text
             template = wc.TEMPLATE_BY_ID.get("modele_vierge")
             model_doc = wc.create_from_template(book, "modele_vierge",
                                                 partner.get("id"), resolve_now=False)
@@ -4623,7 +4677,7 @@ def run_self_test(path):
             ribbon_ok = bool(app.wc_ribbon_body.winfo_children())
             app._wc_set_ribbon("Accueil")
             passed = bool(screen_ok and "Atelier Brique" in loaded_text
-                          and "Clause de test Wordcraft" in text
+                          and "Clause de test Document" in text
                           and docx_ok and pdf_ok and html_ok and import_ok
                           and model_ok and reminder_ok and ribbon_ok)
             steps.append({
@@ -4681,7 +4735,7 @@ def run_self_test(path):
             except Exception as exc:
                 steps.append({"step": "subcontract", "passed": False,
                               "detail": f"contrat de sous-traitance impossible : {exc}"})
-            # 19) Gridcraft : formules, écran, base de données et export .xlsx.
+            # 19) Tableur : formules, écran, base de données et export .xlsx.
             try:
                 import gridcraft as gc
                 import xlsx
@@ -4762,10 +4816,10 @@ def run_self_test(path):
                                f"{link_ok}, lien retiré {unlink_ok}.")})
             except Exception as exc:
                 steps.append({"step": "gridcraft", "passed": False,
-                              "detail": f"studio Gridcraft impossible : {exc}"})
+                              "detail": f"studio Tableur impossible : {exc}"})
         except Exception as exc:
             steps.append({"step": "wordcraft", "passed": False,
-                          "detail": f"studio Wordcraft impossible : {exc}"})
+                          "detail": f"studio Document impossible : {exc}"})
         # 19 bis) Agenda externe : iCalendar, Google Agenda et dossier partagé.
         try:
             import csv as _csv
@@ -6341,10 +6395,16 @@ def run_self_test(path):
     finally:
         if root is not None:
             try:
+                app = getattr(root, "_gestion_plus_app", None)
+                if app is not None:
+                    app.dispose()
+            except Exception:
+                pass
+            try:
                 root.destroy()
             except tk.TclError:
                 pass
-    # 21) CGV, GEDéon, contacts Wordcraft et saisie TTC : les ajouts de cette
+    # 21) CGV, GEDéon, contacts Document et saisie TTC : les ajouts de cette
     #     exécution, vérifiés sans interface pour rester rapides.
     try:
         import wordcraft as wc
@@ -6361,7 +6421,7 @@ def run_self_test(path):
         sale_doc["attach_cgv"] = False
         cgv_ok = (len(cgv_text) > 1200 and cgv_pages
                   and len(pages_with) > len(pages_without))
-        # Export Wordcraft puis Word (DOCX) des CGV.
+        # Export Document puis Word (DOCX) des CGV.
         ca_path = os.path.join(tempfile.gettempdir(), "compta-cgv-selftest")
         os.makedirs(ca_path, exist_ok=True)
         cgv_doc = wc.create_from_text(dossier, cgv.get("title"), cgv_text)
@@ -6415,7 +6475,7 @@ def run_self_test(path):
             "step": "cgv-gedeon", "passed": passed_new,
             "detail": (f"CGV {len(cgv_text)} caractères, {len(cgv_pages)} page(s), "
                        f"annexe ajoutée {len(pages_with) - len(pages_without)} page(s), "
-                       f"Wordcraft et Word {export_ok} · GEDéon {ged_ok} · "
+                       f"Document et Word {export_ok} · GEDéon {ged_ok} · "
                        f"contact par défaut {contact_ok}, mise à jour {refresh_ok} · "
                        f"TTC 120 → HT {ttc_change['sale_price_ht']:.3f} {ttc_ok} · "
                        f"codes/ comptes en majuscules {upper_ok}."),
@@ -6615,6 +6675,70 @@ def run_self_test(path):
     except Exception as exc:
         steps.append({"step": "reminder-rule", "passed": False,
                       "detail": f"règle de relance impossible : {exc}"})
+    try:
+        # Date de livraison d'une facture directe : la valeur lue dans
+        # SaleInvoiceDbEntityDataAdapter.DateChangedOnValidating
+        # (0x0601316E / RVA 0x8EA358). La date de livraison suit l'écart de la
+        # date de la pièce, uniquement sur une facture directe et seulement si
+        # l'option du dossier est active.
+        dp = os.path.join(tempfile.gettempdir(), "gp_selftest_delivery_date.json")
+        try:
+            os.remove(dp)
+        except OSError:
+            pass
+        dd = model.Dossier(path=dp, demo=True, autosave=False)
+        dclient = dd.clients(True)[0]
+        dbase = model.today()
+        flag_key = "update_delivery_date_on_direct_invoice_validating"
+
+        def _delivery_invoice(origin_type=0):
+            did = dd.new_document(2, dclient["id"], lines=[("ART001", 1, None, 0, 20)], save=False)
+            row = dd.doc(did)
+            row["origin_type"] = origin_type
+            row["delivery_date"] = model.iso(dbase + dt.timedelta(days=10))
+            dd.save()
+            return row
+
+        dd.settings["sales"][flag_key] = False
+        doff = _delivery_invoice()
+        dd.save_document(doff["id"], {"date": model.iso(dbase + dt.timedelta(days=1))})
+        ok_off, msg_off, _ = dd.validate_document(doff["id"])
+        off_date = dd.doc(doff["id"]).get("delivery_date")
+
+        dd.settings["sales"][flag_key] = True
+        don = _delivery_invoice()
+        dd.save_document(don["id"], {"date": model.iso(dbase + dt.timedelta(days=2))})
+        ok_on, msg_on, _ = dd.validate_document(don["id"])
+        on_doc = dd.doc(don["id"])
+        on_date = on_doc.get("delivery_date")
+        traced = any(h.get("ebp_rule", "").startswith(
+            "SaleInvoiceDbEntityDataAdapter.DateChangedOnValidating")
+            for h in on_doc.get("validation_history", []))
+
+        dorg = _delivery_invoice(origin_type=6)
+        dd.save_document(dorg["id"], {"date": model.iso(dbase + dt.timedelta(days=3))})
+        ok_org, msg_org, _ = dd.validate_document(dorg["id"])
+        org_date = dd.doc(dorg["id"]).get("delivery_date")
+
+        expected_off = model.iso(dbase + dt.timedelta(days=10))
+        expected_on = model.iso(dbase + dt.timedelta(days=12))
+        expected_org = model.iso(dbase + dt.timedelta(days=10))
+        passed = (ok_off and ok_on and ok_org
+                  and off_date == expected_off
+                  and on_date == expected_on
+                  and org_date == expected_org
+                  and traced)
+        steps.append({
+            "step": "delivery-date-shift",
+            "passed": passed,
+            "detail": (f"option faux : {off_date} inchangée ({msg_off}) ; option vrai : "
+                       f"{on_date} = {expected_on} ({msg_on}) ; facture d'origine : "
+                       f"{org_date} inchangée ({msg_org}) ; règle IL tracée : {traced} "
+                       f"(DateChangedOnValidating 0x0601316E / 0x8EA358)."),
+        })
+    except Exception as exc:
+        steps.append({"step": "delivery-date-shift", "passed": False,
+                      "detail": f"date de livraison impossible : {exc}"})
     try:
         # Suite Plus : le même dossier relié à Projet Plus puis Risk Plus,
         # avec carte commune, partage des tiers et changement de code.
@@ -6931,6 +7055,29 @@ def _show_chooser(root):
                                 root.destroy)
 
 
+def _fit_main_window(root):
+    """Fenêtre adaptée à l'écran, du petit portable au grand moniteur."""
+    try:
+        screen_w = root.winfo_screenwidth()
+        screen_h = root.winfo_screenheight()
+        if os.name == "nt":
+            # Tk suit le DPI Windows ; on plafonne la mise à l'échelle pour
+            # garder les mêmes marges et les mêmes colonnes sur un 4K.
+            dpi = root.winfo_fpixels("1i")
+            scale = min(1.8, max(1.34, dpi / 72.0))
+            root.tk.call("tk", "scaling", scale)
+    except Exception:
+        screen_w, screen_h = 1440, 900
+    width = min(1600, max(1000, int(screen_w * 0.94)))
+    height = min(980, max(640, int(screen_h * 0.92)))
+    width = max(860, min(width, screen_w - 24))
+    height = max(560, min(height, screen_h - 70))
+    x = max(0, (screen_w - width) // 2)
+    y = max(0, (screen_h - height) // 2 - 8)
+    root.geometry(f"{width}x{height}+{x}+{y}")
+    root.minsize(min(940, width), min(580, height))
+
+
 def main():
     try:
         if os.name == "nt":
@@ -6993,8 +7140,11 @@ def main():
     root = tk.Tk()
     root.title("Gestion Plus — Gestion commerciale")
     root.configure(bg="#F4EFFA")
-    root.geometry("1440x900")
-    root.minsize(1024, 680)
+    if screenshot:
+        root.geometry("1440x900")
+    else:
+        _fit_main_window(root)
+    root.minsize(940, 580)
     if screenshot:
         # Capture automatique : on montre le tableau de bord du dossier de
         # démonstration, sans voler le focus. Le lancement normal, lui, ouvre

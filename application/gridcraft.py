@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Gridcraft — moteur de tableur et de bases de données pour Gestion Plus.
+"""Tableur — moteur de tableur et de bases de données pour Gestion Plus.
 
 Réimplémentation indépendante, en Python standard, inspirée des fonctions
 décrites dans le README public de GridCraft (ArtCraft, MIT OR Apache-2.0) :
@@ -1327,7 +1327,7 @@ def print_ast(node):
 
 
 def to_excel_formula(formula):
-    """Traduit une formule Gridcraft en formule XLSX canonique.
+    """Traduit une formule Tableur en formule XLSX canonique.
 
     L'analyseur interne connaît les noms français, les points-virgules et la
     virgule décimale ; le texte produit utilise les noms anglais, la virgule
@@ -2364,7 +2364,7 @@ def count_workbooks(dossier):
 
 
 # ---------------------------------------------------------------------------
-# export d'un classeur Gridcraft
+# export d'un classeur Tableur
 # ---------------------------------------------------------------------------
 def workbook_sheets(book):
     out = []
@@ -2435,7 +2435,7 @@ def workbook_sheets(book):
 
 
 def export_workbook(path, book):
-    return xlsx.write_workbook(path, workbook_sheets(book), title=book.get("name") or "Gridcraft")
+    return xlsx.write_workbook(path, workbook_sheets(book), title=book.get("name") or "Tableur")
 
 
 def export_csv(path, sheet_data, delimiter=";"):
@@ -2447,7 +2447,7 @@ def export_csv(path, sheet_data, delimiter=";"):
 
 
 def import_csv(path, name=None):
-    """Importe un CSV ou un TSV dans un classeur Gridcraft."""
+    """Importe un CSV ou un TSV dans un classeur Tableur."""
     raw = None
     for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
         try:
@@ -2499,7 +2499,7 @@ def import_csv(path, name=None):
 
 
 def workbook_from_xlsx(path, name=None):
-    """Relit un classeur Excel de l'ordinateur dans un classeur Gridcraft.
+    """Relit un classeur Excel de l'ordinateur dans un classeur Tableur.
 
     Les valeurs et les formules calculées sont conservées telles quelles ;
     les mises en forme fines (couleurs, polices) et les images de l'original

@@ -15,6 +15,8 @@
     documents: [],
     commitments: [],
     stock: null,
+    assistant: null,
+    assistantHistory: [],
     partnerFilters: {},
     itemFilters: {},
     docFilters: {},
@@ -338,6 +340,7 @@
   function renderCurrent() {
     const view = state.view;
     if (view === "dashboard") return renderDashboard();
+    if (view === "assistant") return renderAssistant();
     if (view === "suite") return renderSuite();
     if (view === "clients") return renderPartners("customer");
     if (view === "suppliers") return renderPartners("supplier");
@@ -528,6 +531,144 @@
   /* ------------------------------------------------------------------ */
   /* dashboard                                                           */
   /* ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------ */
+  /* Assistant : questions en langage naturel, calculées dans le dossier */
+  /* ------------------------------------------------------------------ */
+  const ASSISTANT_SUGGESTIONS = [
+    "Quel est mon chiffre d'affaires de l'exercice ?",
+    "Quels sont mes 5 meilleurs clients ?",
+    "Quelles factures sont échues ?",
+    "Quels articles sont sous le seuil de réapprovisionnement ?",
+    "Quel est le montant de TVA collectée ?",
+    "Quels clients n'ont pas commandé depuis un an ?",
+  ];
+
+  function assistantResultHtml(data) {
+    const cards = (data.cards || []).map(card => `
+      <div class="kpi">
+        <div class="kpi-label">${esc(card.label)}</div>
+        <div class="kpi-value">${esc(card.value)}</div>
+        <div class="kpi-foot">${esc(card.hint || "")}</div>
+      </div>`).join("");
+    const rows = (data.rows || []).map(row => `<tr>
+        <td class="main-cell">${esc(row.label)}</td>
+        <td class="num">${esc(row.value)}</td>
+        <td class="small muted">${esc(row.detail || "")}</td>
+      </tr>`).join("");
+    const actions = (data.actions || []).map(action =>
+      `<button class="secondary-button" data-assistant-go="${esc(action.web_view)}">${esc(action.label)}</button>`).join(" ");
+    return `
+      ${cards ? `<div class="kpi-grid">${cards}</div>` : ""}
+      <section class="card">
+        <div class="card-head"><div>
+          <h2>${esc(data.title || "Réponse")}</h2>
+          <p>${esc(data.basis || "")}</p>
+        </div></div>
+        <div class="card-body" style="padding-top:10px">
+          <p class="assistant-answer">${esc(data.answer || "")}</p>
+          ${rows ? `<div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Élément</th><th class="right">Valeur</th><th>Détail</th></tr></thead>
+            <tbody>${rows}</tbody></table></div>` : ""}
+          ${actions ? `<div class="page-actions" style="margin-top:12px">${actions}</div>` : ""}
+        </div>
+      </section>`;
+  }
+
+  async function renderAssistant(question = "") {
+    const previous = state.assistant;
+    setCrumbs(`Accueil <span class="muted">/</span> <strong>Assistant</strong>`);
+    $("#view").innerHTML = `
+      <div class="page-head">
+        <div class="page-title">
+          <h1>Assistant</h1>
+          <p>Posez une question sur l'activité du dossier. Les réponses sont calculées dans le dossier, sans service externe.</p>
+        </div>
+        <div class="page-actions"><span class="badge green">Local · aucun service externe</span></div>
+      </div>
+      <section class="card" style="margin-bottom:14px">
+        <div class="card-body" style="padding-top:15px">
+          <div class="field">
+            <label for="assistant-q">Votre question</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <input id="assistant-q" style="flex:1 1 420px" value="${esc(question)}"
+                     placeholder="Ex. : quel est mon chiffre d'affaires ce trimestre ?">
+              <button class="primary-button" id="assistant-ask">Demander</button>
+            </div>
+          </div>
+          <div class="assistant-chips" id="assistant-examples"></div>
+        </div>
+      </section>
+      <div id="assistant-result">${previous ? assistantResultHtml(previous) : ""}</div>
+      <section class="card" style="margin-top:14px">
+        <div class="card-head"><div><h2>Questions récentes</h2>
+          <p>Cliquez pour reposer une question.</p></div></div>
+        <div class="card-body" id="assistant-history"></div>
+      </section>`;
+    const input = $("#assistant-q");
+    const bindResult = () => {
+      $$("#assistant-result [data-assistant-go]").forEach(el => {
+        el.addEventListener("click", () => navigate(el.dataset.assistantGo));
+      });
+    };
+    const renderHistory = () => {
+      const rows = state.assistantHistory || [];
+      const box = $("#assistant-history");
+      if (!box) return;
+      if (!rows.length) {
+        box.innerHTML = `<div class="empty">Aucune question posée pour le moment.</div>`;
+        return;
+      }
+      box.innerHTML = `<div class="assistant-chips">${rows.map((text, index) =>
+        `<button class="assistant-chip" data-assistant-history="${index}">↺ ${esc(text)}</button>`).join("")}</div>`;
+      $$("#assistant-history [data-assistant-history]").forEach(el => {
+        el.addEventListener("click", () => ask(rows[Number(el.dataset.assistantHistory)]));
+      });
+    };
+    const ask = async (text) => {
+      const value = String(text === undefined ? (input.value || "") : text).trim();
+      if (!value) {
+        toast("Saisissez d'abord une question.", "error");
+        return;
+      }
+      input.value = value;
+      $("#assistant-result").innerHTML =
+        `<div class="empty"><span class="spinner"></span><div style="margin-top:9px">Calcul…</div></div>`;
+      try {
+        const payload = await api("/api/assistant", {
+          method: "POST", body: { question: value },
+        });
+        const data = payload.data || {};
+        state.assistant = data;
+        state.assistantHistory = [value,
+          ...(state.assistantHistory || []).filter(item => item !== value)].slice(0, 6);
+        $("#assistant-result").innerHTML = assistantResultHtml(data);
+        bindResult();
+        renderHistory();
+      } catch (error) {
+        $("#assistant-result").innerHTML = "";
+        toast(error.message || "Réponse impossible.", "error");
+      }
+    };
+    $("#assistant-ask").addEventListener("click", () => ask());
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        ask();
+      }
+    });
+    const examples = $("#assistant-examples");
+    ASSISTANT_SUGGESTIONS.forEach(text => {
+      const chip = document.createElement("button");
+      chip.className = "assistant-chip";
+      chip.textContent = text;
+      chip.addEventListener("click", () => ask(text));
+      examples.appendChild(chip);
+    });
+    bindResult();
+    renderHistory();
+    if (!previous) input.focus();
+  }
+
   async function renderDashboard() {
     setLoading(true);
     try {
@@ -632,7 +773,16 @@
               </div>
             </div>
           </section>
-        </div>`;
+        </div>
+        <section class="card" style="margin-top:18px">
+          <div class="card-head"><div><h2>Les logiciels de la suite</h2>
+            <p>Tableur · Document · Présentation</p></div></div>
+          <div class="card-body">
+            <p class="muted" style="margin:0">Le tableur, le traitement de texte et les
+            diaporamas sont intégrés au dossier dans l'application de bureau. Leurs noms
+            sont rappelés ici et dans l'aide.</p>
+          </div>
+        </section>`;
 
       $$("#view [data-doc]").forEach(el => el.addEventListener("click", () => openDocument(el.dataset.doc)));
       $$("#view [data-go]").forEach(el => el.addEventListener("click", () => navigate(el.dataset.go)));
@@ -2140,6 +2290,9 @@
     if (detail.can_edit) actions.push(`<button class="secondary-button" data-act="refresh">Mettre à jour depuis les fiches</button>`);
     if (detail.can_devalidate) actions.push(`<button class="secondary-button" data-act="devalidate">Supprimer / dévalider</button>`);
     actions.push(`<a class="secondary-button" href="/api/documents/${encodeURIComponent(d.id)}/pdf" target="_blank" rel="noopener">PDF</a>`);
+    if (detail.document.flow === "sale") {
+      actions.push(`<button class="secondary-button" data-act="cgv">${detail.document.attach_cgv ? "CGV jointes ✓" : "Joindre les CGV"}</button>`);
+    }
 
     const nextLine = detail.can_edit ? `
       <div class="form-section">
@@ -2167,6 +2320,7 @@
           <div class="doc-title"><h2>${esc(d.type_label)} ${esc(d.number)}</h2>${docBadge(d)}</div>
           <div class="doc-meta"><span>${esc(d.partner_name || "—")}</span><span>Date ${dateFr(detail.date)}</span>
             ${detail.due_date ? `<span>Échéance ${dateFr(detail.due_date)}</span>` : ""}
+            ${detail.delivery_date ? `<span>Livraison ${dateFr(detail.delivery_date)}</span>` : ""}
             <span>${esc(detail.payment_term || "")}</span>
             ${d.sealed ? `<span class="badge blue">Scellée</span>` : ""}</div>
         </div>
@@ -2240,6 +2394,14 @@
           if (!ok) return;
           const payload = await api(`/api/documents/${encodeURIComponent(d.id)}/validate`, { method: "POST", body: {} });
           toast(payload.message || "Pièce validée.");
+        } else if (act === "cgv") {
+          const joined = !detail.document.attach_cgv;
+          await api(`/api/documents/${encodeURIComponent(d.id)}`, {
+            method: "PUT", body: { attach_cgv: joined },
+          });
+          toast(joined ? "CGV jointes : le PDF les imprimera avec la pièce."
+                       : "CGV retirées de l'impression.");
+          await reload();
         } else if (act === "devalidate") {
           modal({
             title: "Suppression impossible — pièce validée et scellée",
@@ -2793,7 +2955,7 @@
                 <div class="notice" style="margin-top:9px">Sauvegarde locale : un fichier JSON et les pièces jointes du dossier.</div>
               </div></div>
               <div class="card"><div class="card-head"><div><h2>Application de bureau</h2></div></div><div class="card-body">
-                <div class="notice">Cette interface web est un accès au même dossier. Pour les fonctions avancées (planification, Wordcraft, Gridcraft, modèles d'impression), utilisez l'application de bureau.</div>
+                <div class="notice">Cette interface web est un accès au même dossier. Pour les fonctions avancées (planification, Document, Tableur, modèles d'impression), utilisez l'application de bureau.</div>
               </div></div>
             </aside>
           </div>`;

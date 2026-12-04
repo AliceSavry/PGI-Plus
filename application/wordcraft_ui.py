@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Interface du studio Wordcraft, greffée sur GestionPlusApp.
+"""Interface du studio Document, greffée sur GestionPlusApp.
 
 Le module reste séparé pour ne pas alourdir l'écran principal ; `install`
 attache les méthodes à la classe au moment de l'import de `ui`.
@@ -180,7 +180,7 @@ def build_wordcraft(self):
     head.pack(fill="x", padx=14, pady=(6, 3))
     left = tk.Frame(head, bg=UI.BG)
     left.pack(side="left")
-    tk.Label(left, text="Wordcraft", bg=UI.BG, fg=UI.TEXT,
+    tk.Label(left, text="Document", bg=UI.BG, fg=UI.TEXT,
              font=_f(17, True)).pack(anchor="w")
     tk.Label(left, text=("Studio de documents, modèles, contrats, relances et courriers — "
                          "publipostage et export .docx / PDF"),
@@ -646,8 +646,9 @@ def _wc_empty_editor(self, card):
                command=self._wc_new_dialog).pack(anchor="w")
     ttk.Button(box, text="Importer un .docx", style="Ghost.TButton",
                command=self._wc_import_docx).pack(anchor="w", pady=6)
-    tk.Label(box, text="Wordcraft est un logiciel libre (MIT / Apache-2.0) ; cette intégration "
-                       "est une réimplémentation indépendante dans Gestion Plus.",
+    tk.Label(box, text="Le module Document s'inspire de l'ergonomie de WordCraft "
+                       "(projet libre MIT / Apache-2.0) ; cette intégration est une "
+                       "réimplémentation indépendante dans Gestion Plus.",
              bg=UI.CARD, fg="#93A2B2", font=_f(7), wraplength=430,
              justify="left").pack(anchor="w", pady=(22, 0))
 
@@ -1652,7 +1653,7 @@ def _wc_page_settings(self):
         return
     paper = _wc_paper(self, doc)
     win = tk.Toplevel(self.root)
-    win.title("Mise en page — Wordcraft")
+    win.title("Mise en page — Document")
     win.configure(bg=UI.CARD)
     win.transient(self.root)
     win.grab_set()
@@ -1722,7 +1723,7 @@ def _wc_build_assistant(self, card, doc):
     top.pack(fill="x", padx=11, pady=(10, 2))
     tk.Label(top, text="Assistant", bg=UI.CARD, fg=UI.TEXT,
              font=_f(11, True)).pack(side="left")
-    UI.badge(top, "Wordcraft", UI.PURPLE, size=7).pack(side="right")
+    UI.badge(top, "Document", UI.PURPLE, size=7).pack(side="right")
     self.wc_assistant_body = tk.Frame(card, bg=UI.CARD)
     self.wc_assistant_body.pack(fill="both", expand=True, padx=11, pady=(2, 8))
     _wc_fill_assistant(self, self.wc_assistant_body, doc)
@@ -2261,7 +2262,7 @@ def _wc_tender_library(self):
         box.pack(fill="both", expand=True, padx=14, pady=18)
         tk.Label(box, text="Aucun dossier", bg=UI.CARD, fg=UI.TEXT,
                  font=_f(9, True)).pack(anchor="w")
-        tk.Label(box, text=("Créez un dossier d'appel d'offres : Wordcraft "
+        tk.Label(box, text=("Créez un dossier d'appel d'offres : Document "
                             "génère la lettre de soumission, l'acte d'engagement, "
                             "le mémoire technique, les références, les CV, les "
                             "attestations, le bordereau et le planning."),
@@ -2327,11 +2328,11 @@ def _wc_open_kit(self, kit):
                style="Ghost.TButton",
                command=lambda: _wc_export_kit(self, kit)).pack(
                    side="right", padx=4, pady=10)
-    ttk.Button(footer, text="Classeur Gridcraft",
+    ttk.Button(footer, text="Classeur Tableur",
                style="Ghost.TButton",
                command=lambda: _wc_kit_gridcraft(self, kit)).pack(
                    side="left", padx=(14, 4), pady=10)
-    ttk.Button(footer, text="Présentation Deckcraft",
+    ttk.Button(footer, text="Présentation Présentation",
                style="Ghost.TButton",
                command=lambda: _wc_kit_deckcraft(self, kit)).pack(
                    side="left", padx=4, pady=10)
@@ -2339,28 +2340,28 @@ def _wc_open_kit(self, kit):
 
 
 def _wc_kit_gridcraft(self, kit):
-    """Crée le classeur Gridcraft du dossier (checklist, prix, planning)."""
+    """Crée le classeur Tableur du dossier (checklist, prix, planning)."""
     try:
         import gridcraft as gc
         book = gc.create(self.dossier,
                          name="Dossier AO — %s" % kit.get("title", ""),
                          template="appel_offres")
-        self.toast("Classeur Gridcraft créé : %s." % book.get("name", ""), "ok")
+        self.toast("Classeur Tableur créé : %s." % book.get("name", ""), "ok")
     except Exception as exc:
-        messagebox.showerror("Classeur Gridcraft", str(exc), parent=self.root)
+        messagebox.showerror("Classeur Tableur", str(exc), parent=self.root)
 
 
 def _wc_kit_deckcraft(self, kit):
-    """Crée la présentation de soutenance Deckcraft du dossier."""
+    """Crée la présentation de soutenance Présentation du dossier."""
     try:
         import deckcraft as dc
         deck = dc.create(self.dossier, "Réponse à appel d'offres",
                          title="Soutenance — %s" % kit.get("title", ""))
         dc.resolve_deck(deck, self.dossier)
         dc.save(self.dossier, deck)
-        self.toast("Présentation Deckcraft créée : %s." % deck.get("title", ""), "ok")
+        self.toast("Présentation créée : %s." % deck.get("title", ""), "ok")
     except Exception as exc:
-        messagebox.showerror("Présentation Deckcraft", str(exc), parent=self.root)
+        messagebox.showerror("Présentation", str(exc), parent=self.root)
 
 
 def _wc_export_kit(self, kit):
@@ -2413,7 +2414,7 @@ def _wc_export_kit(self, kit):
 def _wc_tender_kit_dialog(self):
     win, body, footer = self._form_window(
         "Nouveau dossier d'appel d'offres",
-        "Wordcraft génère toutes les pièces de la réponse", 820, 620,
+        "Document génère toutes les pièces de la réponse", 820, 620,
         "pencil", UI.PURPLE)
     form = tk.Frame(body, bg=UI.CARD, highlightbackground=UI.BORDER,
                     highlightthickness=1)
@@ -2480,7 +2481,7 @@ def _wc_tender_kit_dialog(self):
 def _wc_brand_dialog(self):
     brand = wc.brand_settings(self.dossier)
     win, body, footer = self._form_window(
-        "Charte graphique Wordcraft",
+        "Charte graphique Document",
         "Police, couleurs, logo et en-tête repris par tous les documents",
         820, 660, "pencil", UI.ORANGE)
     form = tk.Frame(body, bg=UI.CARD, highlightbackground=UI.BORDER,
@@ -2598,8 +2599,8 @@ def _wc_brand_dialog(self):
             "footer": footer_var.get(),
         })
         if messagebox.askyesno(
-                "Charte Wordcraft",
-                "Appliquer cette charte à tous les documents Wordcraft "
+                "Charte Document",
+                "Appliquer cette charte à tous les documents Document "
                 "existants (hors archives) ?", parent=win):
             count = wc.apply_brand_to_all(self.dossier)
             self.toast("Charte appliquée à %d document(s)." % count, "ok")
@@ -2619,7 +2620,7 @@ def _wc_new_dialog(self, template_id=None):
     state = self._wc_state
     selected = {"id": template_id or state.get("selected_template") or "lettre"}
     win = tk.Toplevel(self.root)
-    win.title("Nouveau document — Wordcraft")
+    win.title("Nouveau document — Document")
     win.configure(bg=UI.CARD)
     win.transient(self.root)
     win.grab_set()
@@ -2955,7 +2956,7 @@ def _wc_preview(self, doc=None):
     self._wc_save(silent=True)
     pages = wc.build_pages(doc, self.dossier)
     win = tk.Toplevel(self.root)
-    win.title("Aperçu — Wordcraft")
+    win.title("Aperçu — Document")
     win.configure(bg="#E9EDF2")
     win.transient(self.root)
     win.grab_set()
@@ -3155,7 +3156,7 @@ def _wc_open_from_computer(self):
     """Ouvre un fichier Word, texte ou Markdown et l'enregistre dans le dossier.
 
     Le document peut être rattaché à un client ou à un fournisseur : le lien
-    est enregistré dans le document Wordcraft, donc dans la base portable.
+    est enregistré dans le document Document, donc dans la base portable.
     """
     path = filedialog.askopenfilename(
         parent=self.root, title="Ouvrir un document de mon ordinateur",
@@ -3170,7 +3171,7 @@ def _wc_open_from_computer(self):
     if ext not in (".docx", ".txt", ".md", ".markdown", ".rtf"):
         messagebox.showinfo(
             "Format non pris en charge",
-            "Wordcraft ouvre les fichiers .docx, .txt, .md et .rtf.\n"
+            "Document ouvre les fichiers .docx, .txt, .md et .rtf.\n"
             "Pour un PDF, joignez-le plutôt à la fiche du tiers.",
             parent=self.root)
         return
@@ -3200,7 +3201,7 @@ def _wc_open_from_computer(self):
                          state="readonly", font=_f(9))
     combo.pack(fill="x", padx=18, pady=(3, 10))
     kind_var = tk.StringVar(value="Document")
-    tk.Label(win, text="Type de document Wordcraft", bg=UI.BG,
+    tk.Label(win, text="Type de document Document", bg=UI.BG,
              fg=UI.TEXT, font=_f(8, True)).pack(anchor="w", padx=18)
     ttk.Combobox(win, textvariable=kind_var,
                  values=["Document", "Courrier", "Contrat", "Note", "Relance"],
@@ -3269,7 +3270,7 @@ def _read_text_file(path):
 # intégration relances
 # ---------------------------------------------------------------------------
 def _wc_from_reminder(self, candidate, level, model_name, preview_text, window=None):
-    """Crée une relance Wordcraft à partir du courrier affiché dans Relances."""
+    """Crée une relance Document à partir du courrier affiché dans Relances."""
     if not candidate:
         return
     try:
@@ -3293,7 +3294,7 @@ def _wc_from_reminder(self, candidate, level, model_name, preview_text, window=N
     except Exception:
         pass
     self._wc_open_doc(doc.get("id"))
-    self.toast("Relance ouverte dans Wordcraft.")
+    self.toast("Relance ouverte dans Document.")
 
 
 def wordcraft_shortcut_save(self):

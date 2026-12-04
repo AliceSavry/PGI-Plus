@@ -899,3 +899,30 @@ a { color: var(--navy-2); }
 .alert-dot.green { background: #5fb99e; }
 .alert-dot.amber { background: #d4ac70; }
 .alert-dot.red { background: #ce7b85; }
+
+
+
+/* Assistant : question en langage naturel */
+.assistant-answer {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #2a3e56;
+}
+.assistant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+.assistant-chip {
+  border: 1px solid #d7e2ee;
+  background: #fff;
+  color: #33506e;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.assistant-chip:hover { background: #f4f8fd; border-color: #bcd3ea; }

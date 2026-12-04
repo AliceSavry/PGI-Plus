@@ -2,7 +2,7 @@
 """Écriture de classeurs Excel (.xlsx) sans dépendance externe.
 
 Le format XLSX est un ensemble de parties XML rangées dans une archive ZIP.
-Ce module écrit le sous-ensemble nécessaire à Gestion Plus et à Gridcraft :
+Ce module écrit le sous-ensemble nécessaire à Gestion Plus et à Tableur :
 plusieurs feuilles, en-têtes stylés, largeurs de colonnes, figeage de la
 première ligne, filtre automatique, formats de nombres (€, %, date, quantité),
 lignes alternées, formules avec leur valeur calculée, et mise en page A4

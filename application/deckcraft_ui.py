@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Interface du studio Deckcraft, greffée sur la classe principale.
+"""Interface du studio Présentation, greffée sur la classe principale.
 
 Présentations, dispositions, thèmes, diaporama plein écran, export PDF et
 PowerPoint. Le module reste séparé pour ne pas alourdir `ui.py` ; `install`
@@ -102,7 +102,7 @@ def build_deckcraft(self):
     head.pack(fill="x", padx=14, pady=(6, 3))
     left = tk.Frame(head, bg=UI.BG)
     left.pack(side="left")
-    tk.Label(left, text="Deckcraft", bg=UI.BG, fg=UI.TEXT,
+    tk.Label(left, text="Présentation", bg=UI.BG, fg=UI.TEXT,
              font=_f(17, True)).pack(anchor="w")
     tk.Label(left, text=("Présentations, diaporamas et slides — thèmes, "
                          "diaporama plein écran, export PDF et PowerPoint"),
@@ -279,7 +279,7 @@ def _dc_new_deck(self):
 
 def _dc_pick_template(self):
     win, body, footer = self._form_window(
-        "Nouvelle présentation Deckcraft",
+        "Nouvelle présentation",
         "Choisissez un modèle, puis donnez-lui un titre", 780, 620,
         "grid", UI.PURPLE)
     left = tk.Frame(body, bg=UI.CARD, highlightbackground=UI.BORDER,
@@ -727,7 +727,7 @@ def _dc_present(self):
     self._dc_pull()
     win = tk.Toplevel(self.root)
     win.configure(bg="#000000")
-    win.title("Diaporama — %s" % deck.get("title", "Deckcraft"))
+    win.title("Diaporama — %s" % deck.get("title", "Présentation"))
     try:
         win.attributes("-fullscreen", True)
     except tk.TclError:
