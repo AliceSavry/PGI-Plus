@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """Assistant — questions en langage naturel sur le dossier.
 
-L'assistant repond localement, sans service externe et sans SQL Server : il
-lit les documents deja valides du dossier et les agrege. Aucune donnee ne
+L'assistant répond localement, sans service externe et sans SQL Server : il
+lit les documents deja valides du dossier et les agrege. Aucune donnée ne
 quitte l'ordinateur.
 
-La reponse est un dictionnaire stable, utilisee par le bureau (ui.py), par le
+La réponse est un dictionnaire stable, utilisee par le bureau (ui.py), par le
 navigateur (webapp.py + web/app.js) et par les auto-tests :
 
     {
@@ -22,7 +22,7 @@ navigateur (webapp.py + web/app.js) et par les auto-tests :
     }
 
 Les questions sont reconnues par mots-cles francais (accents et casse
-ignores). Les montants restent en euros : le dossier ne gere qu'une devise.
+ignores). Les montants restent en euros : le dossier ne gère qu'une devise.
 """
 from __future__ import annotations
 
@@ -37,21 +37,21 @@ VERSION = 1
 SUGGESTIONS = [
     "Quel est mon chiffre d'affaires de l'exercice ?",
     "Quels sont mes 5 meilleurs clients ?",
-    "Quelles factures sont echues ?",
-    "Quels articles sont sous le seuil de reapprovisionnement ?",
-    "Quel est le montant de TVA collectee ?",
+    "Quelles factures sont échues ?",
+    "Quels articles sont sous le seuil de réapprovisionnement ?",
+    "Quel est le montant de TVA collectée ?",
     "Quels clients n'ont pas commande depuis un an ?",
     "Quels devis sont encore ouverts ?",
     "Combien d'articles et de clients ai-je ?",
 ]
 
 QUESTION_HELP = (
-    "Je reponds a partir des pieces validees du dossier : ventes, achats, "
-    "echeances, reglements, stocks et tiers. Demandez par exemple le chiffre "
+    "Je reponds a partir des pièces validées du dossier : ventes, achats, "
+    "échéances, règlements, stocks et tiers. Demandez par exemple le chiffre "
     "d'affaires, la marge, les meilleurs clients ou articles, les impayes, la "
     "TVA, les devis ouverts, les articles sous seuil ou les clients dormants. "
-    "Une periode peut etre precisee : ce mois, ce trimestre, cette annee, "
-    "l'annee derniere, ou une annee comme 2025."
+    "Une période peut etre précisée : ce mois, ce trimestre, cette année, "
+    "l'année dernière, ou une année comme 2025."
 )
 
 BASIS_DOCUMENTS = (
@@ -110,6 +110,12 @@ def _row(label, value, detail=""):
     return {"label": label, "value": value, "detail": detail}
 
 
+def _n(count, singular, plural=None):
+    """Nombre et nom accordés : « 1 client », « 2 clients »."""
+    word = singular if count <= 1 else (plural or singular + "s")
+    return f"{count} {word}"
+
+
 def _actions(*keys):
     out = []
     for key in keys:
@@ -158,7 +164,7 @@ def _quarter_bounds(day):
 
 
 def period_of(dossier, text):
-    """Periode demandee dans la question, sinon l'exercice du dossier."""
+    """Période demandee dans la question, sinon l'exercice du dossier."""
     n = normalise(text)
     today = model.today()
     year = dossier.exercise_year()
@@ -225,7 +231,7 @@ def _limit(text, default=5):
 # agregats
 # ---------------------------------------------------------------------------
 def sale_documents(dossier, period):
-    """Factures et avoirs valides de la periode."""
+    """Factures et avoirs valides de la période."""
     out = []
     for doc in dossier.documents:
         if doc.get("flow") != "sale" or not doc.get("validation_state"):
@@ -327,7 +333,7 @@ def open_orders(dossier):
 
 
 def dormant_clients(dossier, days=365):
-    """Clients actifs dont la derniere facture remonte a plus de `days` jours."""
+    """Clients actifs dont la dernière facture remonte a plus de `days` jours."""
     horizon = model.today() - dt.timedelta(days=days)
     last = {}
     for doc in dossier.documents:
@@ -403,17 +409,17 @@ def payment_totals(dossier, period):
 def _help(question=""):
     return _reply(
         "help", "Assistant du dossier",
-        "Je peux repondre sur l'activite commerciale du dossier, sans connexion "
-        "externe. Posez une question en francais ; je calcule la reponse dans "
-        "les donnees deja enregistrees.", rows=[
+        "Je peux repondre sur l'activité commerciale du dossier, sans connexion "
+        "externe. Posez une question en francais ; je calcule la réponse dans "
+        "les données deja enregistrees.", rows=[
             _row("Chiffre d'affaires et marge", "ventes", "CA net HT, marge, panier moyen"),
             _row("Classements", "clients / articles", "meilleurs clients, meilleures ventes"),
-            _row("Tresorerie", "impayes / reglements", "echeances echues, encaissements"),
-            _row("Stocks", "seuils / ruptures", "articles a reapprovisionner"),
-            _row("Portefeuille", "devis / commandes", "devis ouverts, commandes a livrer"),
-            _row("Fiscalite", "TVA", "TVA collectee par taux"),
+            _row("Trésorerie", "impayes / règlements", "échéances échues, encaissements"),
+            _row("Stocks", "seuils / ruptures", "articles a réapprovisionner"),
+            _row("Portefeuille", "devis / commandes", "devis ouverts, commandes à livrer"),
+            _row("Fiscalite", "TVA", "TVA collectée par taux"),
         ], actions=_actions("sales_docs", "commitments_clients", "items"),
-        facts={"intent": "help"}, basis="Aucune donnee n'est envoyee a l'exterieur.")
+        facts={"intent": "help"}, basis="Aucune donnée n'est envoyee a l'exterieur.")
 
 
 def _revenue(dossier, period):
@@ -422,21 +428,21 @@ def _revenue(dossier, period):
     delta = kpis.get("delta", 0.0) if period["annual"] else 0.0
     trend = ""
     if period["annual"] and kpis.get("ca_prev"):
-        sense = "en hausse" if delta >= 0 else "en baisse"
-        trend = (f" Cela represente une {sense} de {_pct(abs(delta))} par rapport "
-                 f"a l'exercice {period['year'] - 1}.")
+        sense = "une hausse" if delta >= 0 else "une baisse"
+        trend = (f" Cela représente {sense} de {_pct(abs(delta))} par rapport "
+                 f"à l'exercice {period['year'] - 1}.")
     answer = (
         f"Sur {period['label']}, le chiffre d'affaires net HT atteint "
-        f"{_amount(summary['ht'])} avec {summary['count']} piece(s) validee(s) "
+        f"{_amount(summary['ht'])} avec {summary['count']} pièce(s) validée(s) "
         f"({summary['invoice_count']} facture(s) et {summary['credit_count']} avoir(s)). "
         f"La marge brute est de {_amount(summary['margin'])}, soit "
         f"{_pct(summary['rate'])} du CA.{trend}")
     cards = [
         _card("CA net HT", _amount(summary["ht"]),
-              f"{summary['count']} piece(s) validee(s)", "orange"),
+              f"{summary['count']} pièce(s) validée(s)", "orange"),
         _card("Marge brute", _amount(summary["margin"]),
               f"{_pct(summary['rate'])} du CA", "green"),
-        _card("TVA collectee", _amount(summary["vat"]),
+        _card("TVA collectée", _amount(summary["vat"]),
               f"TTC {_amount(summary['ttc'])}", "blue"),
         _card("Panier moyen", _amount(summary["average"]),
               "par facture ou avoir", "purple"),
@@ -446,7 +452,7 @@ def _revenue(dossier, period):
                  f"{_pct(row['ht'] / summary['ht'] * 100) if summary['ht'] else '0 %'} du CA")
             for row in clients]
     if not rows:
-        rows = [_row("Aucune piece validee sur la periode", "0 €",
+        rows = [_row("Aucune pièce validée sur la période", "0 €",
                      "Les devis, commandes et bons de livraison ne comptent pas.")]
     return _reply(
         "revenue", "Chiffre d'affaires",
@@ -465,17 +471,17 @@ def _margin(dossier, period):
                  f"CA {_amount(row['ht'])}")
             for row in best]
     if not rows:
-        rows = [_row("Aucune marge calculee sur la periode", "0 €", "")]
+        rows = [_row("Aucune marge calculée sur la période", "0 €", "")]
     answer = (
-        f"Sur {period['label']}, la marge brute s'eleve a "
+        f"Sur {period['label']}, la marge brute s'élève à "
         f"{_amount(summary['margin'])} pour {_amount(summary['ht'])} de CA net HT, "
-        f"soit un taux de marge de {_pct(summary['rate'])}. Le cout des articles "
+        f"soit un taux de marge de {_pct(summary['rate'])}. Le coût des articles "
         f"vendus est de {_amount(summary['ht'] - summary['margin'])}.")
     cards = [
         _card("Marge brute", _amount(summary["margin"]), "HT", "green"),
         _card("Taux de marge", _pct(summary["rate"]), "marge / CA", "blue"),
-        _card("CA net HT", _amount(summary["ht"]), "ventes validees", "orange"),
-        _card("Cout des ventes", _amount(summary["ht"] - summary["margin"]),
+        _card("CA net HT", _amount(summary["ht"]), "ventes validées", "orange"),
+        _card("Coût des ventes", _amount(summary["ht"] - summary["margin"]),
               "prix d'achat ou PUMP", "purple"),
     ]
     return _reply(
@@ -501,25 +507,25 @@ def _top_clients(dossier, period, limit, by_margin):
         answer = (
             f"Vos {len(top)} premiers clients en marge nette sur {period['label']} "
             f"totalisent {_amount(total_top)} de marge, soit {_pct(share)} de la "
-            f"marge de la periode ({_amount(base)}).")
+            f"marge de la période ({_amount(base)}).")
     else:
         answer = (
             f"Vos {len(top)} premiers clients sur {period['label']} totalisent "
             f"{_amount(total_top)} de CA net HT, soit {_pct(share)} du CA de la "
-            f"periode ({_amount(base)}).")
+            f"période ({_amount(base)}).")
     if not top:
-        answer = (f"Aucune facture validee sur {period['label']} : aucun classement "
+        answer = (f"Aucune facture validée sur {period['label']} : aucun classement "
                   f"client ne peut etre calcule.")
     rows = []
     for index, row in enumerate(top, 1):
         value = row["margin"] if by_margin else row["ht"]
         rows.append(_row(f"{index}. {row['name']}", _amount(value),
-                         f"{row['count']} piece(s) · CA {_amount(row['ht'])}"))
+                         f"{row['count']} pièce(s) · CA {_amount(row['ht'])}"))
     cards = [
         _card(f"Top {len(top)} clients", _amount(total_top),
               "marge" if by_margin else "CA net HT", "orange"),
-        _card("Part du total", _pct(share), "de la periode", "blue"),
-        _card("Clients factures", str(len(clients)), "sur la periode", "purple"),
+        _card("Part du total", _pct(share), "de la période", "blue"),
+        _card("Clients facturés", str(len(clients)), "sur la période", "purple"),
         _card("Marge totale", _amount(summary["margin"]),
               f"{_pct(summary['rate'])} du CA", "green"),
     ]
@@ -541,21 +547,21 @@ def _top_items(dossier, period, limit):
     share = (total / summary["ht"] * 100) if summary["ht"] else 0.0
     answer = (
         f"Sur {period['label']}, les {len(top)} articles les plus vendus "
-        f"representent {_amount(total)} de CA HT, soit {_pct(share)} du total. "
+        f"représentent {_amount(total)} de CA HT, soit {_pct(share)} du total. "
         f"Le premier est {top[0]['name']} avec {_amount(top[0]['ht'])}."
         if top else
-        f"Aucune vente d'article validee sur {period['label']}.")
+        f"Aucune vente d'article validée sur {period['label']}.")
     rows = []
     for index, row in enumerate(top, 1):
         rows.append(_row(
             f"{index}. {row['name']}", _amount(row["ht"]),
-            f"{model.qty_text(row['qty'])} vendu(s) · marge {_amount(row['margin'])}"))
+            f"{model.number_fr(row['qty'], 2)} vendu(s) · marge {_amount(row['margin'])}"))
     cards = [
         _card("Top articles", _amount(total), f"les {len(top)} premiers", "orange"),
-        _card("Part du CA", _pct(share), "de la periode", "blue"),
-        _card("Articles vendus", str(len(items)), "references distinctes", "purple"),
-        _card("Quantite totale", model.qty_text(sum(row["qty"] for row in items)),
-              "toutes references", "green"),
+        _card("Part du CA", _pct(share), "de la période", "blue"),
+        _card("Articles vendus", str(len(items)), "références distinctes", "purple"),
+        _card("Quantité totale", model.number_fr(sum(row["qty"] for row in items), 2),
+              "toutes références", "green"),
     ]
     return _reply(
         "top_items", "Meilleures ventes", answer, cards=cards, rows=rows,
@@ -576,24 +582,31 @@ def _overdue(dossier):
         delay = (model.today() - day).days if day else 0
         oldest = max(oldest, delay)
         rows.append(_row(
-            commitment.get("doc_number") or commitment.get("document_number") or "Echeance",
+            commitment.get("doc_number") or commitment.get("document_number") or "Échéance",
             _amount(commitment.get("remaining")),
-            f"{commitment.get('partner_name', '')} · echue depuis {delay} j"))
-    answer = (
-        f"{len(late)} echeance(s) sont echues pour {_amount(total)}, "
-        f"concerne {len(clients)} client(s) ; la plus ancienne a {oldest} jours "
-        f"de retard." if late else
-        "Aucune echeance client echue : tous les reglements sont a jour.")
+            f"{commitment.get('partner_name', '')} · échue depuis {delay} j"))
+    if late:
+        count = len(late)
+        n_clients = len(clients)
+        answer = (
+            f"{_n(count, 'échéance')} "
+            f"{'sont échues' if count > 1 else 'est échue'} pour {_amount(total)}, "
+            f"{'concernent' if n_clients > 1 else 'concerne'} "
+            f"{_n(n_clients, 'client')} ; "
+            f"{'la plus ancienne a' if count > 1 else 'elle a'} {oldest} jours "
+            f"de retard.")
+    else:
+        answer = "Aucune échéance client échue : tous les règlements sont à jour."
     cards = [
-        _card("Total echu", _amount(total), f"{len(late)} echeance(s)", "red"),
-        _card("Clients concernes", str(len(clients)), "avec au moins une echeance", "orange"),
-        _card("Plus ancien retard", f"{oldest} j", "depuis la date d'echeance", "purple"),
+        _card("Total échu", _amount(total), f"{len(late)} échéance(s)", "red"),
+        _card("Clients concernés", str(len(clients)), "avec au moins une échéance", "orange"),
+        _card("Plus ancien retard", f"{oldest} j", "depuis la date d'échéance", "purple"),
         _card("Encours client", _amount(dossier.kpis().get("unpaid", 0.0)),
-              "toutes echeances confondues", "blue"),
+              "toutes échéances confondues", "blue"),
     ]
     return _reply(
-        "overdue", "Factures echues", answer, cards=cards,
-        rows=rows[:10] or [_row("Aucune echeance echue", "0 €", "Tout est regle.")],
+        "overdue", "Factures échues", answer, cards=cards,
+        rows=rows[:10] or [_row("Aucune échéance échue", "0 €", "Tout est réglé.")],
         actions=_actions("commitments_clients", "reminders"),
         facts={"total": round(total, 3), "count": len(late),
                "clients": len(clients), "oldest_days": oldest},
@@ -611,39 +624,48 @@ def _exceed(dossier):
                 partner.get("name") or partner.get("id"), _amount(exceed),
                 f"encours {_amount(dossier.partner_current_amount(partner.get('id')))} "
                 f"· plafond {_amount(partner.get('allowed_amount'))}"))
-    answer = (
-        f"{len(rows)} client(s) depassent leur encours autorise, pour "
-        f"{_amount(total)} au total. Les factures peuvent etre bloquees a la "
-        f"validation selon le reglage du dossier." if rows else
-        "Aucun client ne depasse son encours autorise.")
+    if rows:
+        answer = (
+            f"{_n(len(rows), 'client')} "
+            f"{'dépassent' if len(rows) > 1 else 'dépasse'} leur encours "
+            f"autorisé, pour {_amount(total)} au total. Les factures peuvent "
+            f"être bloquées à la validation selon le réglage du dossier.")
+    else:
+        answer = "Aucun client ne dépasse son encours autorisé."
     cards = [
-        _card("Clients en depassement", str(len(rows)), "encours > plafond", "red"),
-        _card("Cumul du depassement", _amount(total), "au-dela des plafonds", "orange"),
+        _card("Clients en dépassement", str(len(rows)), "encours > plafond", "red"),
+        _card("Cumul du dépassement", _amount(total), "au-delà des plafonds", "orange"),
         _card("Encours client", _amount(dossier.kpis().get("unpaid", 0.0)),
-              "toutes echeances", "blue"),
-        _card("Plafonds definis", str(sum(1 for p in dossier.clients(True, True)
+              "toutes échéances", "blue"),
+        _card("Plafonds définis", str(sum(1 for p in dossier.clients(True, True)
                                           if model.parse_number(p.get("allowed_amount")) > 0)),
-              "clients avec un encours autorise", "purple"),
+              "clients avec un encours autorisé", "purple"),
     ]
     return _reply(
-        "exceed", "Encours depasses", answer, cards=cards,
-        rows=rows or [_row("Aucun depassement", "0 €", "Les plafonds sont respectes.")],
+        "exceed", "Encours dépassés", answer, cards=cards,
+        rows=rows or [_row("Aucun dépassement", "0 €", "Les plafonds sont respectés.")],
         actions=_actions("customers", "sales_docs"),
         facts={"count": len(rows), "total": round(total, 3)},
-        basis="Encours = encours initial reporte + solde des echeances client ouvertes.")
+        basis="Encours = encours initial reporté + solde des échéances client ouvertes.")
 
 
 def _dormant(dossier, period):
     rows_data = dormant_clients(dossier)
     total = sum(row["pending"] for row in rows_data)
-    answer = (
-        f"{len(rows_data)} client(s) actif(s) n'ont pas ete factures depuis plus "
-        f"d'un an. Le plus ancien est {rows_data[0]['name']} "
-        f"({rows_data[0]['days']} jours)." if rows_data else
-        "Tous les clients actifs ont ete factures dans les douze derniers mois.")
+    if rows_data:
+        count = len(rows_data)
+        negative = "n'ont" if count > 1 else "n'a"
+        billed = "facturés" if count > 1 else "facturé"
+        answer = (
+            f"{_n(count, 'client')} {'actifs' if count > 1 else 'actif'} "
+            f"{negative} pas été {billed} depuis plus d'un an. Le plus ancien "
+            f"est {rows_data[0]['name']} ({rows_data[0]['days']} jours).")
+    else:
+        answer = ("Tous les clients actifs ont été facturés dans les douze "
+                  "derniers mois.")
     cards = [
         _card("Clients dormants", str(len(rows_data)), "sans facture depuis 12 mois", "orange"),
-        _card("Encours residuel", _amount(total), "sur ces clients", "red"),
+        _card("Encours résiduel", _amount(total), "sur ces clients", "red"),
         _card("Clients actifs", str(len([p for p in dossier.clients(True, False)
                                          if not p.get("is_prospect")])),
               "hors prospects", "blue"),
@@ -651,12 +673,12 @@ def _dormant(dossier, period):
               rows_data[0]["name"] if rows_data else "aucun", "purple"),
     ]
     rows = [_row(row["name"], _amount(row["pending"]),
-                 f"derniere facture {model.fr_date(row['last_date'])} "
+                 f"dernière facture {model.fr_date(row['last_date'])} "
                  f"({row['days']} j) · doc {row['doc_number']}")
             for row in rows_data[:10]]
     if not rows:
         rows = [_row("Aucun client dormant", "0 €",
-                     "Tous les clients actifs ont commande cette annee.")]
+                     "Tous les clients actifs ont commande cette année.")]
     return _reply(
         "dormant", "Clients dormants", answer, cards=cards, rows=rows,
         actions=_actions("customers", "reminders"),
@@ -674,31 +696,37 @@ def _stock(dossier):
     cost = sum(max(0.0, model.parse_number(it.get("reorder_level"))
                    - model.parse_number(it.get("real_stock")))
                * model.parse_number(it.get("purchase_price")) for it in low)
-    answer = (
-        f"{len(low)} article(s) gere(s) en stock sont au seuil ou en dessous, "
-        f"dont {len(ruptures)} en rupture. Il manque "
-        f"{model.number_fr(missing, 2)} unite(s) pour atteindre les seuils, "
-        f"pour environ {_amount(cost)} au prix d'achat." if low else
-        "Aucun article gere en stock n'est sous son seuil de reapprovisionnement.")
+    if low:
+        count = len(low)
+        answer = (
+            f"{_n(count, 'article')} "
+            f"{'gérés' if count > 1 else 'géré'} en stock "
+            f"{'sont' if count > 1 else 'est'} au seuil ou en dessous, dont "
+            f"{len(ruptures)} en rupture. Il manque "
+            f"{model.number_fr(missing, 2)} unité(s) pour atteindre les seuils, "
+            f"pour environ {_amount(cost)} au prix d'achat.")
+    else:
+        answer = ("Aucun article géré en stock n'est sous son seuil de "
+                  "réapprovisionnement.")
     cards = [
-        _card("Articles sous seuil", str(len(low)), "stock reel <= seuil", "orange"),
-        _card("En rupture", str(len(ruptures)), "stock nul ou negatif", "red"),
-        _card("Unites manquantes", model.qty_text(missing), "pour atteindre le seuil", "purple"),
+        _card("Articles sous seuil", str(len(low)), "stock réel <= seuil", "orange"),
+        _card("En rupture", str(len(ruptures)), "stock nul ou négatif", "red"),
+        _card("Unités manquantes", model.number_fr(missing, 2), "pour atteindre le seuil", "purple"),
         _card("Valeur d'achat", _amount(cost), "estimation au prix d'achat", "blue"),
     ]
     rows = [_row(
-        f"{it.get('id')} · {it.get('caption')}", model.qty_text(it.get("real_stock")),
-        f"seuil {model.qty_text(it.get('reorder_level'))} · "
-        f"virtuel {model.qty_text(it.get('virtual_stock'))}")
+        f"{it.get('id')} · {it.get('caption')}", model.number_fr(it.get("real_stock"), 2),
+        f"seuil {model.number_fr(it.get('reorder_level'), 2)} · "
+        f"virtuel {model.number_fr(it.get('virtual_stock'), 2)}")
         for it in low[:15]]
     if not rows:
         rows = [_row("Aucun article sous seuil", "—", "Les stocks sont suffisants.")]
     return _reply(
-        "stock", "Articles a reapprovisionner", answer, cards=cards, rows=rows,
+        "stock", "Articles à réapprovisionner", answer, cards=cards, rows=rows,
         actions=_actions("replenish", "stock"),
         facts={"count": len(low), "ruptures": len(ruptures),
                "missing": round(missing, 3), "cost": round(cost, 3)},
-        basis="Seuls les biens avec « Gere en stock » et un seuil sont controles.")
+        basis="Seuls les biens avec « Géré en stock » et un seuil sont contrôlés.")
 
 
 def _quotes(dossier):
@@ -711,21 +739,27 @@ def _quotes(dossier):
         validity = model.parse_date(quote.get("validity_date"))
         if validity and 0 <= (validity - today).days <= 7:
             soon.append(quote)
-    answer = (
-        f"{len(quotes)} devis sont encore ouverts pour {_amount(total)} HT ; "
-        f"{len(soon)} arrive(nt) a echeance dans les sept prochains jours."
-        if quotes else "Aucun devis ouvert : tous les devis sont transformes ou scelles.")
+    if quotes:
+        answer = (
+            f"{len(quotes)} devis "
+            f"{'sont encore ouverts' if len(quotes) > 1 else 'est encore ouvert'} "
+            f"pour {_amount(total)} HT ; {len(soon)} "
+            f"{'arrivent' if len(soon) > 1 else 'arrive'} à échéance dans les "
+            f"sept prochains jours.")
+    else:
+        answer = ("Aucun devis ouvert : tous les devis sont transformés ou "
+                  "scellés.")
     cards = [
         _card("Devis ouverts", str(len(quotes)), "non valides", "orange"),
         _card("Montant HT", _amount(total), "portefeuille commercial", "green"),
-        _card("Echeance < 7 j", str(len(soon)), "a relancer", "red"),
+        _card("Échéance < 7 j", str(len(soon)), "à relancer", "red"),
         _card("Plus ancien", model.fr_date(quotes[0].get("date")) if quotes else "—",
               quotes[0].get("number", "") if quotes else "", "purple"),
     ]
     rows = [_row(
         f"{q.get('number', '')} · {q.get('partner_name', '')}",
         _amount((q.get("totals") or {}).get("amount_ht")),
-        f"date {model.fr_date(q.get('date'))} · validite "
+        f"date {model.fr_date(q.get('date'))} · validité "
         f"{model.fr_date(q.get('validity_date'))}")
         for q in quotes[:10]]
     if not rows:
@@ -741,15 +775,19 @@ def _orders(dossier):
     orders = open_orders(dossier)
     remaining = sum(model.parse_number(o.get("remaining_to_deliver")) for o in orders)
     clients = {o.get("partner_id") for o in orders}
-    answer = (
-        f"{len(orders)} commande(s) client restent a livrer, pour "
-        f"{_amount(remaining)} TTC de reliquat. Le plus ancien document est "
-        f"{orders[0].get('number', '')}." if orders else
-        "Aucune commande client en attente de livraison.")
+    if orders:
+        count = len(orders)
+        answer = (
+            f"{_n(count, 'commande')} client "
+            f"{'restent' if count > 1 else 'reste'} à livrer, pour "
+            f"{_amount(remaining)} TTC de reliquat. Le plus ancien document est "
+            f"{orders[0].get('number', '')}.")
+    else:
+        answer = "Aucune commande client en attente de livraison."
     cards = [
-        _card("Commandes a livrer", str(len(orders)), "reliquat > 0", "orange"),
-        _card("Reliquat TTC", _amount(remaining), "a livrer ou facturer", "blue"),
-        _card("Clients concernes", str(len(clients)), "", "purple"),
+        _card("Commandes à livrer", str(len(orders)), "reliquat > 0", "orange"),
+        _card("Reliquat TTC", _amount(remaining), "à livrer ou facturer", "blue"),
+        _card("Clients concernés", str(len(clients)), "", "purple"),
         _card("Plus ancienne", model.fr_date(orders[0].get("date")) if orders else "—",
               orders[0].get("number", "") if orders else "", "green"),
     ]
@@ -760,9 +798,9 @@ def _orders(dossier):
         f"{_amount((o.get('totals') or {}).get('amount_ttc'))}")
         for o in orders[:10]]
     if not rows:
-        rows = [_row("Aucune commande a livrer", "0 €", "")]
+        rows = [_row("Aucune commande à livrer", "0 €", "")]
     return _reply(
-        "orders", "Commandes a livrer", answer, cards=cards, rows=rows,
+        "orders", "Commandes à livrer", answer, cards=cards, rows=rows,
         actions=_actions("sales_docs"),
         facts={"count": len(orders), "remaining": round(remaining, 3)})
 
@@ -775,23 +813,23 @@ def _vat(dossier, period):
                  f"base HT {_amount(value['base'])}")
             for rate, value in sorted(groups.items())]
     if not rows:
-        rows = [_row("Aucune TVA collectee", "0 €", "aucune facture validee")]
+        rows = [_row("Aucune TVA collectée", "0 €", "aucune facture validée")]
     answer = (
-        f"Sur {period['label']}, la TVA collectee s'eleve a {_amount(total_vat)} "
-        f"pour une base HT de {_amount(total_base)}. Le detail par taux est "
-        f"affiche ci-dessous." if groups else
-        f"Aucune TVA collectee sur {period['label']}.")
+        f"Sur {period['label']}, la TVA collectée s'élève à {_amount(total_vat)} "
+        f"pour une base HT de {_amount(total_base)}. Le détail par taux est "
+        f"affiché ci-dessous." if groups else
+        f"Aucune TVA collectée sur {period['label']}.")
     cards = [
-        _card("TVA collectee", _amount(total_vat), "factures moins avoirs", "blue"),
-        _card("Base HT", _amount(total_base), "assiette taxee", "orange"),
-        _card("Taux utilises", str(len(groups)), "taux distincts", "purple"),
+        _card("TVA collectée", _amount(total_vat), "factures moins avoirs", "blue"),
+        _card("Base HT", _amount(total_base), "assiette taxée", "orange"),
+        _card("Taux utilisés", str(len(groups)), "taux distincts", "purple"),
         _card("TVA sur encaissements",
               "Oui" if (dossier.settings.get("vat") or {}).get("payment_mode")
               == "Encaissements" else "Non",
-              "reglage du dossier", "green"),
+              "réglage du dossier", "green"),
     ]
     return _reply(
-        "vat", "TVA collectee", answer, cards=cards, rows=rows,
+        "vat", "TVA collectée", answer, cards=cards, rows=rows,
         actions=_actions("sales_docs", "fec"),
         facts={"vat": round(total_vat, 3), "base": round(total_base, 3),
                "rates": sorted(groups.keys()), "period": period["start_iso"]})
@@ -799,23 +837,23 @@ def _vat(dossier, period):
 
 def _payments(dossier, period):
     totals = payment_totals(dossier, period)
-    rows = [_row(mode, _amount(amount), "reglements de la periode")
+    rows = [_row(mode, _amount(amount), "règlements de la période")
             for mode, amount in sorted(totals["by_mode"].items(), key=lambda kv: -kv[1])]
     if not rows:
-        rows = [_row("Aucun reglement sur la periode", "0 €", "")]
+        rows = [_row("Aucun règlement sur la période", "0 €", "")]
     answer = (
         f"Sur {period['label']}, les encaissements atteignent "
-        f"{_amount(totals['incoming'])} et les decaissements "
+        f"{_amount(totals['incoming'])} et les décaissements "
         f"{_amount(totals['outgoing'])}, soit un solde de {_amount(totals['net'])} "
-        f"pour {totals['count']} reglement(s).")
+        f"pour {_n(totals['count'], 'règlement')}.")
     cards = [
         _card("Encaissements", _amount(totals["incoming"]), "clients", "green"),
-        _card("Decaissements", _amount(totals["outgoing"]), "fournisseurs", "orange"),
-        _card("Solde", _amount(totals["net"]), "encaissements - decaissements", "blue"),
-        _card("Reglements", str(totals["count"]), "sur la periode", "purple"),
+        _card("Décaissements", _amount(totals["outgoing"]), "fournisseurs", "orange"),
+        _card("Solde", _amount(totals["net"]), "encaissements - décaissements", "blue"),
+        _card("Règlements", str(totals["count"]), "sur la période", "purple"),
     ]
     return _reply(
-        "payments", "Reglements", answer, cards=cards, rows=rows,
+        "payments", "Règlements", answer, cards=cards, rows=rows,
         actions=_actions("settlements", "commitments_clients"),
         facts={"incoming": round(totals["incoming"], 3),
                "outgoing": round(totals["outgoing"], 3),
@@ -833,26 +871,28 @@ def _counts(dossier):
     goods = [it for it in items if int(it.get("type", 0) or 0) == 0]
     services = [it for it in items if int(it.get("type", 0) or 0) == 1]
     answer = (
-        f"Le dossier contient {len(customers)} client(s) et prospect(s) dont "
-        f"{len(active)} client(s) actif(s) et {len(prospects)} prospect(s), "
-        f"{len(suppliers)} fournisseur(s) et {len(items)} article(s) : "
-        f"{len(goods)} bien(s), {len(services)} service(s).")
+        f"Le dossier contient "
+        f"{_n(len(customers), 'client ou prospect', 'clients et prospects')} "
+        f"dont {_n(len(active), 'client actif', 'clients actifs')} et "
+        f"{_n(len(prospects), 'prospect')}, "
+        f"{_n(len(suppliers), 'fournisseur')} et {_n(len(items), 'article')} : "
+        f"{_n(len(goods), 'bien')}, {_n(len(services), 'service')}.")
     cards = [
-        _card("Clients actifs", str(len(active)), "hors sommeil et bloques", "blue"),
-        _card("Prospects", str(len(prospects)), "a convertir", "orange"),
+        _card("Clients actifs", str(len(active)), "hors sommeil et bloqués", "blue"),
+        _card("Prospects", str(len(prospects)), "à convertir", "orange"),
         _card("Fournisseurs", str(len(suppliers)), "", "purple"),
         _card("Articles", str(len(items)), f"{len(goods)} biens · {len(services)} services", "green"),
     ]
     rows = [
-        _row("Factures validees", str(dossier.kpis().get("invoice_count", 0)),
+        _row("Factures validées", str(dossier.kpis().get("invoice_count", 0)),
              f"exercice {dossier.exercise_year()}"),
         _row("Devis ouverts", str(len(open_quotes(dossier))), "non valides"),
-        _row("Commandes a livrer", str(len(open_orders(dossier))), "reliquat > 0"),
-        _row("Echeances ouvertes",
+        _row("Commandes à livrer", str(len(open_orders(dossier))), "reliquat > 0"),
+        _row("Échéances ouvertes",
              str(len(dossier.open_commitments("customer"))), "clients"),
-        _row("Echeances echues",
+        _row("Échéances échues",
              str(len(dossier.open_commitments("customer", late_only=True))), "clients"),
-        _row("Articles sous seuil", str(len(dossier.low_stock())), "biens geres en stock"),
+        _row("Articles sous seuil", str(len(dossier.low_stock())), "biens gérés en stock"),
     ]
     return _reply(
         "counts", "Contenu du dossier", answer, cards=cards, rows=rows,

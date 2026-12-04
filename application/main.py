@@ -476,6 +476,7 @@ def run_self_test(path):
             best_sellers = assistant_mod.ask(
                 dossier, "Quels articles se vendent le mieux ?")
             unknown = assistant_mod.ask(dossier, "Quelle est la meteo demain ?")
+            previous_year = assistant_mod.period_of(dossier, "Quel était mon chiffre d’affaires l’année dernière ?")
             app.open_screen("assistant")
             root.update()
             screen_ok = bool(app.screen == "assistant"
@@ -484,7 +485,7 @@ def run_self_test(path):
             root.update()
             ui_ok = (app.assistant_result.get("intent") == "overdue"
                      and len(app.assistant_cards_frame.winfo_children()) == 4
-                     and "echeance" in app.assistant_answer_label.cget("text").lower())
+                     and "échéance" in app.assistant_answer_label.cget("text").lower())
             label_ok = False
             if first_client:
                 label_ok = clients["rows"][0]["label"].endswith(
@@ -499,6 +500,7 @@ def run_self_test(path):
                 and best_sellers.get("rows")
                 and unknown.get("intent") == "help"
                 and unknown.get("suggestions")
+                and previous_year.get("year") == dossier.exercise_year() - 1
                 and screen_ok and ui_ok)
             steps.append({
                 "step": "assistant", "passed": passed,
@@ -3868,6 +3870,49 @@ def run_self_test(path):
         except Exception as exc:
             steps.append({"step": "echeancier", "passed": False,
                           "detail": f"échéancier impossible : {exc}"})
+        # 7 ter) jour de paiement du tiers : Third.PaymentDate (0x0600D69B) est
+        #        un JOUR DU MOIS, passé à CommitmentCalculationArgs.DayOfMonth
+        #        par DocumentHelper.CalculateCommitments (0x06007052 /
+        #        RVA 0x347A9C, IL_0543..IL_0554). Il ne sert qu'aux conditions
+        #        « …On » sans jour en dur et ne prend pas la place d'un jour
+        #        explicite.
+        try:
+            partner_day = model.normalise_payment_day
+            generic = model.payment_term_due_date("2026-01-05", "Le jour de paiement du tiers", 20)
+            generic_passed = model.payment_term_due_date(
+                "2026-01-25", "Le jour de paiement du tiers", 20)
+            end_month_day = model.payment_term_due_date(
+                "2026-01-05", "Fin de mois, jour de paiement du tiers", 5)
+            explicit_day = model.payment_term_due_date("2026-01-05", "Le 10 du mois", 20)
+            no_day = model.payment_term_due_date("2026-01-05", "Le jour de paiement du tiers", 0)
+            schedule_day = model.settlement_schedule(
+                "2026-01-05",
+                [{"percentage": 50, "commitment_type": 2, "day_of_month": 0},
+                 {"percentage": 50, "commitment_type": 2, "day_of_month": 12}],
+                1000.0, day_of_month=20)
+            bounds_ok = (partner_day("20") == 20 and partner_day(0) == 0
+                         and partner_day(32) == 0 and partner_day(-3) == 0
+                         and partner_day("") == 0)
+            passed = bool(
+                bounds_ok
+                and generic == dt.date(2026, 1, 20)
+                and generic_passed == dt.date(2026, 2, 20)
+                and end_month_day == dt.date(2026, 2, 5)
+                and explicit_day == dt.date(2026, 1, 10)
+                and no_day == dt.date(2026, 1, 5)
+                and schedule_day[0]["date"] == "2026-01-20"
+                and schedule_day[1]["date"] == "2026-01-12")
+            steps.append({"step": "payment-day", "passed": passed, "detail": (
+                f"jour du tiers 20 : 5 janvier → {model.iso(generic)}, "
+                f"25 janvier → {model.iso(generic_passed)} ; fin de mois + jour 5 → "
+                f"{model.iso(end_month_day)} ; « Le 10 du mois » garde "
+                f"{model.iso(explicit_day)} ; sans jour → {model.iso(no_day)} ; "
+                f"lignes 0/12 avec jour du tiers 20 → "
+                f"{schedule_day[0]['date']} et {schedule_day[1]['date']} ; "
+                f"bornes 0..31 {'ok' if bounds_ok else 'fausses'}.")})
+        except Exception as exc:
+            steps.append({"step": "payment-day", "passed": False,
+                          "detail": f"jour de paiement impossible : {exc}"})
         # 20) calendrier de saisie : chaque date du devis porte un bouton,
         #     le mois se navigue et le clic écrit une date au bon format.
         try:
@@ -4646,6 +4691,19 @@ def run_self_test(path):
                        and "word/document.xml" in zipfile.ZipFile(docx_path).namelist())
             pdf_ok = (os.path.isfile(pdf_path)
                       and open(pdf_path, "rb").read(5) == b"%PDF-")
+            # La pièce liée suit le courrier dans l'aperçu et le PDF : deux
+            # documents à la suite, chacun avec sa pagination.
+            letter_pages = wc.build_pages(saved, book)
+            joined_pages = wc.build_preview_pages(saved, book)
+            without_link = dict(saved)
+            without_link["attach_linked"] = False
+            linked_ok = (not linked or (
+                bool(saved.get("document_id"))
+                and len(joined_pages) == len(letter_pages) + len(wc.linked_pages(saved, book))
+                and len(joined_pages) > len(letter_pages)
+                and len(wc.build_preview_pages(without_link, book)) == len(letter_pages)))
+            pdf_pages = open(pdf_path, "rb").read().count(b"/Type /Page ")
+            pdf_ok = pdf_ok and pdf_pages == len(joined_pages)
             html_ok = (os.path.isfile(html_path)
                        and "Contrat de prestation" in open(html_path, encoding="utf-8").read())
             imported = wc.import_docx(docx_path)
@@ -4679,6 +4737,7 @@ def run_self_test(path):
             passed = bool(screen_ok and "Atelier Brique" in loaded_text
                           and "Clause de test Document" in text
                           and docx_ok and pdf_ok and html_ok and import_ok
+                          and linked_ok
                           and model_ok and reminder_ok and ribbon_ok)
             steps.append({
                 "step": "wordcraft", "passed": passed,
@@ -4687,7 +4746,8 @@ def run_self_test(path):
                            f"HTML {html_ok} · réimport {import_ok} · modèle "
                            f"{len(model_tokens)} champ(s), fusion {merged} · relance "
                            f"niveau {candidate['level']} sur {commitment['doc_number']} "
-                           f"{reminder_ok} · rubans {ribbon_ok}.")})
+                           f"{reminder_ok} · rubans {ribbon_ok} · pièce liée "
+                           f"{len(joined_pages) - len(letter_pages)} page(s) {linked_ok}.")})
             # 18 bis) Contrat de sous-traitance : par défaut le client est le
             # donneur d'ordres et notre société la sous-traitante ; le choix
             # inverse est possible et peut être mémorisé sur la fiche client.
@@ -7139,6 +7199,12 @@ def main():
         return 0 if ok else 0
     root = tk.Tk()
     root.title("Gestion Plus — Gestion commerciale")
+    try:
+        icon_file = os.path.join(os.path.dirname(__file__), "web", "gestion-plus-icon.png")
+        icon = tk.PhotoImage(master=root, file=icon_file)
+        root.iconphoto(True, icon.subsample(2 if sys.platform == "darwin" else 16))
+    except tk.TclError:
+        pass
     root.configure(bg="#F4EFFA")
     if screenshot:
         root.geometry("1440x900")

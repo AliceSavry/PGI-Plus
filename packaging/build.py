@@ -1,9 +1,11 @@
 import argparse
 import hashlib
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -105,6 +107,24 @@ def mac():
     fetch(MAC)
     run(sys.executable, "-B", PACKAGING / "prepare.py", "mac")
     app = BUILD / "Compta Plus.app"
+    contents = app / "Contents"
+    icon_name = "GestionPlus.icns"
+    icon_source = contents / "Resources/application/web/gestion-plus-icon.png"
+    icon_file = contents / "Resources" / icon_name
+    with tempfile.TemporaryDirectory(dir=BUILD, prefix="gestion-icon-") as directory:
+        iconset = Path(directory) / "GestionPlus.iconset"
+        iconset.mkdir()
+        for size in (16, 32, 128, 256, 512):
+            for scale, suffix in ((1, ""), (2, "@2x")):
+                pixels = str(size * scale)
+                run("sips", "-z", pixels, pixels, icon_source,
+                    "--out", iconset / f"icon_{size}x{size}{suffix}.png")
+        run("iconutil", "-c", "icns", iconset, "-o", icon_file)
+    info_path = contents / "Info.plist"
+    info = plistlib.loads(info_path.read_bytes())
+    info.update(CFBundleDisplayName="Gestion Plus", CFBundleIconFile=icon_name)
+    info_path.write_bytes(plistlib.dumps(info))
+    run("plutil", "-lint", info_path)
     component = BUILD / "compta-plus-component.pkg"
     volume = BUILD / "volume"
     volume.mkdir(exist_ok=True)
@@ -112,6 +132,14 @@ def mac():
     image = OUTPUT / "ComptaPlus-macOS.dmg"
     run("pkgbuild", "--component", app, "--install-location", "/Applications", component)
     run("productbuild", "--package", component, installer)
+    with tempfile.TemporaryDirectory(dir=BUILD, prefix="gestion-pkg-") as directory:
+        expanded = Path(directory) / "expanded"
+        run("pkgutil", "--expand-full", installer, expanded)
+        packaged, = expanded.rglob("Compta Plus.app")
+        packaged_info = plistlib.loads((packaged / "Contents/Info.plist").read_bytes())
+        packaged_icon = packaged / "Contents/Resources" / icon_name
+        if packaged_info.get("CFBundleIconFile") != icon_name or sha256(packaged_icon) != sha256(icon_file):
+            raise RuntimeError("Icône manquante ou différente dans l’installateur macOS")
     run("hdiutil", "create", "-ov", "-format", "UDZO", "-volname", "Compta Plus", "-srcfolder", volume, image)
     run("hdiutil", "verify", image)
 

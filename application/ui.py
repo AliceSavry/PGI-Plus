@@ -28,6 +28,7 @@ import ebp_full_backup
 import model
 import pdp
 import suite_plus
+from updates import application_label
 import calendar_sync
 import assistant as assistant_mod
 from model import (
@@ -1546,7 +1547,7 @@ class GestionPlusApp:
         self.status_dossier_label = tk.Label(status, text="", bg="#FBF8FF", fg=MUTED, font=_font(8))
         self.status_dossier_label.pack(side="left", padx=24)
         self._update_status_identity()
-        tk.Label(status, text="Gestion Plus 1.0   •   Administrateur", bg="#FBF8FF",
+        tk.Label(status, text=f"{application_label()}   •   Administrateur", bg="#FBF8FF",
                  fg=MUTED, font=_font(8)).pack(side="right", padx=12)
         self._build_nav()
 
@@ -10782,7 +10783,7 @@ class GestionPlusApp:
             "family": "", "family_id": "",
             "price_list": "Tarif général", "discount": 0, "financial_discount": 0,
             "colleague": "", "invoicing_customer": "", "settlement_mode": "Virement",
-            "due_days": 30, "payment_term": "", "iban": "", "bic": "", "sepa_mandate": "", "allowed_amount": 0,
+            "due_days": 30, "payment_day": 0, "payment_term": "", "iban": "", "bic": "", "sepa_mandate": "", "allowed_amount": 0,
             "initial_amount": 0, "check_exceed_commitment_date": False, "due_commitments_x_days": 5,
             "reminder_days_1": 5, "reminder_days_2": 5, "reminder_days_3": 5,
             "account": "411000" if kind == "customer" else "401000", "subsidiary": "",
@@ -10804,7 +10805,7 @@ class GestionPlusApp:
                  "address1", "address2", "zip", "city", "email", "phone", "website",
                  "territoriality", "family", "price_list", "discount", "financial_discount",
                  "colleague", "invoicing_customer", "settlement_mode", "due_days",
-                 "payment_term", "iban", "bic",
+                 "payment_day", "payment_term", "iban", "bic",
                  "sepa_mandate", "allowed_amount", "initial_amount", "reminder_days_1", "reminder_days_2",
                  "due_commitments_x_days",
                  "reminder_days_3", "account", "subsidiary", "notes"]
@@ -11022,16 +11023,21 @@ class GestionPlusApp:
                                                       vars_["settlement_mode"].get()))
         self._field(tab, "Condition de paiement (jours)", vars_["due_days"], row, 1,
                     hint="ex. 30, 45, 60")
+        row += 1
+        self._field(tab, "Jour de paiement (le X du mois)", vars_["payment_day"], row, 0,
+                    hint=("Third.PaymentDate : 0 = non défini. Sert aux conditions "
+                          "« Le jour de paiement du tiers »"))
         term_values = list(PAYMENT_TERMS)
         current_term = vars_["payment_term"].get().strip() or model.payment_term_for_partner(p)
         vars_["payment_term"].set(current_term)
         if current_term and current_term not in term_values:
             term_values.append(current_term)
         self._field(tab, "Condition de règlement",
-                    vars_["payment_term"], row + 1, 0, colspan=2,
+                    vars_["payment_term"], row, 1, colspan=1,
                     kind="combo", values=term_values,
                     hint=("10 jours à réception = date de la pièce + 10 jours ; "
                           "30 jours fin de mois = fin du mois obtenu après + 30 jours"))
+        row += 1
         term_guard = {"busy": False}
 
         def condition_changed(*_):
@@ -11043,7 +11049,10 @@ class GestionPlusApp:
             _kind, days, _dom, _end = rule
             term_guard["busy"] = True
             try:
-                vars_["due_days"].set(str(max(0, int(days))))
+                # Les conditions « jour du tiers » n'ont pas de délai propre :
+                # ne pas écraser le délai saisi sur la fiche.
+                if days > 0 or _kind not in model.PAYMENT_TYPE_USE_DAY:
+                    vars_["due_days"].set(str(max(0, int(days))))
             finally:
                 term_guard["busy"] = False
 
@@ -11053,6 +11062,9 @@ class GestionPlusApp:
             term = vars_["payment_term"].get().strip()
             days = max(0, int(parse_number(vars_["due_days"].get(), 0)))
             if not term or days <= 0:
+                return
+            if term in ("Le jour de paiement du tiers",
+                        "Fin de mois, jour de paiement du tiers"):
                 return
             low = term.lower()
             if "fin de mois" in low:
@@ -12993,7 +13005,8 @@ class GestionPlusApp:
                 doc["due_date"] = ""
             else:
                 doc["due_date"] = payment_term_due_date(
-                    today(), doc.get("payment_term")).isoformat()
+                    today(), doc.get("payment_term"),
+                    self._partner_payment_day(doc)).isoformat()
             self.dossier.recalc(doc)
             self.dossier.save()
             self.open_document(doc_id)
@@ -13304,7 +13317,8 @@ class GestionPlusApp:
                     doc["payment_term"] = source.get(
                         "payment_term", doc.get("payment_term"))
                 doc["due_date"] = payment_term_due_date(
-                    today(), doc.get("payment_term")).isoformat()
+                    today(), doc.get("payment_term"),
+                    self._partner_payment_day(doc)).isoformat()
                 created.append(doc.get("id"))
             doc["price_request_prices"] = bool(with_prices)
             doc["supplier_ids"] = list(selected)
@@ -14671,6 +14685,16 @@ class GestionPlusApp:
         self.doc_vars["validity"].trace_add("write", date_changed)
         self.doc_vars["date"].trace_add("write", days_changed)
 
+    def _partner_payment_day(self, doc):
+        """Third.PaymentDate de la fiche de la pièce (jour du mois, 0 = absent).
+
+        DocumentHelper.CalculateCommitments (0x06007052 / RVA 0x347A9C) le
+        passe dans CommitmentCalculationArgs.DayOfMonth ; il ne remplace un
+        jour que si la ligne d'échéancier n'en porte pas.
+        """
+        partner = self.dossier.partner((doc or {}).get("partner_id"))
+        return (partner or {}).get("payment_day", 0)
+
     def _sync_due_date(self, sealed=False):
         """Recalcule l'échéance quand la condition ou la date change.
 
@@ -14689,7 +14713,7 @@ class GestionPlusApp:
             if not term:
                 return
             start = parse_date(self.doc_vars["date"].get(), today())
-            due = payment_term_due_date(start, term)
+            due = payment_term_due_date(start, term, self._partner_payment_day(self.doc))
             guard["busy"] = True
             self.doc_vars["due"].set(fr_date(due))
             guard["busy"] = False
@@ -14871,7 +14895,8 @@ class GestionPlusApp:
             new_term = (normalise_payment_term(doc.get("payment_term"))
                         or str(doc.get("payment_term") or ""))
             if due is None or new_term != old_term:
-                due = payment_term_due_date(doc["date"], doc.get("payment_term")) or today()
+                due = payment_term_due_date(doc["date"], doc.get("payment_term"),
+                                            self._partner_payment_day(doc)) or today()
             doc["due_date"] = due.isoformat()
         doc["payment_mode"] = self.doc_vars["mode"].get()
         doc["reference"] = self.doc_vars["ref"].get()
@@ -26341,7 +26366,7 @@ class DossierChooser:
             canvas.pack(side="left")
             draw_icon(canvas, icon, 9, 9, 12, color)
             tk.Label(row, text=text, bg=NAVY, fg="#8FA6BE", font=_font(8)).pack(side="left", padx=4)
-        tk.Label(bottom, text="Gestion Plus 1.0 · usage privé", bg=NAVY, fg="#5D7691",
+        tk.Label(bottom, text=application_label(), bg=NAVY, fg="#5D7691",
                  font=_font(7)).pack(anchor="w", pady=(10, 0))
 
     def _build_content(self, parent):

@@ -29,6 +29,11 @@ def installed_version():
         return None
 
 
+def application_label():
+    version = installed_version()
+    return "Gestion Plus " + ".".join(map(str, version)) if version else "Gestion Plus"
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None

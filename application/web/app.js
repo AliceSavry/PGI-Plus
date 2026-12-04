@@ -1416,6 +1416,9 @@
               <select name="settlement_mode">${options(state.boot?.lookups?.payment_modes || ["Virement"], p.settlement_mode)}</select></div>
             <div class="field"><label>Condition de paiement</label>
               <select name="payment_term">${options(state.boot?.lookups?.payment_terms || ["30 jours à réception"], p.payment_term)}</select></div>
+            <div class="field"><label>Jour de paiement (le X du mois)</label>
+              <input name="payment_day" type="number" min="0" max="31" step="1" value="${numInput(p.payment_day || 0)}">
+              <span class="small muted">Third.PaymentDate : 0 = non défini. Sert aux conditions « Le jour de paiement du tiers ».</span></div>
             <div class="field"><label>Commercial</label>
               <select name="colleague">${options((state.boot?.lookups?.colleagues || []).map(c => c.label), p.colleague || "", "Aucun")}</select></div>
             <div class="field"><label>Encours autorisé</label><input name="allowed_amount" type="number" step="0.01" min="0" value="${numInput(p.allowed_amount || 0)}"></div>
@@ -1466,6 +1469,8 @@
       data.financial_discount = Number(String(data.financial_discount).replace(",", ".")) || 0;
       data.allowed_amount = Number(String(data.allowed_amount).replace(",", ".")) || 0;
       data.initial_amount = Number(String(data.initial_amount).replace(",", ".")) || 0;
+      data.payment_day = Math.max(0, Math.min(31,
+        Number(String(data.payment_day).replace(",", ".")) || 0));
       data.check_exceed_commitment_date = form.querySelector('[name="check_exceed_commitment_date"]').checked ? 1 : 0;
       data.due_commitments_x_days = Math.max(0, Math.min(3650,
         Number(String(data.due_commitments_x_days).replace(",", ".")) || 0));

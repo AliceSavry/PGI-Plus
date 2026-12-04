@@ -1551,6 +1551,10 @@ def normalise(doc):
     doc.setdefault("partner_id", "")
     doc.setdefault("contact_id", "")
     doc.setdefault("document_id", "")
+    # Une pièce liée (facture, demande de prix, devis…) suit le courrier dans
+    # l'aperçu, le PDF et l'impression. La case est activée par défaut et peut
+    # être retirée depuis l'aperçu.
+    doc.setdefault("attach_linked", True)
     doc.setdefault("accent", "#14263D")
     doc.setdefault("created", dt.datetime.now().isoformat(timespec="seconds"))
     doc.setdefault("updated", doc.get("created"))
@@ -2663,8 +2667,52 @@ def build_pages(doc, dossier):
     return pages
 
 
-def export_pdf(doc, dossier, path):
+def linked_document(doc, dossier):
+    """Pièce commerciale liée au document (facture, demande de prix…), si elle existe."""
+    if not doc or dossier is None:
+        return None
+    doc_id = str(doc.get("document_id") or "").strip()
+    if not doc_id:
+        return None
+    try:
+        return dossier.doc(doc_id)
+    except Exception:
+        return None
+
+
+def linked_pages(doc, dossier, linked=None):
+    """Pages A4 de la pièce liée, imprimées à la suite du courrier.
+
+    La pièce garde sa propre mise en page, son en-tête et son pied de page :
+    l'aperçu et le PDF montrent donc deux documents à la suite, comme le fait
+    l'original EBP lorsqu'une lettre accompagne une facture ou une demande de
+    prix. Les pages sont marquées pour que l'aperçu les dessine avec le même
+    rendu que la pièce elle-même (cartes, logo, montants alignés à droite).
+    """
+    linked = linked or linked_document(doc, dossier)
+    if not linked:
+        return []
+    totals = dossier.recalc(linked)
+    pages = dd.build_document_pages(dossier, linked, totals)
+    label = ("%s %s" % (model.doc_type_label(linked.get("type")),
+                        linked.get("number") or "")).strip()
+    for page in pages:
+        page.from_linked_document = True
+        page.source_label = label
+    return pages
+
+
+def build_preview_pages(doc, dossier):
+    """Pages de l'aperçu, du PDF et de l'impression : le document puis sa pièce liée."""
+    normalise(doc)
     pages = build_pages(doc, dossier)
+    if doc.get("attach_linked", True) and doc.get("document_id"):
+        pages.extend(linked_pages(doc, dossier))
+    return pages
+
+
+def export_pdf(doc, dossier, path):
+    pages = build_preview_pages(doc, dossier)
     paper = doc.get("paper") or {}
     logo = None
     if paper.get("show_logo", True):

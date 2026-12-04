@@ -1040,11 +1040,15 @@ def _partner_payload_from_row(row, kind, lookup):
     # DueCommitmentsXDay n'est pas le délai de paiement : le schéma EBP le
     # nomme « Dont à moins de x jour(s) » (défaut 5) et
     # SaleDocumentEntityBase.DoCheckExceededCommitmentDate l'utilise comme
-    # délai du contrôle de retard. Le délai de paiement du tiers est PaymentDate,
-    # à défaut la condition de règlement (SettlementMode).
-    due_days = _integer(_get(row, "PaymentDate"), 0)
-    if due_days <= 0:
-        due_days = model.payment_term_days(settlement, 30)
+    # délai du contrôle de retard.
+    # PaymentDate n'est pas non plus un délai : c'est le JOUR DU MOIS du tiers.
+    # ThirdEntityBase.get_PaymentDate (0x0600D69B) renvoie un short? que
+    # DocumentHelper.CalculateCommitments (0x06007052 / RVA 0x347A9C,
+    # IL_0543..IL_0554) passe dans CommitmentCalculationArgs.DayOfMonth. Le
+    # délai, lui, vient de la condition de règlement (SettlementMode) et de ses
+    # lignes SettlementModeLine.DaysNumber.
+    payment_day = model.normalise_payment_day(_get(row, "PaymentDate"))
+    due_days = model.payment_term_days(settlement, 30)
     if due_days <= 0:
         due_days = _integer(_get(row, "DayNumberToFirstReminder"), 30)
     return {
@@ -1067,6 +1071,7 @@ def _partner_payload_from_row(row, kind, lookup):
         "invoicing_customer": _ident(row, "InvoicingThirdId"),
         "settlement_mode": settlement or "Virement",
         "due_days": due_days,
+        "payment_day": payment_day,
         "iban": _decode_text(_get(row, "Iban")) or _decode_text(_get(row, "BankAccount_IBAN")),
         "bic": _decode_text(_get(row, "Bic")) or _decode_text(_get(row, "BankAccount_BIC")),
         "sepa_mandate": _decode_text(_get(row, "SepaMandateRum")),

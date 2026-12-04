@@ -1805,6 +1805,11 @@ def _wc_fill_assistant(self, parent, doc):
     doc_combo.pack(fill="x")
     doc_combo.bind("<<ComboboxSelected>>", lambda e: self._wc_set_document(
         self._wc_document_map.get(doc_var.get(), "")))
+    if linked:
+        tk.Label(parent, text=("La pièce liée suit le courrier dans l'aperçu, "
+                               "le PDF et l'impression."),
+                 bg=UI.CARD, fg=UI.MUTED, font=_f(6), wraplength=225,
+                 justify="left").pack(anchor="w", pady=(1, 0))
     ttk.Button(parent, text="Mettre à jour depuis les fiches",
                style="Ghost.TButton",
                command=self._wc_refresh_from_records).pack(fill="x", pady=(6, 0))
@@ -2954,7 +2959,8 @@ def _wc_preview(self, doc=None):
     if not doc:
         return
     self._wc_save(silent=True)
-    pages = wc.build_pages(doc, self.dossier)
+    pages = wc.build_preview_pages(doc, self.dossier)
+    linked = wc.linked_document(doc, self.dossier)
     win = tk.Toplevel(self.root)
     win.title("Aperçu — Document")
     win.configure(bg="#E9EDF2")
@@ -2964,8 +2970,8 @@ def _wc_preview(self, doc=None):
     top.pack(fill="x")
     tk.Label(top, text="Aperçu avant impression", bg=UI.NAVY, fg=UI.WHITE,
              font=_f(11, True)).pack(side="left", padx=14, pady=10)
-    tk.Label(top, text="A4 · en-tête et pied de page · pagination automatique",
-             bg=UI.NAVY, fg="#8FA9C2", font=_f(7)).pack(side="left", padx=10)
+    hint = tk.Label(top, text="", bg=UI.NAVY, fg="#8FA9C2", font=_f(7))
+    hint.pack(side="left", padx=10)
     UI.icon_button(top, "close", win.destroy, "Fermer", size=30, bg=UI.NAVY,
                    fg="#B9C9D9").pack(side="right", padx=8, pady=7)
     canvas = tk.Canvas(win, bg="#E9EDF2", highlightthickness=0)
@@ -2980,19 +2986,64 @@ def _wc_preview(self, doc=None):
     prev_btn.pack(side="left", padx=(12, 0), pady=9)
     label.pack(side="left", padx=6)
     next_btn.pack(side="left")
+    join_btn = None
+    if linked:
+        join_btn = ttk.Button(nav, text="Joindre la pièce liée",
+                              style="Ghost.TButton", command=lambda: toggle_linked())
+        join_btn.pack(side="left", padx=(18, 0), pady=9)
+
+    def linked_attached():
+        return bool(linked and doc.get("attach_linked", True))
+
+    def hint_text():
+        if not linked:
+            return "A4 · en-tête et pied de page · pagination automatique"
+        piece = "%s %s" % (model.doc_type_label(linked.get("type")),
+                           linked.get("number") or "")
+        piece = piece.strip()
+        if linked_attached():
+            return "2 documents · courrier + %s" % piece
+        return "A4 · %s non jointe" % piece
+
+    def refresh_nav():
+        label.configure(text="Page %d / %d" % (state["index"] + 1, state["count"]))
+        prev_btn.configure(state="normal" if state["index"] > 0 else "disabled")
+        next_btn.configure(state="normal" if state["index"] < state["count"] - 1
+                           else "disabled")
+        hint.configure(text=hint_text())
+        if join_btn is not None:
+            joined = linked_attached()
+            join_btn.configure(
+                text=("Pièce liée jointe — retirer" if joined
+                      else "Joindre la pièce liée"),
+                style=("Accent.TButton" if joined else "Ghost.TButton"))
 
     def redraw():
         cw = max(160, canvas.winfo_width() - 36)
         ch = max(200, canvas.winfo_height() - 20)
         scale = max(0.3, min(cw / dd.A4_W, ch / dd.A4_H))
-        self._wc_draw_page(canvas, pages[state["index"]], scale)
-        label.configure(text="Page %d / %d" % (state["index"] + 1, len(pages)))
-        prev_btn.configure(state="normal" if state["index"] > 0 else "disabled")
-        next_btn.configure(state="normal" if state["index"] < len(pages) - 1 else "disabled")
+        page = pages[state["index"]]
+        if getattr(page, "from_linked_document", False):
+            _wc_draw_piece_page(self, canvas, page, scale)
+        else:
+            self._wc_draw_page(canvas, page, scale)
+        refresh_nav()
 
     def go(delta):
-        state["index"] = max(0, min(len(pages) - 1, state["index"] + delta))
+        state["index"] = max(0, min(state["count"] - 1, state["index"] + delta))
         redraw()
+
+    def toggle_linked():
+        doc["attach_linked"] = not bool(doc.get("attach_linked", True))
+        try:
+            self.dossier.save()
+        except Exception:
+            pass
+        pages[:] = wc.build_preview_pages(doc, self.dossier)
+        state["count"] = len(pages)
+        state["index"] = max(0, min(state["index"], state["count"] - 1))
+        redraw()
+
     prev_btn.configure(command=lambda: go(-1))
     next_btn.configure(command=lambda: go(1))
     canvas.bind("<Configure>", lambda e: redraw())
@@ -3005,6 +3056,88 @@ def _wc_preview(self, doc=None):
                command=lambda: self._wc_export_docx(doc)).pack(side="right", padx=6, pady=9)
     self._center(win, 1060, 900)
     win.after(60, redraw)
+
+
+def _wc_draw_piece_page(self, canvas, page, scale):
+    """Dessine une page d'une pièce commerciale liée (facture, demande de prix…).
+
+    Même composition que l'aperçu d'une pièce EBP : cartes arrondies, tableau,
+    montants alignés à droite et logo. Les mots ne sont pas reposés un par un,
+    car les ancrages (à droite, au centre) portent déjà la position exacte.
+    """
+    canvas.delete("all")
+    cw = max(1, canvas.winfo_width())
+    ch = max(1, canvas.winfo_height())
+    w, h = dd.A4_W * scale, dd.A4_H * scale
+    x0 = (cw - w) / 2
+    y0 = max(6, (ch - h) / 2)
+    canvas.create_rectangle(x0 + 5, y0 + 6, x0 + w + 5, y0 + h + 6,
+                            fill="#D2DAE4", outline="")
+    canvas.create_rectangle(x0, y0, x0 + w, y0 + h, fill=UI.WHITE,
+                            outline="#C9D3DF")
+
+    def X(value):
+        return x0 + float(value) * scale
+
+    def Y(value):
+        return y0 + float(value) * scale
+
+    def rounded(x, y, ww, hh, radius, fill, stroke=None, width=0.6):
+        r = max(0.0, min(float(radius), ww / 2.0, hh / 2.0))
+        if r <= 0.2:
+            canvas.create_rectangle(X(x), Y(y), X(x + ww), Y(y + hh),
+                                    fill=fill, outline=stroke or fill,
+                                    width=max(0.5, width * scale))
+            return
+        points = []
+        for cx, cy, start, end in ((x + r, y + r, 180, 270),
+                                   (x + ww - r, y + r, 270, 360),
+                                   (x + ww - r, y + hh - r, 0, 90),
+                                   (x + r, y + hh - r, 90, 180)):
+            for step in range(7):
+                angle = math.radians(start + (end - start) * step / 6.0)
+                points.extend((X(cx + r * math.cos(angle)),
+                               Y(cy + r * math.sin(angle))))
+        canvas.create_polygon(points, fill=fill, outline=stroke or fill,
+                              width=max(0.5, width * scale))
+
+    if page.watermark:
+        canvas.create_text(x0 + w / 2, y0 + h / 2, text=page.watermark,
+                           fill="#E1E8F0", font=_f(max(14, int(50 * scale)), True),
+                           angle=30)
+    for op in page.ops:
+        kind = op.get("op")
+        if kind == "rect":
+            canvas.create_rectangle(
+                X(op["x"]), Y(op["y"]), X(op["x"] + op["w"]), Y(op["y"] + op["h"]),
+                fill=op.get("fill") or UI.WHITE,
+                outline=op.get("stroke") or op.get("fill") or UI.WHITE,
+                width=max(0.5, (op.get("width") or 0.6) * scale))
+        elif kind == "round":
+            rounded(op["x"], op["y"], op["w"], op["h"], op.get("r", 6),
+                    op.get("fill") or UI.WHITE, op.get("stroke"),
+                    op.get("width") or 0.6)
+        elif kind == "line":
+            canvas.create_line(X(op["x1"]), Y(op["y1"]), X(op["x2"]), Y(op["y2"]),
+                               fill=op.get("color") or UI.BORDER,
+                               width=max(0.5, (op.get("width") or 0.6) * scale))
+        elif kind == "text":
+            size = max(4, int(round(float(op.get("size", 7)) * scale)))
+            canvas.create_text(X(op["x"]), Y(op["y"]), text=op.get("text", ""),
+                               fill=op.get("color") or UI.TEXT,
+                               font=_f(size, bool(op.get("bold")),
+                                       bool(op.get("italic"))),
+                               anchor=op.get("anchor", "nw"))
+        elif kind == "image":
+            box_w = op["w"] * scale
+            box_h = op["h"] * scale
+            photo = self._load_logo_photo(op.get("path", ""),
+                                          max(1, int(box_w)), max(1, int(box_h)))
+            if photo is not None:
+                px = X(op["x"]) + (box_w - photo.width()) / 2
+                py = Y(op["y"]) + (box_h - photo.height()) / 2
+                canvas.create_image(px, py, image=photo, anchor="nw")
+                canvas._doc_logo = photo
 
 
 def _wc_draw_page(self, canvas, page, scale):

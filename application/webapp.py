@@ -228,6 +228,7 @@ def _partner_row(dossier, p):
         "financial_discount": model.parse_number(p.get("financial_discount")),
         "settlement_mode": p.get("settlement_mode", "Virement"),
         "payment_term": p.get("payment_term", ""),
+        "payment_day": model.normalise_payment_day(p.get("payment_day")),
         "colleague": p.get("colleague", ""),
         "price_list": p.get("price_list", "Tarif g\u00e9n\u00e9ral"),
         "allowed_amount": model.parse_number(p.get("allowed_amount")),
@@ -2019,9 +2020,13 @@ def run_self_test(output_path):
         status, body, _, _ = _json_response(base, "/api/partners", "POST", {
             "id": "WEBSUP1", "name": "Fournisseur Web", "kind": "supplier",
             "email": "web@example.test", "city": "Lyon",
-            "settlement_mode": "Virement", "payment_term": "30 jours",
+            "settlement_mode": "Virement", "payment_term": "30 jours", "payment_day": 19,
         })
         created_partner = body.get("partner") or {}
+        read_status, read_body, _, _ = _json_response(base, "/api/partners/WEBSUP1")
+        step("partner-payment-day", read_status == 200 and
+             (read_body.get("partner") or {}).get("payment_day") == 19,
+             "Le jour de paiement enregistré est restitué par la fiche fournisseur.")
         status_customer, body_customer, _, _ = _json_response(base, "/api/partners", "POST", {
             "id": "WEBCLI1", "name": "Client Web", "kind": "customer",
             "siret": "73282932000074", "email": "client@example.test",

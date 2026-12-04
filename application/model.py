@@ -252,7 +252,23 @@ PAYMENT_TERMS = [
     "Le 10 du mois",
     "Le 15 du mois",
     "30 jours fin de mois le 10",
+    "Le jour de paiement du tiers",
+    "Fin de mois, jour de paiement du tiers",
 ]
+# Third.PaymentDate (membre 0x0600D69B, court nullable) est le JOUR DU MOIS
+# du tiers, pas un délai en jours. DocumentHelper.CalculateCommitments
+# (0x06007052 / RVA 0x347A9C, IL_0543..IL_0554) le passe dans
+# CommitmentCalculationArgs.DayOfMonth ; la ligne du mode de règlement garde
+# son propre DayOfMonth et le jour du tiers n'est que le repli quand la ligne
+# n'en porte pas. Les deux conditions ci-dessus n'ont donc pas de jour en
+# dur : elles prennent celui de la fiche.
+PAYMENT_DAY_MAX = 31
+
+
+def normalise_payment_day(value) -> int:
+    """Jour du mois 1..31 d'une fiche tiers, ou 0 si non défini."""
+    day = int(parse_number(value, 0))
+    return day if 1 <= day <= PAYMENT_DAY_MAX else 0
 # Contrat d'une ligne d'échéancier, lu dans l'IL de l'original :
 #   EBP.BusinessFramework.BusinessLogic.CommitmentType (TypeDef 0x02000003)
 # a exactement huit valeurs, dans cet ordre. Les variantes « …On » (2, 5, 7)
@@ -298,6 +314,10 @@ PAYMENT_TERM_SCHEDULE = {
     "Le 10 du mois": (2, 0, 10, False),
     "Le 15 du mois": (2, 0, 15, False),
     "30 jours fin de mois le 10": (7, 30, 10, False),
+    # Jour du mois laissé à la fiche tiers (Third.PaymentDate) : le jour 0
+    # ci-dessous est remplacé par normalise_payment_day(partner.payment_day).
+    "Le jour de paiement du tiers": (2, 0, 0, False),
+    "Fin de mois, jour de paiement du tiers": (5, 0, 0, False),
 }
 # Ancienne table (jours, fin de mois), conservée pour les appelants existants.
 PAYMENT_TERM_RULES = {
@@ -3210,34 +3230,46 @@ def settlement_due_date(start, commitment_type=1, days=0, day_of_month=0,
     return value
 
 
-def payment_term_due_date(start, term):
+def payment_term_due_date(start, term, day_of_month=0):
     """Date d'échéance calculée depuis une condition de règlement.
 
     « Comptant » échoit le jour de la pièce ; « 30 jours fin de mois » ajoute
     30 jours puis se place au dernier jour du mois obtenu ; « Le 10 du mois »
     place l'échéance au 10 du mois suivant si le 10 est déjà passé. Le devis,
     lui, n'appelle pas cette fonction : il affiche la condition sans date.
+
+    ``day_of_month`` est le Third.PaymentDate de la fiche (DocumentHelper.
+    CalculateCommitments 0x06007052 / RVA 0x347A9C, IL_0543..IL_0554). Il ne
+    sert que pour les conditions « …On » qui n'ont pas de jour en dur, comme
+    la ligne EBP dont DayOfMonth est vide.
     """
     start = parse_date(start) or today()
     rule = payment_term_schedule_rule(term)
     if not rule:
         return start
     kind, days, dom, end_of_month = rule
+    if not dom and kind in PAYMENT_TYPE_USE_DAY:
+        dom = normalise_payment_day(day_of_month)
     return settlement_due_date(start, kind, days, dom, end_of_month)
 
 
-def settlement_schedule(start, lines=None, total=None):
+def settlement_schedule(start, lines=None, total=None, day_of_month=0):
     """Découpe un montant en échéances selon les lignes du mode de règlement.
 
     Chaque ligne porte son pourcentage, son type d'engagement, ses jours et
     son jour du mois, comme `SettlementModeLineEntity`. La dernière ligne
     absorbe l'écart d'arrondi pour que la somme des échéances égale le total
     au centime près (arrondi de document à trois décimales, cf. §3.2).
+
+    ``day_of_month`` est le Third.PaymentDate de la fiche : il remplace un
+    DayOfMonth vide sur une ligne « …On », comme le repli du calcul EBP
+    (DocumentHelper.CalculateCommitments 0x06007052 / RVA 0x347A9C).
     """
     lines = [line for line in (lines or DEFAULT_SETTLEMENT_LINES)
              if isinstance(line, dict)]
     if not lines:
         lines = DEFAULT_SETTLEMENT_LINES
+    partner_day = normalise_payment_day(day_of_month)
     out = []
     remaining = round_amount(parse_number(total, 0)) if total is not None else None
     for index, line in enumerate(lines):
@@ -3250,18 +3282,22 @@ def settlement_schedule(start, lines=None, total=None):
                 remaining = round_amount(remaining - amount)
         else:
             amount = 0.0
+        kind = int(parse_number(line.get("commitment_type"), 1))
+        dom = int(parse_number(line.get("day_of_month"), 0))
+        if not dom and kind in PAYMENT_TYPE_USE_DAY:
+            dom = partner_day
         out.append({
             "percentage": percentage,
             "amount": amount,
-            "commitment_type": int(parse_number(line.get("commitment_type"), 1)),
+            "commitment_type": kind,
             "days": int(parse_number(line.get("days"), 0)),
-            "day_of_month": int(parse_number(line.get("day_of_month"), 0)),
+            "day_of_month": dom,
             "accounting_month": bool(line.get("accounting_month")),
             "date": iso(settlement_due_date(
                 start,
-                line.get("commitment_type", 1),
+                kind,
                 line.get("days", 0),
-                line.get("day_of_month", 0),
+                dom,
                 line.get("accounting_month", False))),
         })
     return out
@@ -4957,7 +4993,8 @@ class Dossier:
                 doc["due_date"] = ""
             elif not doc.get("due_date"):
                 doc["due_date"] = payment_term_due_date(
-                    doc.get("date"), term).isoformat()
+                    doc.get("date"), term,
+                    (self.partner(doc.get("partner_id")) or {}).get("payment_day")).isoformat()
         # Reprise des dossiers antérieurs et des dossiers importés d'EBP :
         # les liens d'origine sont reconstitués par identifiant, puis par
         # type + numéro lorsque l'import n'a pas conservé l'identifiant local.
@@ -7897,6 +7934,8 @@ class Dossier:
         existing["name"] = name
         existing["siret"] = siret
         existing["is_private_individual"] = bool(private_individual)
+        # Jour du mois (Third.PaymentDate) : stocké en entier 1..31, 0 sinon.
+        existing["payment_day"] = normalise_payment_day(existing.get("payment_day"))
         # Reprend la typologie d'EBP : 2 = personne physique, 0 = société.
         existing["customer_typology"] = 2 if private_individual else 0
         # Articles liés : possibilité offerte sur une fiche client, jamais une
@@ -10234,7 +10273,8 @@ class Dossier:
         # bloquée par un champ « échéance » resté vide.
         if not is_quote(doc_type) and not doc.get("due_date"):
             doc["due_date"] = payment_term_due_date(
-                doc.get("date"), doc.get("payment_term")).isoformat()
+                doc.get("date"), doc.get("payment_term"),
+                (self.partner(partner_id) or {}).get("payment_day")).isoformat()
         self.documents.append(doc)
         self.add_history(doc, "Création", f"{doc_type_label(doc_type)} en cours de saisie")
         if save:
@@ -10261,7 +10301,7 @@ class Dossier:
             doc["payment_term"] = term
             if not is_quote(doc.get("type")):
                 doc["due_date"] = payment_term_due_date(
-                    doc.get("date"), term).isoformat()
+                    doc.get("date"), term, partner.get("payment_day")).isoformat()
         doc["colleague"] = partner.get("colleague", "")
         doc["price_list"] = partner.get("price_list", "Tarif général")
         if (doc.get("flow") == "sale"
@@ -11131,7 +11171,9 @@ class Dossier:
         partner = self.partner(doc.get("partner_id"))
         term = payment_term_for_document(doc, partner)
         base_date = parse_date(doc.get("date"), today())
-        due = parse_date(doc.get("due_date")) or payment_term_due_date(base_date, term)
+        due = (parse_date(doc.get("due_date"))
+               or payment_term_due_date(base_date, term,
+                                        (partner or {}).get("payment_day")))
         amount = parse_number(doc["totals"].get("net_to_pay"))
         if is_credit(doc.get("type")):
             amount = -amount
@@ -11628,7 +11670,8 @@ class Dossier:
             # La condition choisie sur le devis devient une date d'échéance
             # seulement sur la pièce qui crée un règlement.
             new["due_date"] = payment_term_due_date(
-                new["date"], new["payment_term"]).isoformat()
+                new["date"], new["payment_term"],
+                (self.partner(new.get("partner_id")) or {}).get("payment_day")).isoformat()
         if carry_deposits and src.get("deposit_source_id") and not src.get("deposit_ids"):
             # Un acompte transformé/dupliqué garde la référence de son document d'origine.
             new["deposit_source_id"] = src.get("deposit_source_id")
@@ -12035,7 +12078,8 @@ class Dossier:
         doc["ecotax_from_lines"] = bool(parent.get("ecotax_from_lines"))
         due = parse_date(parent.get("due_date"))
         if not due:
-            due = payment_term_due_date(day, payment_term_for_document(parent, partner))
+            due = payment_term_due_date(day, payment_term_for_document(parent, partner),
+                                        (partner or {}).get("payment_day"))
         doc["due_date"] = due.isoformat()
         doc["do_not_create_movement"] = True
         doc["analytical_section_id"] = parent.get("analytical_section_id", "")
@@ -12219,7 +12263,8 @@ class Dossier:
         credit["analytical_section_id"] = invoice.get("analytical_section_id", "")
         due = parse_date(invoice.get("due_date"))
         if not due:
-            due = payment_term_due_date(day, payment_term_for_document(invoice, partner))
+            due = payment_term_due_date(day, payment_term_for_document(invoice, partner),
+                                        (partner or {}).get("payment_day"))
         credit["due_date"] = due.isoformat()
         credit["discount_rate"] = parse_number(invoice.get("discount_rate", 0))
         credit["financial_discount_rate"] = 0
