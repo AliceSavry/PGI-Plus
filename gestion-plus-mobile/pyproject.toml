@@ -15,8 +15,6 @@ sources = ["src/gestionplus"]
 requires = ["toga-android==0.5.5"]
 android_abis = ["arm64-v8a", "x86_64"]
 min_os_version = "24"
-android_manifest_extra_content = '<uses-permission android:name="android.permission.INTERNET" />'
-android_manifest_application_attrs_extra_content = 'android:usesCleartextTraffic="true" android:allowBackup="false"'
 build_gradle_extra_content = 'chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview")'
 
 [tool.briefcase.app.gestionplus.iOS]
