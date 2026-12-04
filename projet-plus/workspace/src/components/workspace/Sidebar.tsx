@@ -349,7 +349,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
         </div>
 
         <div className="pp-sidebar-version">
-          <span>Projet Plus 1.0</span>
+          <span>Projet Plus {process.env.NEXT_PUBLIC_PROJET_PLUS_VERSION}</span>
           <span>Aucun compte</span>
         </div>
       </div>

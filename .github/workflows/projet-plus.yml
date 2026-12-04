@@ -27,7 +27,10 @@ jobs:
           cache: npm
           cache-dependency-path: projet-plus/workspace/package-lock.json
       - run: npm ci
-      - run: npm run build
+      - run: |
+          export NEXT_PUBLIC_PROJET_PLUS_VERSION=$(node -p 'require("../package.json").version')
+          npm run build
+          grep -qrl --include='*.css' 'ws-body' out/_next/static/chunks
         env:
           NEXT_TELEMETRY_DISABLED: '1'
       - uses: actions/upload-artifact@v4

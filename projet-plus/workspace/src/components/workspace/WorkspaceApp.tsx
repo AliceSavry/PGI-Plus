@@ -975,7 +975,7 @@ export function WorkspaceApp() {
                   Sauvegarde locale active
                 </span>
                 <span className="pp-status-sep" />
-                <span className="pp-status-version">Projet Plus 1.0</span>
+                <span className="pp-status-version">Projet Plus {process.env.NEXT_PUBLIC_PROJET_PLUS_VERSION}</span>
               </footer>
             )}
           </div>
