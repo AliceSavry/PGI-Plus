@@ -69,6 +69,8 @@ figcaption { margin-top: .8rem; color: #d3dded; font-size: .83rem; }
 .roadmap { margin-top: 2rem; }
 .roadmap h2 { font-size: clamp(1.35rem, 3vw, 1.85rem); }
 .product { min-height: 8.6rem; }
+.product-name { display: flex; align-items: center; gap: .55rem; }
+.product-name img { border-radius: .45rem; flex: none; }
 .product a, .soon { display: inline-block; margin-top: .8rem; }
 .product a { font-weight: 700; }
 .available { border-color: #e1a775; }
