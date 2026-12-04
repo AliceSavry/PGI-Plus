@@ -483,6 +483,8 @@ body.nav-resizing { cursor: col-resize; user-select: none; }
 .totals td { padding: 6px 3px; font-size: 11.5px; border-bottom: 1px solid #f0f3f7; }
 .totals td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .totals tr.grand td { padding-top: 9px; font-size: 14px; font-weight: 700; color: var(--navy); border-bottom: 0; }
+.totals tr.subtotal td { font-weight: 700; color: var(--navy); }
+.totals tr.breakdown-section td { padding-top: 10px; padding-bottom: 2px; color: #b45309; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; border-bottom: 0; }
 .doc-history { margin-top: 14px; }
 .timeline { list-style: none; margin: 0; padding: 0; }
 .timeline li { position: relative; padding: 0 0 11px 17px; border-left: 2px solid #e9eff6; margin-left: 4px; }

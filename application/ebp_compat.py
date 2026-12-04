@@ -713,6 +713,7 @@ LIST_ALIASES = {
     "mode": ("modedereglement", "reglement", "conditiondepaiement", "paiement"),
     "due": ("delai", "delais", "echeance", "jours"),
     "kind": ("nature", "type tiers", "client/fournisseur", "compte"),
+    "typology": ("customertypology", "typologie", "typologiedutiers", "thirdtypology"),
 }
 
 
@@ -814,6 +815,14 @@ def import_list_csv(dossier, path, kind=None, merge=True):
             existing["allowed_amount"] = _number(_pick(row, header_map, "allowed"), existing.get("allowed_amount", 0))
             existing["settlement_mode"] = _text(_pick(row, header_map, "mode")) or existing.get("settlement_mode", "Virement")
             existing["due_days"] = _integer(_pick(row, header_map, "due"), existing.get("due_days", 30))
+            # CustomerTypology d'EBP : 2 = personne physique, 0 = société.
+            typology = _text(_pick(row, header_map, "typology")).strip().lower()
+            if typology in ("2", "naturalperson", "personne physique", "particulier"):
+                existing["customer_typology"] = 2
+                existing["is_private_individual"] = True
+            elif typology in ("0", "1", "company", "publicentity", "société", "societe"):
+                existing["customer_typology"] = 0 if typology in ("0", "company", "société", "societe") else 1
+                existing["is_private_individual"] = False
             existing["kind"] = kind
             existing["updated"] = model.today().isoformat()
     elif kind == "item":

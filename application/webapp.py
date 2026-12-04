@@ -202,6 +202,9 @@ def _partner_row(dossier, p):
         "name": p.get("name", ""),
         "kind": p.get("kind", "customer"),
         "is_prospect": bool(p.get("is_prospect")),
+        "is_private_individual": model.is_private_individual(p),
+        "customer_typology": int(model.parse_number(p.get("customer_typology"), 0)),
+        "legal_form": p.get("legal_form", ""),
         "active_state": state,
         "status": _status_text(state),
         "archived": bool(p.get("archived")),
@@ -362,6 +365,9 @@ def _doc_detail(dossier, doc):
     for group in (totals.get("vat_groups") or totals.get("vat_breakdown") or []):
         vat_breakdown.append({
             "rate": model.parse_number(group.get("rate")),
+            "base_before_discount": model.parse_number(group.get("base_before_discount")),
+            "footer_discount": model.parse_number(group.get("footer_discount")),
+            "financial_discount": model.parse_number(group.get("financial_discount")),
             "base": model.parse_number(group.get("base")),
             "amount": model.parse_number(group.get("vat")),
             "ttc": model.parse_number(group.get("ttc")),
@@ -388,16 +394,24 @@ def _doc_detail(dossier, doc):
         "origin_number": doc.get("origin_number", ""),
         "lines": lines,
         "totals": {
+            "base_before_discount": model.parse_number(totals.get("base_before_discount")),
+            "line_discount_total": model.parse_number(totals.get("line_discount_total")),
+            "line_discount_count": int(totals.get("line_discount_count") or 0),
+            "total_discount": model.parse_number(totals.get("total_discount")),
             "amount_ht": model.parse_number(totals.get("amount_ht")),
             "vat": model.parse_number(totals.get("vat")),
             "amount_ttc": model.parse_number(totals.get("amount_ttc")),
             "discount": model.parse_number(totals.get("discount")),
             "footer_discount": model.parse_number(totals.get("footer_discount")),
             "financial_discount": model.parse_number(totals.get("financial_discount")),
+            "net_commercial": model.parse_number(totals.get("net_commercial")),
+            "net_financier": model.parse_number(totals.get("net_financier")),
+            "accessories_ht": model.parse_number(totals.get("accessories_ht")),
             "net_to_pay": model.parse_number(totals.get("net_to_pay")),
             "margin": model.parse_number(totals.get("margin")),
             "ecotax": model.parse_number(totals.get("ecotax")),
             "deposit": model.parse_number(totals.get("deposit")),
+            "breakdown": [dict(row) for row in (totals.get("breakdown") or [])],
             "vat_breakdown": vat_breakdown,
         },
         "targets": [{"value": t, "label": model.doc_type_label(t)}
@@ -1192,10 +1206,11 @@ def api_save_company(dossier, payload):
             company[key] = str(payload.get(key) or "").strip()
     siret = "".join(ch for ch in company.get("siret", "") if ch.isdigit())
     if siret and not model.education_enabled(dossier):
-        if len(siret) != 14:
-            return None, "Le SIRET doit comporter 14 chiffres."
-        if not model.luhn_ok(siret):
-            return None, "La cl\u00e9 du SIRET est invalide (contr\u00f4le de Luhn)."
+        # Même règle pays qu'au bureau : FR 14 chiffres, ES 9, autres pays
+        # non contrôlés (Utils.CheckSiret 0x06000038).
+        problem = model.siret_problem(siret, company)
+        if problem:
+            return None, problem
     company["siret"] = siret
     company["siren"] = siret[:9] if len(siret) >= 9 else company.get("siren", "")
     if model.legal_form_without_rcs(company.get("legal_form")):
@@ -2148,6 +2163,41 @@ def run_self_test(output_path):
              f"devis {((created.get('document') or {}).get('number',''))} \u00b7 "
              f"{model.money(total_ttc)} TTC \u00b7 {len(created.get('lines') or [])} ligne(s)")
 
+        # Détail du net à payer exposé par l'API : net commercial, escompte,
+        # net financier, frais accessoires. Les lignes absentes ne doivent pas
+        # apparaître ; les nombres doivent s'enchaîner jusqu'au net à payer.
+        status_bd, body_bd, _, _ = _json_response(base, "/api/documents", "POST", {
+            "type": 1, "partner_id": "WEBCLI1",
+            "date": model.today().isoformat(),
+            "discount_rate": 5, "financial_discount_rate": 2, "shipping_ht": 25,
+            "lines": [{"item_id": "WEBSERV", "qty": 2, "pu_ht": 100,
+                       "discount": 0, "vat_rate": 20}],
+        })
+        bd_totals = ((body_bd.get("data") or {}).get("totals") or {})
+        bd_rows = bd_totals.get("breakdown") or []
+        bd_keys = [row.get("key") for row in bd_rows]
+        bd_chain = bool(
+            status_bd == 200
+            and abs(model.parse_number(bd_totals.get("net_commercial")) - 190) < 0.002
+            and abs(model.parse_number(bd_totals.get("financial_discount")) - 3.8) < 0.002
+            and abs(model.parse_number(bd_totals.get("net_financier")) - 186.2) < 0.002
+            and abs(model.parse_number(bd_totals.get("accessories_ht")) - 25) < 0.002
+            and abs(model.parse_number(bd_totals.get("amount_ht")) - 211.2) < 0.002
+            and abs(model.parse_number(bd_totals.get("net_to_pay")) - 253.44) < 0.002
+            and all(key in bd_keys for key in (
+                "net_commercial", "financial_discount", "net_financier",
+                "accessories", "shipping", "amount_ht", "net_to_pay"))
+            and bd_keys.index("net_commercial") < bd_keys.index("financial_discount")
+            < bd_keys.index("net_financier") < bd_keys.index("accessories")
+            < bd_keys.index("amount_ht")
+            and "ecotax" not in bd_keys and "deposit" not in bd_keys)
+        step("net-breakdown", bd_chain,
+             f"détail {len(bd_rows)} ligne(s) \u00b7 net commercial "
+             f"{model.money(bd_totals.get('net_commercial'))} \u00b7 net financier "
+             f"{model.money(bd_totals.get('net_financier'))} \u00b7 frais "
+             f"{model.money(bd_totals.get('accessories_ht'))} \u00b7 net à payer "
+             f"{model.money(bd_totals.get('net_to_pay'))}")
+
         # Les pi\u00e8ces d\u00e9j\u00e0 cr\u00e9\u00e9es suivent les fiches : nom et remise du
         # client, libell\u00e9 et prix de l'article. La route /refresh force la
         # relecture sur un brouillon, comme le bouton du navigateur.
@@ -2464,6 +2514,67 @@ def run_self_test(output_path):
              f"NDA relu {company_after.get('nda')!r} · en-tête "
              f"{company_after.get('doc_header_text')!r} · "
              f"RCS vidé {not bool(company_after.get('rcs'))}")
+        # Forme juridique libre et client particulier, sur les routes que
+        #utilise le navigateur : la forme inconnue doit être conservée, et
+        # une facture d'un particulier doit se valider sans SIRET.
+        status_free, body_free, _, _ = _json_response(
+            base, "/api/settings/company", "POST",
+            {"legal_form": "SCIC — forme libre navigateur",
+             "rcs": "RCS Nantes 123456789", "capital": "1 000 €"})
+        _, boot_free, _, _ = _json_response(base, "/api/bootstrap")
+        free_value = (((boot_free.get("data") or {}).get("company") or {})
+                      .get("legal_form", ""))
+        status_bad, body_bad, _, _ = _json_response(
+            base, "/api/partners", "POST",
+            {"id": "WEBPART-BAD", "name": "Sans case", "kind": "customer",
+             "siret": "123"})
+        private_payload = {
+            "id": "WEBPART-PRIVE", "name": "Dupont Jean", "kind": "customer",
+            "siret": "123", "is_private_individual": True,
+            "legal_form": "SCOP — forme libre navigateur",
+            "address1": "1 rue des Particuliers", "zip": "44000",
+            "city": "Nantes", "country": "France",
+            "settlement_mode": "Virement", "payment_term": "30 jours",
+        }
+        status_private, body_private, _, _ = _json_response(
+            base, "/api/partners", "POST", private_payload)
+        status_read, body_read, _, _ = _json_response(
+            base, "/api/partners/WEBPART-PRIVE")
+        private_row = body_read.get("partner") or {}
+        status_private_doc, body_private_doc, _, _ = _json_response(
+            base, "/api/documents", "POST", {
+                "type": 2, "partner_id": "WEBPART-PRIVE",
+                "date": model.today().isoformat(),
+                "lines": [{"item_id": "WEBSERV", "qty": 1, "vat_rate": 20}],
+            })
+        private_doc = ((body_private_doc.get("data") or {}).get("document") or {})
+        status_validate, body_validate, _, _ = _json_response(
+            base, "/api/documents/" + urllib.parse.quote(private_doc.get("id", ""))
+            + "/validate", "POST", {})
+        status_js, _body_js, _headers_js, js_bytes = _json_response(
+            base, "/app.js")
+        js_text = js_bytes.decode("utf-8", "replace") if isinstance(js_bytes, bytes) else ""
+        ui_fields = ("partner-legal-form-list" in js_text
+                     and "is_private_individual" in js_text
+                     and "company-legal-form-list" in js_text)
+        private_ok = bool(
+            status_free == 200 and free_value == "SCIC — forme libre navigateur"
+            and status_bad == 400
+            and status_private == 200
+            and private_row.get("is_private_individual") is True
+            and private_row.get("customer_typology") == 2
+            and private_row.get("legal_form") == "SCOP — forme libre navigateur"
+            and status_read == 200
+            and status_private_doc == 200
+            and status_validate == 200
+            and body_validate.get("ok")
+            and status_js == 200 and ui_fields)
+        step("legal-form-private", private_ok,
+             f"forme libre société {free_value!r} ({status_free}) · fiche sans case "
+             f"refusée {status_bad == 400} · particulier accepté sans SIRET "
+             f"{status_private == 200} et relu {private_row.get('is_private_individual')} · "
+             f"facture validée sans contrôle SIRET {status_validate == 200} / "
+             f"réponse {body_validate.get('ok')} · champs navigateur {ui_fields}")
     except Exception as exc:
         import traceback
         traceback.print_exc()

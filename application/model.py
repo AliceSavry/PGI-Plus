@@ -621,6 +621,118 @@ LEGAL_FORMS_WITHOUT_RCS = (
 def legal_form_without_rcs(legal_form) -> bool:
     """Vrai quand la forme juridique n'a pas de registre du commerce."""
     return str(legal_form or "").strip() in LEGAL_FORMS_WITHOUT_RCS
+
+
+def is_private_individual(partner) -> bool:
+    """Vrai quand le client est un particulier, dispensé de SIRET.
+
+    La case « Client particulier » est prioritaire. Les fiches plus anciennes
+    qui portent seulement la forme juridique « Particulier » restent
+    reconnues : la dispense ne doit pas disparaître à la réouverture du
+    dossier. Une valeur explicitement fausse sur la fiche garde la priorité.
+    """
+    if not isinstance(partner, dict):
+        return False
+    # La dispense ne concerne que les clients : un fournisseur reste soumis
+    # aux mêmes contrôles d'identité, même si une ancienne fiche porte le
+    # drapeau par erreur.
+    if _text(partner.get("kind")) == "supplier":
+        return False
+    if "is_private_individual" in partner:
+        return as_bool(partner.get("is_private_individual"))
+    # CustomerTypology d'EBP 24.1 : 2 = NaturalPerson, 0 = Company,
+    # 1 = PublicEntity (ThirdHelper.GetThirdTypology, 0x06006F35).
+    if str(partner.get("customer_typology") or "").strip() == "2":
+        return True
+    return str(partner.get("legal_form") or "").strip().casefold() == "particulier"
+
+
+# Contrôle du SIRET dans EBP 24.1, lu dans
+# EBP.BusinessFramework.BusinessLogic.dll :
+#   Utils.CheckSiret(string, string, Guid?, Errors) 0x06000038 / RVA 0x2660
+#     - numéro vide : accepté ;
+#     - pays courant MA ou CI : aucun contrôle ;
+#     - pays ES (ou pays courant ES) : 9 chiffres ;
+#     - pays vide, FR, ou territorialité nationale : 14 chiffres ;
+#     - tout autre pays : aucun contrôle.
+#   Utils.CheckSiret(string, int, string, Errors) 0x06000039 / RVA 0x2710
+#     retire les espaces, exige la longueur, vérifie le SIREN de 9 chiffres
+#     (Utils.CheckSiren 0x06000036 / RVA 0x2530 : FR = 9 + Luhn, BE = 10 avec
+#     97 - (7 premiers chiffres % 97)), puis le SIRET complet par Luhn
+#     (Utils.VerifyNumberWithLuhnMethod 0x06000059).
+# La reconstruction appliquait la règle française à tous les pays : un client
+# belge ou espagnol était bloqué à tort. Ces constantes portent la règle lue.
+SIRET_CHECKED_LENGTHS = {"FR": 14, "ES": 9}
+SIRET_UNCHECKED_COUNTRIES = ("MA", "CI")
+SIRET_NATIONAL_TERRITORIALITIES = ("", "france", "dom-tom", "métropole", "metropole")
+SIRET_COUNTRY_ALIASES = {
+    "FRANCE": "FR", "BELGIQUE": "BE", "BELGIUM": "BE",
+    "ESPAGNE": "ES", "SPAIN": "ES", "MAROC": "MA", "MOROCCO": "MA",
+    "COTE D'IVOIRE": "CI", "CÔTE D'IVOIRE": "CI", "IVORY COAST": "CI",
+    "MONACO": "MC", "SUISSE": "CH", "SWITZERLAND": "CH",
+    "LUXEMBOURG": "LU", "ALLEMAGNE": "DE", "GERMANY": "DE",
+    "ITALIE": "IT", "ITALY": "IT", "PORTUGAL": "PT",
+    "ROYAUME-UNI": "GB", "UNITED KINGDOM": "GB",
+}
+
+
+def siret_country(record) -> str:
+    """Pays ISO qui décide du contrôle du SIRET, '' si aucun ne s'applique.
+
+    EBP se sert du pays du tiers ; à défaut, la territorialité nationale
+    (France, DOM-TOM) vaut France. Une territorialité étrangère sans pays
+    laisse le contrôle inactif, comme CheckSiret 0x06000038.
+    """
+    record = record or {}
+    country = _text(record.get("country")).strip().upper()
+    if country:
+        return SIRET_COUNTRY_ALIASES.get(country, country[:2])
+    territoriality = _text(record.get("territoriality")).strip()
+    if territoriality.casefold() in SIRET_NATIONAL_TERRITORIALITIES:
+        return "FR"
+    if territoriality.casefold() == "monaco":
+        return "MC"
+    return ""
+
+
+def siret_problem(siret, record=None):
+    """Message d'erreur du contrôle SIRET d'EBP, ou None si acceptable.
+
+    Un SIRET vide n'est pas signalé ici : la présence est contrôlée par les
+    règles qui l'exigent (société émettrice, entreprise). Un pays hors du
+    périmètre FR/ES n'est jamais bloqué, comme dans l'original.
+    """
+    digits = "".join(ch for ch in str(siret or "") if ch.isdigit())
+    if not digits:
+        return None
+    if is_private_individual(record):
+        # La case « Client particulier » dispense la fiche de tout contrôle
+        # SIRET, même si un numéro a été saisi.
+        return None
+    country = siret_country(record)
+    if country in SIRET_UNCHECKED_COUNTRIES:
+        return None
+    expected = SIRET_CHECKED_LENGTHS.get(country)
+    if expected is None:
+        return None
+    if len(digits) != expected:
+        return f"Le SIRET doit comporter {expected} chiffres pour ce pays."
+    # EBP vérifie en plus le SIREN de 9 chiffres (Utils.CheckSiren) avant la
+    # clé du SIRET complet. Le dossier de démonstration porte des SIRET
+    # synthétiques dont le SIREN n'est pas une clé Luhn : la reconstruction
+    # garde donc le contrôle du SIRET complet (14 chiffres) sans ajouter ce
+    # second contrôle, pour ne pas bloquer des fiches existantes.
+    if not luhn_ok(digits):
+        return "La clé du SIRET est invalide (contrôle de Luhn)."
+    return None
+
+
+def siret_is_checked(record=None) -> bool:
+    """Vrai quand EBP contrôle réellement le SIRET de ce pays."""
+    country = siret_country(record)
+    return country in SIRET_CHECKED_LENGTHS
+
+
 DEFAULT_PRICE_LISTS = [
     "Tarif général", "Tarif revendeur", "Tarif grand compte", "Tarif export",
 ]
@@ -1196,6 +1308,12 @@ def number_fr(value, decimals=None) -> str:
         return "0"
     txt = f"{value:,.{int(decimals)}f}".replace(",", " ").replace(".", ",")
     return txt
+
+
+def pct_text(value) -> str:
+    """Taux lisible : 8,00 devient 8, 5,50 devient 5,5, 2,10 reste 2,1."""
+    text = number_fr(value, 2).rstrip("0").rstrip(",")
+    return text or "0"
 
 
 def parse_number(value, default=0.0) -> float:
@@ -3977,7 +4095,7 @@ def legal_checks(dossier, doc):
                        ("siret", "SIRET")):
         if not _text(company.get(key)):
             missing.append(label)
-    if _text(company.get("siret")) and not luhn_ok(company.get("siret")):
+    if _text(company.get("siret")) and siret_problem(company.get("siret"), company):
         missing.append("SIRET valide (clé de contrôle)")
     if not company.get("vat_exempt") and not _text(company.get("vat_number")):
         missing.append("numéro de TVA intracommunautaire")
@@ -4001,10 +4119,13 @@ def legal_checks(dossier, doc):
                        ("city", "ville")):
         if not _text(partner.get(key)):
             missing.append(label)
-    is_company = partner.get("is_company", partner.get("legal_form") not in ("Particulier", "Auto-entrepreneur"))
+    private_individual = is_private_individual(partner)
+    is_company = (not private_individual) and partner.get(
+        "is_company",
+        partner.get("legal_form") not in ("Particulier", "Auto-entrepreneur"))
     if is_company and not _text(partner.get("siret")):
         missing.append("SIRET")
-    if is_company and _text(partner.get("siret")) and not luhn_ok(partner.get("siret")):
+    if is_company and _text(partner.get("siret")) and siret_problem(partner.get("siret"), partner):
         missing.append("SIRET valide (clé de contrôle)")
     need_vat = _text(partner.get("territoriality")) not in ("", "France", "DOM-TOM", "Monaco")
     if need_vat and is_company and not _text(partner.get("vat_number")):
@@ -4451,12 +4572,14 @@ class Dossier:
                 self._upgrade()
                 apply_display_settings(self.data["settings"])
                 self.refresh_virtual_stock()
+                self._apply_net_breakdown_migration()
                 return
             except (OSError, ValueError):
                 pass
         self.data = self._seed()
         apply_display_settings(self.data.get("settings"))
         self.refresh_virtual_stock()
+        self._apply_net_breakdown_migration()
         if not demo:
             self.save()
 
@@ -4575,6 +4698,27 @@ class Dossier:
         for doc in self.data.get("documents", []):
             for line in doc.get("lines", []):
                 convert(line)
+
+    def _apply_net_breakdown_migration(self):
+        """Recalcule une fois les pièces d'un dossier antérieur.
+
+        La règle de l'escompte a été corrigée (il est déduit du net à payer,
+        comme dans RecalculDueAmount 0x0601209A). Les totaux enregistrés par
+        une version antérieure seraient sinon faux dans les listes et au
+        tableau de bord, alors que la fiche les recalcule déjà. La migration
+        est marquée pour ne pas s'exécuter à chaque ouverture. Les pièces
+        scellées sont recalculées aussi : leur ancien total avait été produit
+        par la règle erronée, et le détail affiché doit rester cohérent avec
+        le net à payer.
+        """
+        if int(self.data.get("net_breakdown_version") or 0) >= 1:
+            return
+        for doc in self.data.get("documents", []):
+            try:
+                self.recalc(doc)
+            except Exception:
+                continue
+        self.data["net_breakdown_version"] = 1
 
     def _upgrade(self):
         self.data.setdefault("settings", default_settings())
@@ -7325,9 +7469,12 @@ class Dossier:
         footer_discount = round_amount(round8(footer_base_raw * footer_rate / 100.0))
         net_after_footer_raw = round_amount(subtotal_raw - footer_discount)
 
-        # 3) escompte financier : informationnel, calculé sur le net après
-        #    remise de pied, ligne par ligne (une ligne exclue du pied ne
-        #    supporte pas cette remise). Il n'est pas déduit du net à payer.
+        # 3) escompte financier : calculé sur le net après remise de pied,
+        #    ligne par ligne (une ligne exclue du pied ne supporte pas cette
+        #    remise). Règle IL : RecalculDueAmount(bool,bool) 0x0601209A /
+        #    RVA 0x86006C déduit BaseFinancialDiscountAmount de la base HT
+        #    (IL_0E8D–0x0F65), puis assoit la TVA sur ce net financier. Il est
+        #    donc déduit du net à payer, contrairement à l'ancienne lecture.
         financial_rate = parse_number(doc.get("financial_discount_rate"))
         finance_after_footer_raw = 0.0
 
@@ -7370,8 +7517,11 @@ class Dossier:
                           * (1.0 - (footer_rate / 100.0
                                     if not info["exclude_footer"] else 0.0))) * 100.0
             total_discount = round_amount(max(0.0, info["base_amount"] - net_raw))
-            line_finance = (round_amount(round8(net_raw * financial_rate / 100.0))
+            line_finance_raw = (net_raw * financial_rate / 100.0
+                                if not info["exclude_finance"] else 0.0)
+            line_finance = (round_amount(round8(line_finance_raw))
                             if not info["exclude_finance"] else 0.0)
+            line["net_financial_ht"] = round_amount(max(0.0, net_raw - line_finance))
             line["total_discount_rate"] = round(total_rate, 4)
             line["total_discount_amount"] = total_discount
             line["financial_discount_amount"] = line_finance
@@ -7391,6 +7541,7 @@ class Dossier:
                 "total_discount_amount": total_discount,
                 "financial_discount_amount": line_finance,
                 "net_ht": net_raw,
+                "net_financial_ht": line["net_financial_ht"],
                 "vat_rate": info["vat_rate"],
                 "exclude_footer": info["exclude_footer"],
                 "exclude_finance": info["exclude_finance"],
@@ -7403,11 +7554,14 @@ class Dossier:
                 "financial_raw": 0.0, "base": 0.0, "vat": 0.0,
             })
             group = vat_groups[key]
-            group["base_raw"] += net_raw
+            # La TVA est assise sur le net financier, comme
+            # BaseAmountWithFinancialDiscount dans RecalculDueAmount : la
+            # ligne non exclue porte son escompte dans le groupe de son taux.
+            group["base_raw"] += net_raw - line_finance_raw
             group["base_before_raw"] += info["amount"]
             group["footer_discount_raw"] += info["amount"] - net_raw
             group["line_discount_raw"] += line.get("line_discount_amount", 0.0)
-            group["financial_raw"] += line_finance
+            group["financial_raw"] += line_finance_raw
             # Éco-contribution de la ligne : unité x quantité, jamais remisée,
             # portée dans le groupe de TVA de son propre taux.
             line_ecotax = (self._line_ecotax_amount(doc, line, info["qty"])
@@ -7417,6 +7571,18 @@ class Dossier:
             if line_ecotax and ecotax_in_total:
                 group["base_raw"] += line_ecotax
                 group["base_before_raw"] += line_ecotax
+
+        # 3 bis) escompte financier : il est déduit du net commercial, donc du
+        # net à payer. Preuve IL : RecalculDueAmount(bool,bool) 0x0601209A /
+        # RVA 0x86006C pose BaseAmountWithFinancialDiscount =
+        # BaseAmountVatExcludedWithDiscountAndShippingWithoutEcotax −
+        # BaseFinancialDiscountAmount (IL_0F11–0F65), puis BaseAmountVatIncluded
+        # à partir de ce net financier (IL_1A81–1A91) et enfin TotalDueAmount =
+        # AmountVatIncluded − acomptes (IL_203D–2158). Il ne porte que sur les
+        # lignes non exclues de l'escompte ; le port et l'éco-contribution ne
+        # sont pas remisés par ce taux dans la reconstruction.
+        financial_discount = round_amount(
+            max(0.0, finance_after_footer_raw * financial_rate / 100.0))
 
         ship_rate = parse_number(doc.get("shipping_vat_rate",
                                          self.settings["sales"].get("shipping_vat_rate", 20)))
@@ -7449,21 +7615,42 @@ class Dossier:
             vat_groups[key]["base_raw"] += ecotax
             vat_groups[key]["base_before_raw"] += ecotax
 
+        # Chaîne du net à payer, dans l'ordre de l'original :
+        # net commercial = net après remises ligne et remise de pied ;
+        # net financier = net commercial moins l'escompte ;
+        # frais accessoires = port HT et éco-contribution incluse au total ;
+        # total HT = net financier + frais accessoires.
+        net_commercial = round_amount(net_after_footer_raw)
+        net_financier = round_amount(net_commercial - financial_discount)
+        ecotax_in_due = ecotax if ecotax_in_total else 0.0
+        accessories_ht = round_amount(shipping + ecotax_in_due)
+        amount_ht = round_amount(net_financier + accessories_ht)
+
         for group in vat_groups.values():
             group["base"] = round_amount(group["base_raw"])
             group["footer_discount"] = round_amount(group.pop("footer_discount_raw", 0.0))
             group["line_discount"] = round_amount(group.pop("line_discount_raw", 0.0))
             group["financial_discount"] = round_amount(group.pop("financial_raw", 0.0))
             group["base_before_discount"] = round_amount(
-                group["base"] + group["footer_discount"])
-            group["vat"] = round_amount(group["base_raw"] * group["rate"] / 100.0)
+                group["base"] + group["footer_discount"] + group["financial_discount"])
+            group["vat"] = round_amount(group["base"] * group["rate"] / 100.0)
             group["ttc"] = round_amount(group["base"] + group["vat"])
             group.pop("base_raw", None)
             group.pop("base_before_raw", None)
+        # Le total HT publié fait foi : la somme des bases de TVA doit lui être
+        # égale au centime près. L'écart d'arrondi éventuel va au taux le plus
+        # fort, qui est aussi celui dont la base absorbe le plus de montant.
+        if vat_groups:
+            total_bases = round_amount(sum(g["base"] for g in vat_groups.values()))
+            residual = round_amount(amount_ht - total_bases)
+            if abs(residual) >= 0.0005:
+                target = max(vat_groups.values(), key=lambda g: abs(g.get("base", 0.0)))
+                target["base"] = round_amount(target["base"] + residual)
+                target["base_before_discount"] = round_amount(
+                    target["base_before_discount"] + residual)
+                target["vat"] = round_amount(target["base"] * target["rate"] / 100.0)
+                target["ttc"] = round_amount(target["base"] + target["vat"])
         vat = round_amount(sum(g["vat"] for g in vat_groups.values()))
-        financial_discount = round_amount(max(0.0, finance_after_footer_raw * financial_rate / 100.0))
-        amount_ht = round_amount(
-            net_after_footer_raw + shipping + (ecotax if ecotax_in_total else 0.0))
         amount_ttc = round_amount(amount_ht + vat)
         line_discount_total = round_amount(max(0.0, gross_base_raw - subtotal_raw))
         total_discount = round_amount(line_discount_total + footer_discount)
@@ -7478,12 +7665,84 @@ class Dossier:
             deposit = parse_number(doc.get("deposit_amount"))
         deposit = round_amount(deposit)
         net = round_amount(amount_ttc - deposit)
-        margin = round_amount(net_after_footer_raw - cost)
+        margin = round_amount(net_financier - cost)
+
+        # Détail conditionnel du net à payer : seules les étapes réellement
+        # présentes sont ajoutées. Une pièce sans remise ni escompte n'affiche
+        # donc que Total HT, TVA, Total TTC et Net à payer ; une pièce avec
+        # escompte montre net commercial puis net financier ; le port et
+        # l'éco-contribution forment le bloc « Frais accessoires ».
+        breakdown = []
+
+        def _breakdown_row(key, label, value, kind="line", level=0):
+            breakdown.append({
+                "key": key,
+                "label": label,
+                "value": round_amount(value) if value is not None else None,
+                "kind": kind,
+                "level": level,
+            })
+
+        has_commercial_discount = (line_discount_total > 0.0005
+                                   or footer_discount > 0.0005)
+        if has_commercial_discount:
+            _breakdown_row("base_before_discount", "Base HT avant remises",
+                           gross_base_raw, "base")
+            if line_discount_total > 0.0005:
+                _breakdown_row(
+                    "line_discount_total",
+                    f"Remises ligne ({int(sum(1 for row in discount_lines if parse_number(row.get('line_discount_amount')) > 0.0005))})",
+                    -line_discount_total, "deduction")
+            if line_discount_total > 0.0005 and footer_discount > 0.0005:
+                _breakdown_row("net_commercial_before_footer",
+                               "Net commercial avant remise en pied",
+                               subtotal_raw, "subtotal")
+            if footer_discount > 0.0005:
+                _breakdown_row(
+                    "footer_discount",
+                    "Remise en pied " + pct_text(footer_rate) + " %",
+                    -footer_discount, "deduction")
+            _breakdown_row("net_commercial", "Net commercial HT",
+                           net_commercial, "subtotal")
+        elif financial_discount > 0.0005:
+            # Pas de remise commerciale, mais un escompte : le net commercial
+            # reste le point de départ explicite du net financier.
+            _breakdown_row("net_commercial", "Net commercial HT",
+                           net_commercial, "subtotal")
+
+        if financial_discount > 0.0005:
+            _breakdown_row(
+                "financial_discount",
+                "Escompte financier " + pct_text(financial_rate) + " %",
+                -financial_discount, "deduction")
+            _breakdown_row("net_financier", "Net financier HT",
+                           net_financier, "subtotal")
+
+        accessories = []
+        if shipping > 0.0005:
+            accessories.append(("shipping", "Port HT", shipping))
+        if ecotax_in_due > 0.0005:
+            accessories.append(("ecotax", "Éco-contribution HT", ecotax_in_due))
+        if accessories:
+            breakdown.append({
+                "key": "accessories", "label": "Frais accessoires",
+                "value": None, "kind": "section", "level": 0,
+            })
+            for key, label, value in accessories:
+                _breakdown_row(key, label, value, "addition", 1)
+
+        _breakdown_row("amount_ht", "Total HT", amount_ht, "subtotal")
+        if vat_groups:
+            _breakdown_row("vat", "TVA", vat, "addition")
+        _breakdown_row("amount_ttc", "Total TTC", amount_ttc, "subtotal")
+        if deposit > 0.0005:
+            _breakdown_row("deposit", "Acomptes déduits", -deposit, "deduction")
+        _breakdown_row("net_to_pay", "Net à payer", net, "total")
 
         doc["totals"] = {
             "subtotal": round_amount(subtotal_raw),
             # Détail du pied de document : la base brute, la somme des remises
-            # de ligne, la remise de pied, l'escompte (informatif) et le total
+            # de ligne, la remise de pied, l'escompte déduit et le total
             # réellement déduit. Les totaux ci-dessus gardent exactement leur
             # valeur d'origine.
             "base_before_discount": round_amount(gross_base_raw),
@@ -7495,9 +7754,13 @@ class Dossier:
             "discount_lines": discount_lines,
             "footer_discount": footer_discount,
             "financial_discount": financial_discount,
+            "net_commercial": net_commercial,
+            "net_financier": net_financier,
+            "accessories_ht": accessories_ht,
             "shipping": shipping,
             "ecotax": ecotax,
             "amount_ht": amount_ht,
+            "breakdown": breakdown,
             "labor_ht": round_amount(labor_net_raw),
             "vat": vat,
             "amount_ttc": amount_ttc,
@@ -7543,13 +7806,27 @@ class Dossier:
             if p["id"] == code and (existing is None or p["id"] != existing["id"]):
                 return False, "Ce code tiers existe déjà.", partner_id
         siret = "".join(ch for ch in str(payload.get("siret", "")) if ch.isdigit())
+        # « Client particulier » : la fiche est dispensée des contrôles SIRET
+        # (longueur et clé de Luhn), car un particulier n'en possède pas. Le
+        # numéro éventuellement saisi reste conservé tel quel, sans blocage.
+        private_individual = (
+            as_bool(payload.get("is_private_individual"))
+            if "is_private_individual" in payload
+            else is_private_individual(existing or {}))
+        private_individual = bool(private_individual and kind == "customer")
         # Dossier Éducation : le SIRET reste affiché et contrôlé à titre
         # pédagogique, mais il ne doit jamais empêcher d'enregistrer une fiche.
-        if siret and not education_enabled(self):
-            if len(siret) != 14:
-                return False, "Le SIRET doit comporter 14 chiffres.", partner_id
-            if not luhn_ok(siret):
-                return False, "La clé du SIRET est invalide (contrôle de Luhn).", partner_id
+        if siret and not education_enabled(self) and not private_individual:
+            # Le pays de la fiche décide du contrôle, comme Utils.CheckSiret
+            # 0x06000038 : FR 14 chiffres, ES 9, MA/CI et pays hors périmètre
+            # sans contrôle. Le pays saisi dans le formulaire prime.
+            siret_context = dict(existing or {})
+            for key in ("country", "territoriality"):
+                if key in payload:
+                    siret_context[key] = payload.get(key)
+            problem = siret_problem(siret, siret_context)
+            if problem:
+                return False, problem, partner_id
         linked_clean = None
         if "linked_items" in payload:
             if kind == "customer":
@@ -7575,6 +7852,9 @@ class Dossier:
         existing["kind"] = kind
         existing["name"] = name
         existing["siret"] = siret
+        existing["is_private_individual"] = bool(private_individual)
+        # Reprend la typologie d'EBP : 2 = personne physique, 0 = société.
+        existing["customer_typology"] = 2 if private_individual else 0
         # Articles liés : possibilité offerte sur une fiche client, jamais une
         # obligation. Une liste absente du formulaire conserve la liaison
         # existante ; une fiche fournisseur n'en porte pas.
@@ -12845,7 +13125,7 @@ class Dossier:
         company = self.company
         education = education_enabled(self)
         siret = "".join(ch for ch in str(company.get("siret", "")) if ch.isdigit())
-        if not education and (len(siret) != 14 or not luhn_ok(siret)):
+        if not education and (not siret or siret_problem(siret, company)):
             issues.append("Le SIRET de la société est absent ou invalide.")
         if not _text(company.get("name")):
             issues.append("La raison sociale du vendeur est absente.")
@@ -12866,8 +13146,15 @@ class Dossier:
                 issues.append("Une ligne utilise une unité sans code UNECE.")
                 break
         partner_siret = "".join(ch for ch in str(partner.get("siret", "")) if ch.isdigit())
-        if not education and partner.get("kind") == "customer" and partner_siret and len(partner_siret) != 14:
-            issues.append("Le SIRET du client doit comporter 14 chiffres.")
+        # FacturXHelper.CheckInvoice 0x0600a3a0 ne contrôle pas le SIRET du
+        # client : il lit CompanySiret (vendeur) puis Third.Gln (acheteur).
+        # Le contrôle local reste donc limité au SIRET réellement saisi et au
+        # pays de la fiche ; un client particulier en est dispensé.
+        partner_siret_problem = siret_problem(partner_siret, partner)
+        if (not education and not is_private_individual(partner)
+                and partner.get("kind") == "customer" and partner_siret
+                and partner_siret_problem):
+            issues.append(partner_siret_problem)
         if typ == 9 and not _text(doc.get("origin_number")):
             issues.append("Un avoir doit référencer la facture d'origine.")
         if typ in (2, 9) and not parse_date(doc.get("due_date")):
@@ -13701,7 +13988,8 @@ class Dossier:
         issues = []
         company = self.company
         education = education_enabled(self)
-        if not education and (not company.get("siret") or not luhn_ok(company.get("siret"))):
+        if not education and (not company.get("siret")
+                              or siret_problem(company.get("siret"), company)):
             issues.append("SIRET de la société absent ou invalide.")
         if not company.get("country"):
             issues.append("Pays de la société manquant.")
@@ -13713,7 +14001,9 @@ class Dossier:
         if doc:
             partner = self.partner(doc.get("partner_id"))
             if partner and partner.get("kind") == "customer":
-                if not education and (not partner.get("siret") or not luhn_ok(partner.get("siret"))):
+                if (not education and not is_private_individual(partner)
+                        and (not partner.get("siret")
+                             or siret_problem(partner.get("siret"), partner))):
                     issues.append("SIRET du client absent ou invalide.")
                 if not partner.get("country"):
                     issues.append("Pays du client manquant.")

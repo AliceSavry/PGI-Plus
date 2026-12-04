@@ -372,28 +372,22 @@ def _party_lines(lines, limit=7):
 
 
 def _invoice_totals_rows(totals):
-    rows = [("Total HT", totals.get("subtotal", 0), False)]
-    if model.parse_number(totals.get("footer_discount")) > 0:
-        rows.append(("Remise en pied", -model.parse_number(totals.get("footer_discount")), False))
-    if model.parse_number(totals.get("shipping")) > 0:
-        rows.append(("Port HT", totals.get("shipping"), False))
-    if model.parse_number(totals.get("ecotax")) > 0:
-        rows.append(("Éco-contribution", totals.get("ecotax"), False))
+    """Récapitulatif de droite : les totaux publiés, sans redite du détail.
+
+    La chaîne complète (net commercial, net financier, frais accessoires)
+    est imprimée à gauche par `_draw_discount_detail` ; ici on garde les
+    totaux que le client doit retrouver d'un coup d'œil.
+    """
+    rows = [("Total HT", totals.get("amount_ht", 0), False)]
     groups = totals.get("vat_groups") or []
     for group in groups:
         rows.append((f"TVA {model.number_fr(group.get('rate'), 1)} %",
                      group.get("vat", 0), False))
-    if (model.parse_number(totals.get("footer_discount")) > 0
-            or model.parse_number(totals.get("shipping")) > 0
-            or model.parse_number(totals.get("ecotax")) > 0
-            or abs(model.parse_number(totals.get("amount_ht"))
-                   - model.parse_number(totals.get("subtotal"))) > 0.004):
-        rows.append(("Total HT net", totals.get("amount_ht", 0), True))
-    if model.parse_number(totals.get("labor_ht")) > 0:
-        rows.append(("dont main d'œuvre =", totals.get("labor_ht", 0), False))
     rows.append(("Total TTC", totals.get("amount_ttc", 0), True))
     if model.parse_number(totals.get("deposit")) > 0:
         rows.append(("Acomptes déduits", -model.parse_number(totals.get("deposit")), False))
+    if model.parse_number(totals.get("labor_ht")) > 0:
+        rows.append(("dont main d'œuvre =", totals.get("labor_ht", 0), False))
     return rows
 
 
@@ -402,27 +396,26 @@ def _totals_height(rows):
 
 
 def _discount_detail_rows(doc, totals):
-    """Lignes du détail des réductions imprimé au pied de la pièce.
+    """Chaîne imprimée du net à payer, telle que calculée par `Dossier.recalc`.
 
-    Les nombres viennent tous de `Dossier.recalc` : la base brute, les remises
-    de ligne (déjà comprises dans le net de ligne), la remise de pied et
-    l'escompte financier. L'escompte reste une information de règlement : il
-    n'est jamais déduit du net à payer (règle lue dans CalculateAmounts).
+    Chaque ligne du détail conditionnel devient une ligne du pied ; une ligne
+    de section (Frais accessoires) porte `None` comme valeur. Les étapes
+    absentes ne sont pas ajoutées : une pièce sans remise, escompte, port,
+    éco-contribution ni acompte n'imprime que Total HT, TVA et Total TTC.
     """
-    rows = [("Base HT avant remises", totals.get("base_before_discount", 0), False)]
-    line_discount = model.parse_number(totals.get("line_discount_total"))
-    if line_discount > 0:
-        rows.append((f"Remises ligne ({int(totals.get('line_discount_count', 0) or 0)})",
-                     -line_discount, False))
-    footer = model.parse_number(totals.get("footer_discount"))
-    if footer > 0:
-        rate = model.number_fr(doc.get("discount_rate"), 2).rstrip("0").rstrip(",") or "0"
-        rows.append((f"Remise en pied ({rate} %)", -footer, False))
-    finance = model.parse_number(totals.get("financial_discount"))
-    if finance > 0:
-        rate = model.number_fr(doc.get("financial_discount_rate"), 2).rstrip("0").rstrip(",") or "0"
-        rows.append((f"Escompte ({rate} %, information)", finance, False))
-    rows.append(("Total des réductions", -model.parse_number(totals.get("total_discount")), True))
+    rows = []
+    for row in totals.get("breakdown") or []:
+        if row.get("kind") == "section":
+            rows.append((str(row.get("label", "")).upper(), None, True))
+            continue
+        rows.append((str(row.get("label", "")),
+                     model.parse_number(row.get("value")),
+                     row.get("kind") in ("subtotal", "total")))
+    if not rows:
+        # Dossier importé sans détail recalculé : on garde un pied minimal.
+        rows = [("Total HT", totals.get("amount_ht", 0), True),
+                ("TVA", totals.get("vat", 0), False),
+                ("Total TTC", totals.get("amount_ttc", 0), True)]
     return rows
 
 
@@ -445,9 +438,13 @@ def _draw_discount_detail(page, doc, totals, top, width, theme):
     rows = _discount_detail_rows(doc, totals)
     height = _discount_detail_height(doc, totals)
     page.round(MARGIN, top, width, height, 8, CARD_ALT, BORDER, 0.55)
-    page.text(MARGIN + 12, top + 8, "DÉTAIL DES RÉDUCTIONS", 5.9, True, MUTED)
+    page.text(MARGIN + 12, top + 8, "DÉTAIL DU NET À PAYER", 5.9, True, MUTED)
     y = top + 22
     for label, value, bold in rows:
+        if value is None:
+            page.text(MARGIN + 12, y, label, 5.3, True, accent)
+            y += 10.5
+            continue
         page.text(MARGIN + 12, y, label, 6.4, bold, TEXT if bold else MUTED,
                   "nw", max_width=width - 95)
         amount = model.parse_number(value)
@@ -475,34 +472,38 @@ def _draw_vat_table(page, totals, top, theme, exemption_note=""):
     header_y = top + 22
     cols = (
         ("TAUX", MARGIN + 12, "nw"),
-        ("BASE HT", MARGIN + 125, "ne"),
-        ("REMISE PIED", MARGIN + 232, "ne"),
-        ("NET HT", MARGIN + 325, "ne"),
-        ("TVA", MARGIN + 412, "ne"),
+        ("BASE HT", MARGIN + 105, "ne"),
+        ("REMISE PIED", MARGIN + 195, "ne"),
+        ("ESCOMPTE", MARGIN + 283, "ne"),
+        ("NET FIN.", MARGIN + 368, "ne"),
+        ("TVA", MARGIN + 448, "ne"),
         ("TTC", MARGIN + width - 12, "ne"),
     )
     for label, x, anchor in cols:
         page.text(x, header_y, label, 5.0, True, SOFT_MUTED, anchor)
     page.line(MARGIN + 12, header_y + 10, MARGIN + width - 12, header_y + 10, BORDER, 0.45)
     y = header_y + 14
-    total_base = total_footer = total_net = total_vat = total_ttc = 0.0
+    total_base = total_footer = total_finance = total_net = total_vat = total_ttc = 0.0
     for group in groups:
         base = model.parse_number(group.get("base_before_discount"))
         footer = model.parse_number(group.get("footer_discount"))
+        finance = model.parse_number(group.get("financial_discount"))
         net = model.parse_number(group.get("base"))
         vat = model.parse_number(group.get("vat"))
         ttc = model.parse_number(group.get("ttc"))
         total_base += base
         total_footer += footer
+        total_finance += finance
         total_net += net
         total_vat += vat
         total_ttc += ttc
         page.text(MARGIN + 12, y, model.number_fr(group.get("rate"), 1) + " %",
                   6.4, False, TEXT)
-        page.text(MARGIN + 125, y, model.money(base), 6.4, False, TEXT, "ne")
-        page.text(MARGIN + 232, y, "- " + model.money(footer), 6.4, False, MUTED, "ne")
-        page.text(MARGIN + 325, y, model.money(net), 6.4, False, TEXT, "ne")
-        page.text(MARGIN + 412, y, model.money(vat), 6.4, False, TEXT, "ne")
+        page.text(MARGIN + 105, y, model.money(base), 6.4, False, TEXT, "ne")
+        page.text(MARGIN + 195, y, "- " + model.money(footer), 6.4, False, MUTED, "ne")
+        page.text(MARGIN + 283, y, "- " + model.money(finance), 6.4, False, MUTED, "ne")
+        page.text(MARGIN + 368, y, model.money(net), 6.4, False, TEXT, "ne")
+        page.text(MARGIN + 448, y, model.money(vat), 6.4, False, TEXT, "ne")
         page.text(MARGIN + width - 12, y, model.money(ttc), 6.4, True, TEXT, "ne")
         y += 11.5
     if not groups:
@@ -510,13 +511,14 @@ def _draw_vat_table(page, totals, top, theme, exemption_note=""):
         y += 11.5
     page.line(MARGIN + 12, y - 2, MARGIN + width - 12, y - 2, BORDER, 0.55)
     page.text(MARGIN + 12, y + 2, "TOTAL", 5.9, True, accent)
-    page.text(MARGIN + 125, y + 2, model.money(total_base), 6.2, True, TEXT, "ne")
-    page.text(MARGIN + 232, y + 2, "- " + model.money(total_footer), 6.2, True, MUTED, "ne")
-    page.text(MARGIN + 325, y + 2, model.money(total_net), 6.2, True, TEXT, "ne")
-    page.text(MARGIN + 412, y + 2, model.money(total_vat), 6.2, True, TEXT, "ne")
+    page.text(MARGIN + 105, y + 2, model.money(total_base), 6.2, True, TEXT, "ne")
+    page.text(MARGIN + 195, y + 2, "- " + model.money(total_footer), 6.2, True, MUTED, "ne")
+    page.text(MARGIN + 283, y + 2, "- " + model.money(total_finance), 6.2, True, MUTED, "ne")
+    page.text(MARGIN + 368, y + 2, model.money(total_net), 6.2, True, TEXT, "ne")
+    page.text(MARGIN + 448, y + 2, model.money(total_vat), 6.2, True, TEXT, "ne")
     page.text(MARGIN + width - 12, y + 2, model.money(total_ttc), 6.2, True, TEXT, "ne")
-    note = ("Remise de pied répartie par taux · escompte indicatif non déduit "
-            "du net à payer.")
+    note = ("Remise de pied et escompte répartis par taux · escompte déduit "
+            "du net commercial pour former le net financier.")
     deposit = model.parse_number(totals.get("deposit"))
     if deposit:
         note += f" · acomptes TTC déduits : {model.money(deposit)}"

@@ -1064,7 +1064,7 @@
           <tr data-partner="${esc(p.id)}">
             <td><input type="checkbox" class="partner-check" value="${esc(p.id)}" data-balance="${Number(p.balance) || 0}"></td>
             <td class="code">${esc(p.id)}</td>
-            <td><span class="name">${esc(p.name)}</span><span class="sub">${esc(p.email || p.contact || "")}</span></td>
+            <td><span class="name">${esc(p.name)}</span><span class="sub">${esc(p.email || p.contact || "")}${p.is_private_individual ? " · Client particulier" : ""}</span></td>
             <td>${statusBadge(p)}</td>
             <td>${esc(p.city || "—")}</td>
             <td><span class="small">${esc(p.siret || "—")}</span><span class="sub">${esc(p.vat_number || "")}</span></td>
@@ -1232,11 +1232,14 @@
               <option value="2" ${Number(p.active_state || 0) === 2 ? "selected" : ""}>Bloqué</option>
             </select></div>
           <div class="field"><label>Prospect</label><label class="checkline" style="padding-top:7px"><input type="checkbox" name="is_prospect" ${p.is_prospect ? "checked" : ""}> Fiche prospect</label></div>
-          <div class="field"><label>SIRET</label><input name="siret" value="${esc(p.siret || "")}" maxlength="14" placeholder="14 chiffres"></div>
+          <div class="field"><label>Client particulier</label><label class="checkline" style="padding-top:7px"><input type="checkbox" name="is_private_individual" ${p.is_private_individual ? "checked" : ""}> Aucun SIRET exigé</label></div>
+          <div class="field"><label>SIRET</label><input name="siret" value="${esc(p.siret || "")}" maxlength="14" placeholder="14 chiffres (facultatif si particulier)"></div>
           <div class="field"><label>N° TVA intracommunautaire</label><input name="vat_number" value="${esc(p.vat_number || "")}" maxlength="20"></div>
           <div class="field"><label>Code NAF / APE</label><input name="naf" value="${esc(p.naf || "")}" maxlength="10"></div>
           <div class="field"><label>Forme juridique</label>
-            <select name="legal_form">${options(state.boot?.lookups?.legal_forms || ["SARL", "SAS", "Autre"], p.legal_form || "SARL")}</select></div>
+            <input name="legal_form" value="${esc(p.legal_form || "SARL")}" list="partner-legal-form-list" maxlength="60" placeholder="Ex. SCOP, SCIC, forme libre…">
+            <datalist id="partner-legal-form-list">${(state.boot?.lookups?.legal_forms || ["SARL", "SAS", "Autre"]).map(v => `<option value="${esc(v)}">`).join("")}</datalist>
+            <span class="small muted">Choisissez dans la liste ou saisissez une forme non pré-enregistrée.</span></div>
         </div>
 
         <div class="form-section"><h3>Coordonnées</h3>
@@ -1304,6 +1307,7 @@
       const form = $("#partner-form");
       const data = Object.fromEntries(new FormData(form).entries());
       data.is_prospect = !!form.querySelector('[name="is_prospect"]').checked;
+      data.is_private_individual = !!form.querySelector('[name="is_private_individual"]').checked;
       data.active_state = Number(data.active_state || 0);
       // La liaison article ↔ client est une possibilité : une liste vide
       // laisse simplement le catalogue complet disponible.
@@ -2117,7 +2121,15 @@
         <td class="num">${money(line.amount_ht)}</td>
       </tr>`).join("");
     const vatRows = (detail.totals.vat_breakdown || []).map(row => `
-      <tr><td>${num(row.rate ?? row.vat_rate ?? 0)} %</td><td class="right">${money(row.base ?? row.amount_ht ?? 0)}</td><td class="right">${money(row.amount ?? row.vat ?? 0)}</td></tr>`).join("");
+      <tr><td>${num(row.rate ?? row.vat_rate ?? 0)} %</td><td class="right">${money(row.base_before_discount ?? row.base ?? 0, true)}</td><td class="right">− ${money(row.footer_discount ?? 0, true)}</td><td class="right">− ${money(row.financial_discount ?? 0, true)}</td><td class="right">${money(row.base ?? row.amount_ht ?? 0, true)}</td><td class="right">${money(row.amount ?? row.vat ?? 0, true)}</td></tr>`).join("");
+    const breakdownRows = (detail.totals.breakdown || []).map(row => {
+      if (row.kind === "section") {
+        return `<tr class="breakdown-section"><td colspan="2">${esc(row.label)}</td></tr>`;
+      }
+      const value = Number(row.value || 0);
+      const bold = row.kind === "subtotal" || row.kind === "total";
+      return `<tr class="${row.kind === "total" ? "grand" : (bold ? "subtotal" : "")}"><td style="padding-left:${10 + (Number(row.level) || 0) * 14}px">${esc(row.label)}</td><td class="right" style="${value < 0 ? "color:#b42318" : ""}">${value < 0 ? "− " : ""}${money(Math.abs(value), true)}</td></tr>`;
+    }).join("");
     const targets = (detail.targets || []).map(t => `<option value="${t.value}">${esc(t.label)}</option>`).join("");
     const actions = [];
     if (detail.can_validate) actions.push(`<button class="primary-button" data-act="validate">Valider</button>`);
@@ -2185,15 +2197,10 @@
             <div class="panel-box-head">Récapitulatif</div>
             <div class="panel-box-body">
               <table class="totals">
-                <tr><td>Total HT</td><td>${money(detail.totals.amount_ht, true)}</td></tr>
-                <tr><td>Remise de pied</td><td>${money(detail.totals.footer_discount, true)}</td></tr>
-                <tr><td>TVA</td><td>${money(detail.totals.vat, true)}</td></tr>
-                <tr><td>Éco-contribution</td><td>${money(detail.totals.ecotax, true)}</td></tr>
-                <tr><td>Acomptes</td><td>${money(detail.totals.deposit, true)}</td></tr>
-                <tr class="grand"><td>Net à payer TTC</td><td>${money(detail.totals.net_to_pay || detail.totals.amount_ttc, true)}</td></tr>
+                ${breakdownRows || `<tr><td>Total HT</td><td>${money(detail.totals.amount_ht, true)}</td></tr><tr><td>TVA</td><td>${money(detail.totals.vat, true)}</td></tr><tr class="grand"><td>Net à payer TTC</td><td>${money(detail.totals.net_to_pay || detail.totals.amount_ttc, true)}</td></tr>`}
                 <tr><td class="muted">Marge brute</td><td class="muted">${money(detail.totals.margin, true)}</td></tr>
               </table>
-              ${vatRows ? `<div class="form-section" style="margin-top:10px;padding-top:9px"><div class="panel-box-head" style="padding:0 0 6px;border:0;background:transparent">Ventilation TVA</div><table class="totals">${vatRows}</table></div>` : ""}
+              ${vatRows ? `<div class="form-section" style="margin-top:10px;padding-top:9px"><div class="panel-box-head" style="padding:0 0 6px;border:0;background:transparent">Ventilation TVA</div><div class="table-wrap"><table class="totals"><tr class="muted"><td>Taux</td><td class="right">Base HT</td><td class="right">Remise</td><td class="right">Escompte</td><td class="right">Net fin.</td><td class="right">TVA</td></tr>${vatRows}</table></div></div>` : ""}
             </div>
           </div>
           <div class="panel-box" style="margin-top:12px">
@@ -2663,7 +2670,10 @@
                 <form id="company-form">
                   <div class="form-grid three">
                     <div class="field span2"><label>Raison sociale <span class="req">*</span></label><input name="name" value="${esc(c.name || "")}" required></div>
-                    <div class="field"><label>Forme juridique</label><select name="legal_form">${options(state.boot?.lookups?.legal_forms || ["SARL", "SAS", "Autre"], c.legal_form || "SARL")}</select></div>
+                    <div class="field"><label>Forme juridique</label>
+                      <input name="legal_form" value="${esc(c.legal_form || "SARL")}" list="company-legal-form-list" maxlength="60" placeholder="Ex. SCOP, SCIC, forme libre…">
+                      <datalist id="company-legal-form-list">${(state.boot?.lookups?.legal_forms || ["SARL", "SAS", "Autre"]).map(v => `<option value="${esc(v)}">`).join("")}</datalist>
+                      <span class="small muted">Choisissez dans la liste ou saisissez une forme non pré-enregistrée.</span></div>
                     <div class="field"><label>SIRET</label><input name="siret" value="${esc(c.siret || "")}" maxlength="14"></div>
                     <div class="field"><label>N° TVA intracommunautaire</label><input name="vat_number" value="${esc(c.vat_number || "")}"></div>
                     <div class="field"><label>Code NAF / APE</label><input name="naf" value="${esc(c.naf || "")}"></div>

@@ -1415,12 +1415,25 @@ def run_self_test(path):
                 and abs(totals.get("line_discount_total", 0) - 27.5) < 0.002
                 and abs(totals.get("footer_discount", 0) - 45.8) < 0.002
                 and abs(totals.get("total_discount", 0) - 73.3) < 0.002
+                and abs(totals.get("net_commercial", 0) - 526.7) < 0.002
                 and abs(totals.get("financial_discount", 0) - 10.534) < 0.002
-                and abs(totals.get("amount_ht", 0) - 526.7) < 0.002
+                and abs(totals.get("net_financier", 0) - 516.166) < 0.002
+                and abs(totals.get("amount_ht", 0) - 516.166) < 0.002
+                and abs(totals.get("vat", 0) - 62.064) < 0.002
+                and abs(totals.get("net_to_pay", 0) - 578.23) < 0.002
                 and len(totals.get("vat_groups", [])) == 3
                 and abs(sum(g.get("base", 0) for g in totals["vat_groups"])
                         - totals["amount_ht"]) < 0.002
+                and abs(totals.get("net_commercial", 0)
+                        - totals.get("financial_discount", 0)
+                        + totals.get("accessories_ht", 0)
+                        - totals.get("amount_ht", 0)) < 0.002
                 and len(totals.get("discount_lines", [])) == 3
+                and [row.get("key") for row in totals.get("breakdown", [])] == [
+                    "base_before_discount", "line_discount_total",
+                    "net_commercial_before_footer", "footer_discount",
+                    "net_commercial", "financial_discount", "net_financier",
+                    "amount_ht", "vat", "amount_ttc", "net_to_pay"]
             )
             main_dossier = app.dossier
             restore_id = (app.doc or {}).get("id")
@@ -1459,21 +1472,29 @@ def run_self_test(path):
                              if vat_rows else [])
                 screen_ok = bool(
                     tab_ok
+                    and any("Détail du net à payer" in x for x in screen_labels)
                     and any("Détail des réductions par ligne" in x for x in screen_labels)
                     and any("Tableau de TVA" in x for x in screen_labels)
                     and any("Base HT avant remises" in x for x in screen_labels)
                     and any("Remises ligne (2)" in x for x in screen_labels)
                     and any("Remise en pied 8 %" in x for x in screen_labels)
-                    and any("Escompte 2 % (info)" in x for x in screen_labels)
-                    and any("Total réductions" in x for x in screen_labels)
+                    and any("Net commercial HT" in x for x in screen_labels)
+                    and any("Escompte financier 2 %" in x for x in screen_labels)
+                    and any("Net financier HT" in x for x in screen_labels)
                     and len(discount_rows) == 3 and len(vat_rows) == 3
                     and any("Ligne 20 remisée" in str(x) for x in first_values)
                     and any("10,0 %" in str(x) for x in first_values)
                     and any("165,600" in str(x) for x in first_values)
+                    and any("3,312" in str(x) for x in first_values)
+                    and any("162,288" in str(x) for x in first_values)
                     and any("20,0 %" in str(x) for x in first_vat)
                     and any("180,000" in str(x) for x in first_vat)
+                    and any("3,312" in str(x) for x in first_vat)
+                    and any("162,288" in str(x) for x in first_vat)
                     and abs(summary.get("line_discount_total", 0) - 27.5) < 0.002
                     and abs(summary.get("footer_discount", 0) - 45.8) < 0.002
+                    and abs(summary.get("net_commercial", 0) - 526.7) < 0.002
+                    and abs(summary.get("net_financier", 0) - 516.166) < 0.002
                     and len(summary.get("vat_groups", [])) == 3)
             finally:
                 app.dossier = main_dossier
@@ -1496,13 +1517,14 @@ def run_self_test(path):
             pages_ok = bool(
                 y_table > 0 and y_table < y_notes
                 and all(label in joined for label in (
-                    "DÉTAIL DES RÉDUCTIONS", "TABLEAU DE TVA", "Base HT avant remises",
-                    "Remises ligne (2)", "Remise en pied (8 %)",
-                    "Escompte (2 %, information)", "Total des réductions",
-                    "20,0 %", "10,0 %", "5,5 %", "165,600 €", "33,120 €"))
+                    "DÉTAIL DU NET À PAYER", "TABLEAU DE TVA", "Base HT avant remises",
+                    "Remises ligne (2)", "Remise en pied 8 %",
+                    "Net commercial HT", "Escompte financier 2 %",
+                    "Net financier HT", "Total HT",
+                    "20,0 %", "10,0 %", "5,5 %", "526,700 €", "162,288 €"))
                 and abs(sum(g["base"] for g in totals["vat_groups"])
                         - totals["amount_ht"]) < 0.002)
-            pdf_ok = bool(b"D\xc9TAIL DES R\xc9DUCTIONS" in pdf
+            pdf_ok = bool(b"D\xc9TAIL DU NET" in pdf
                           and b"TABLEAU DE TVA" in pdf
                           and b"Base HT avant remises" in pdf)
             export_path = os.path.join(tempfile.gettempdir(), "cp_footer_self_test.txt")
@@ -1526,10 +1548,11 @@ def run_self_test(path):
                     except OSError:
                         pass
             text_ok = all(label in exported for label in (
-                "DÉTAIL DES RÉDUCTIONS", "TABLEAU DE TVA", "Base HT avant remises",
-                "Remises ligne (2)", "Remise en pied (8,00 %)",
-                "Escompte (2,00 %, information)", "Total des réductions",
-                "20,0 %", "10,0 %", "5,5 %", "165,600"))
+                "DÉTAIL DU NET À PAYER", "TABLEAU DE TVA", "Base HT avant remises",
+                "Remises ligne (2)", "Remise en pied 8 %",
+                "Net commercial HT", "Escompte financier 2 %",
+                "Net financier HT", "Total HT",
+                "20,0 %", "10,0 %", "5,5 %", "165,600", "162,288"))
             passed = bool(calc_ok and screen_ok and pages_ok and pdf_ok and text_ok)
             steps.append({
                 "step": "footer-discount-vat", "passed": passed,
@@ -1546,6 +1569,127 @@ def run_self_test(path):
         except Exception as exc:
             steps.append({"step": "footer-discount-vat", "passed": False,
                           "detail": f"pied de document impossible à vérifier : {exc}"})
+        # 6 sexies) détail conditionnel du net à payer : une pièce simple ne
+        # montre que Total HT, TVA, Total TTC et Net à payer ; une pièce avec
+        # remise, escompte, port, éco-contribution et acompte montre chaque
+        # étape, dans l'ordre, et la chaîne s'additionne exactement.
+        try:
+            bd = model.Dossier(demo=True, autosave=False)
+            bd_customer = next(p for p in bd.data["partners"] if p.get("kind") == "customer")
+            simple_id = bd.new_document(1, bd_customer["id"], save=False)
+            bd.add_line_to_doc(simple_id, "", qty=2, pu=100, discount=0, vat=20,
+                               caption="Ligne simple", save=False)
+            simple = bd.recalc(bd.doc(simple_id))
+            simple_keys = [row.get("key") for row in simple.get("breakdown", [])]
+            simple_ok = bool(
+                simple_keys == ["amount_ht", "vat", "amount_ttc", "net_to_pay"]
+                and abs(simple.get("amount_ht", 0) - 200) < 0.002
+                and abs(simple.get("net_to_pay", 0) - 240) < 0.002
+                and not simple.get("financial_discount")
+                and not simple.get("accessories_ht"))
+
+            full_id = bd.new_document(1, bd_customer["id"], save=False)
+            bd.add_line_to_doc(full_id, "", qty=2, pu=100, discount=0, vat=20,
+                               caption="Ligne complète", save=False)
+            full = bd.doc(full_id)
+            full["discount_rate"] = 5.0
+            full["financial_discount_rate"] = 2.0
+            full["shipping_ht"] = 25.0
+            full["ecotax_from_lines"] = False
+            full["ecotax_ht"] = 12.5
+            full["deposit_amount"] = 100.0
+            rich = bd.recalc(full)
+            rich_keys = [row.get("key") for row in rich.get("breakdown", [])]
+            chain_ok = bool(
+                abs(rich.get("net_commercial", 0) - 190) < 0.002
+                and abs(rich.get("financial_discount", 0) - 3.8) < 0.002
+                and abs(rich.get("net_financier", 0) - 186.2) < 0.002
+                and abs(rich.get("accessories_ht", 0) - 37.5) < 0.002
+                and abs(rich.get("amount_ht", 0) - 223.7) < 0.002
+                and abs(rich.get("vat", 0) - 44.74) < 0.002
+                and abs(rich.get("amount_ttc", 0) - 268.44) < 0.002
+                and abs(rich.get("net_to_pay", 0) - 168.44) < 0.002
+                and abs(rich.get("net_financier", 0)
+                        - (rich.get("net_commercial", 0)
+                           - rich.get("financial_discount", 0))) < 0.002
+                and abs(rich.get("amount_ht", 0)
+                        - (rich.get("net_financier", 0)
+                           + rich.get("accessories_ht", 0))) < 0.002
+                and abs(rich.get("amount_ttc", 0)
+                        - (rich.get("amount_ht", 0)
+                           + rich.get("vat", 0))) < 0.002
+                and abs(rich.get("net_commercial", 0) - rich.get("financial_discount", 0)
+                        + rich.get("accessories_ht", 0)
+                        - rich.get("amount_ht", 0)) < 0.002
+                and abs(rich.get("amount_ttc", 0) - rich.get("deposit", 0)
+                        - rich.get("net_to_pay", 0)) < 0.002
+                and all(key in rich_keys for key in (
+                    "net_commercial", "financial_discount", "net_financier",
+                    "accessories", "shipping", "ecotax", "amount_ht", "vat",
+                    "amount_ttc", "deposit", "net_to_pay"))
+                and rich_keys.index("net_commercial") < rich_keys.index("financial_discount")
+                < rich_keys.index("net_financier") < rich_keys.index("accessories")
+                < rich_keys.index("amount_ht") < rich_keys.index("deposit")
+                < rich_keys.index("net_to_pay"))
+
+            def _bd_texts(widget):
+                found = []
+                try:
+                    text = widget.cget("text")
+                except Exception:
+                    text = ""
+                if text:
+                    found.append(str(text))
+                for child in widget.winfo_children():
+                    found.extend(_bd_texts(child))
+                return found
+
+            main_dossier = app.dossier
+            restore_id = (app.doc or {}).get("id")
+            screen_ok = False
+            try:
+                app.dossier = bd
+                app.open_document(full_id)
+                root.update()
+                if getattr(app, "doc_discount_tab", None) is not None:
+                    app.doc_notebook.select(app.doc_discount_tab)
+                    root.update()
+                labels = _bd_texts(app.content)
+                screen_ok = all(any(label in text for text in labels) for label in (
+                    "Détail du net à payer", "Net commercial HT",
+                    "Escompte financier 2 %", "Net financier HT",
+                    "FRAIS ACCESSOIRES", "Port HT", "Éco-contribution HT",
+                    "Acomptes déduits"))
+            finally:
+                app.dossier = main_dossier
+                if restore_id:
+                    app.open_document(restore_id)
+                    root.update()
+
+            pages = doc_design.build_document_pages(bd, full, rich)
+            page_texts = [str(op.get("text") or "") for page in pages
+                          for op in page.ops if op.get("op") == "text"]
+            joined = " ".join(page_texts)
+            print_ok = all(label in joined for label in (
+                "DÉTAIL DU NET À PAYER", "Net commercial HT",
+                "Escompte financier 2 %", "Net financier HT",
+                "FRAIS ACCESSOIRES", "Port HT", "Éco-contribution HT",
+                "Acomptes déduits", "Net à payer"))
+            passed = bool(simple_ok and chain_ok and screen_ok and print_ok)
+            steps.append({
+                "step": "net-breakdown", "passed": passed,
+                "detail": (
+                    f"simple {simple_keys} · riche {len(rich_keys)} étapes · "
+                    f"net commercial {rich.get('net_commercial')} · escompte "
+                    f"{rich.get('financial_discount')} · net financier "
+                    f"{rich.get('net_financier')} · frais {rich.get('accessories_ht')} · "
+                    f"HT {rich.get('amount_ht')} · TTC {rich.get('amount_ttc')} · "
+                    f"net à payer {rich.get('net_to_pay')} ; écran "
+                    f"{'complet' if screen_ok else 'incomplet'} ; impression "
+                    f"{'complète' if print_ok else 'incomplète'}.")})
+        except Exception as exc:
+            steps.append({"step": "net-breakdown", "passed": False,
+                          "detail": f"détail du net à payer impossible à vérifier : {exc}"})
         # 6 quater) antériorité imprimée et Dossier Éducation : les contrôles
         #        SIRET/TVA ne bloquent plus et un filigrane marque les pièces.
         try:
@@ -4812,8 +4956,7 @@ def run_self_test(path):
                 def _deep_label(widget):
                     for child in widget.winfo_children():
                         if (isinstance(child, tk.Label)
-                                and "Synchroniser un dossier partagé"
-                                in str(child.cget("text"))):
+                                and "dossier" in str(child.cget("text")).casefold()):
                             return child
                         found = _deep_label(child)
                         if found is not None:
@@ -6639,6 +6782,82 @@ def run_self_test(path):
                 window_root.destroy()
             except tk.TclError:
                 pass
+    try:
+        # Forme juridique libre et client particulier : les deux ajouts
+        # demandés sont mesurés sur les vrais champs de la fiche, pas
+        # seulement dans le modèle.
+        lf_root = tk.Tk()
+        lf_root.withdraw()
+        lf_app = GestionPlusApp(
+            lf_root, dossier=model.Dossier(demo=True, autosave=False),
+            demo=True, screenshot_mode=True)
+        lf_root.update()
+        lf_app.open_screen("settings", {"section": "company"})
+        lf_root.update()
+        company_widget = getattr(lf_app, "_company_legal_form_widget", None)
+        company_editable = bool(
+            company_widget is not None
+            and company_widget.winfo_class() == "TCombobox"
+            and str(company_widget.cget("state")) == "normal")
+        original_form = lf_app.dossier.company.get("legal_form", "")
+        lf_app.settings_vars["legal_form"].set("SCIC — forme libre")
+        lf_app.save_settings()
+        lf_root.update()
+        company_saved = lf_app.dossier.company.get("legal_form") == "SCIC — forme libre"
+        company_value = lf_app.dossier.company.get("legal_form", "")
+        lf_app.settings_vars["legal_form"].set(original_form)
+        lf_app.save_settings()
+        lf_root.update()
+        form = lf_app.open_partner_form(kind="customer")
+        lf_root.update()
+        partner_widget = getattr(form, "_compta_legal_form_widget", None)
+        partner_editable = bool(
+            partner_widget is not None
+            and partner_widget.winfo_class() == "TCombobox"
+            and str(partner_widget.cget("state")) == "normal")
+        form._compta_vars["id"].set("CLI-PART-SELFTEST")
+        form._compta_vars["name"].set("Dupont Jean")
+        form._compta_vars["siret"].set("123")
+        form._compta_vars["legal_form"].set("SCOP — forme libre")
+        form._compta_private_var.set(True)
+        saved_ok = bool(form._compta_save("stay"))
+        lf_root.update()
+        private_partner = lf_app.dossier.partner("CLI-PART-SELFTEST") or {}
+        private_saved = bool(private_partner.get("is_private_individual")
+                             and private_partner.get("customer_typology") == 2
+                             and private_partner.get("siret") == "123"
+                             and private_partner.get("legal_form") == "SCOP — forme libre")
+        doc_id = lf_app.dossier.new_document(2, "CLI-PART-SELFTEST", save=False)
+        lf_app.dossier.add_line_to_doc(doc_id, "ART001", qty=1, save=False)
+        buyer = next((c for c in model.legal_checks(
+            lf_app.dossier, lf_app.dossier.doc(doc_id))
+            if c.get("id") == "buyer_identity"), {})
+        siret_free_piece = bool(buyer and "SIRET" not in str(buyer.get("detail", "")))
+        facturx_private = not any(
+            "SIRET du client" in issue
+            for issue in lf_app.dossier.facturx_issues(lf_app.dossier.doc(doc_id)))
+        refused = lf_app.dossier.save_partner(
+            {"id": "CLI-PART-BAD", "name": "Sans case", "kind": "customer",
+             "siret": "123"}, None)[0] is False
+        passed = bool(company_editable and company_saved and partner_editable
+                      and saved_ok and private_saved and siret_free_piece
+                      and facturx_private and refused)
+        steps.append({
+            "step": "legal-form-private", "passed": passed,
+            "detail": (f"forme juridique libre : société modifiable "
+                       f"{company_editable} et conservée « {company_value} » "
+                       f"{company_saved}, tiers modifiable {partner_editable} ; "
+                       f"client particulier enregistré sans SIRET valide {private_saved}, "
+                       f"pièce sans contrôle SIRET {siret_free_piece}, Factur-X sans "
+                       f"contrôle SIRET {facturx_private}, refus sans la case {refused}."),
+        })
+        form.destroy()
+        lf_root.update()
+        lf_app.dispose()
+        lf_root.destroy()
+    except Exception as exc:
+        steps.append({"step": "legal-form-private", "passed": False,
+                      "detail": f"forme juridique libre / client particulier impossible : {exc}"})
     try:
         app.dispose()
         root.update_idletasks()

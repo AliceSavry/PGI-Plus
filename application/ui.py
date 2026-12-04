@@ -10120,7 +10120,14 @@ class GestionPlusApp:
     def _field(self, parent, label, var, row, col, kind="entry", values=None, width=30,
                required=False, readonly=False, colspan=1, hint=None, height=1,
                add_command=None, add_tip="Créer un nouvel élément", date_guard=None,
-               edit_command=None, edit_tip="Modifier la fiche sélectionnée"):
+               edit_command=None, edit_tip="Modifier la fiche sélectionnée",
+               editable=False):
+        """Champ de formulaire.
+
+        `editable=True` sur une liste déroulante laisse saisir une valeur qui
+        n'est pas dans `values` : la forme juridique n'est donc pas limitée aux
+        libellés pré-enregistrés du dossier.
+        """
         holder = tk.Frame(parent, bg=CARD)
         holder.grid(row=row, column=col, sticky="ew", padx=(8, 8), pady=(4, 3), columnspan=colspan)
         lab = tk.Frame(holder, bg=CARD)
@@ -10140,7 +10147,8 @@ class GestionPlusApp:
             line = None
             combo_parent = holder
         if kind == "combo":
-            widget = ttk.Combobox(combo_parent, textvariable=var, values=values or [], state="readonly",
+            widget = ttk.Combobox(combo_parent, textvariable=var, values=values or [],
+                                  state=("normal" if editable else "readonly"),
                                   width=width, font=_font(9))
         elif kind == "check":
             widget = ttk.Checkbutton(combo_parent, text="", variable=var)
@@ -10587,6 +10595,7 @@ class GestionPlusApp:
         vars_ = {n: tk.StringVar(value=str(p.get(n, ""))) for n in names}
         active_var = tk.StringVar(value=status_label(p.get("active_state", 0)))
         prospect_var = tk.BooleanVar(value=bool(p.get("is_prospect", False)))
+        private_var = tk.BooleanVar(value=model.is_private_individual(p))
         commitment_check_var = tk.BooleanVar(
             value=model.as_bool(p.get("check_exceed_commitment_date")))
         contacts = list(p.get("contacts", []))
@@ -10610,9 +10619,10 @@ class GestionPlusApp:
                     values=["Actif", "En sommeil", "Bloqué"])
         row += 1
         self._field(tab, "Nom / Raison sociale", vars_["name"], row, 0, required=True, width=44)
-        self._field(tab, "Forme juridique", vars_["legal_form"], row, 1, kind="combo",
-                    values=self.dossier.choice_values("legal_forms",
-                                                      vars_["legal_form"].get()))
+        legal_form_widget = self._field(
+            tab, "Forme juridique", vars_["legal_form"], row, 1, kind="combo",
+            values=self.dossier.choice_values("legal_forms", vars_["legal_form"].get()),
+            editable=True, hint="liste ou saisie libre")
         row += 1
         self._field(tab, "SIREN", vars_["siren"], row, 0, hint="9 chiffres")
         self._field(tab, "SIRET", vars_["siret"], row, 1,
@@ -10639,10 +10649,25 @@ class GestionPlusApp:
                 ttk.Button(flag, text="Convertir en client maintenant", style="Accent.TButton",
                            command=lambda: (prospect_var.set(False), save("stay"))).pack(
                     side="right", padx=8, pady=4)
+            # Un particulier n'a pas de SIRET : la case le déclare et lève
+            # les contrôles de longueur/clé, sur la fiche comme sur les
+            # pièces commerciales et dans Factur-X.
+            row += 1
+            private_box = tk.Frame(tab, bg=CARD_ALT,
+                                   highlightbackground=BORDER, highlightthickness=1)
+            private_box.grid(row=row, column=0, columnspan=2, sticky="ew",
+                             padx=16, pady=5)
+            ttk.Checkbutton(private_box, text="Client particulier",
+                            variable=private_var).pack(side="left", padx=(8, 4), pady=5)
+            tk.Label(private_box,
+                     text=("Aucun SIRET exigé : la longueur et la clé de contrôle "
+                           "sont ignorées sur cette fiche et sur ses pièces."),
+                     bg=CARD_ALT, fg=MUTED, font=_font(8), padx=4,
+                     wraplength=620).pack(side="left")
         siret_row = tk.Frame(tab, bg=CARD)
         siret_row.grid(row=row + 1, column=0, columnspan=2, sticky="w", padx=16, pady=5)
         ttk.Button(siret_row, text="Vérifier le SIRET", style="Ghost.TButton",
-                   command=lambda: self._verify_siret(vars_)).pack(side="left")
+                   command=lambda: self._verify_siret(vars_, private_var.get())).pack(side="left")
         tk.Label(siret_row, text=("  Le contrôle de clé (Luhn) et le calcul de TVA sont effectués localement. "
                                   "En Dossier Éducation, un SIRET incomplet ou invalide n'empêche pas "
                                   "d'enregistrer la fiche."),
@@ -11006,6 +11031,7 @@ class GestionPlusApp:
             payload["id"] = payload["id"].upper()
             payload["kind"] = kind
             payload["is_prospect"] = bool(prospect_var.get())
+            payload["is_private_individual"] = bool(private_var.get()) if kind == "customer" else False
             payload["active_state"] = [0, 1, 2][["Actif", "En sommeil", "Bloqué"].index(active_var.get())]
             payload["contacts"] = contacts
             payload["delivery_addresses"] = addresses
@@ -11056,6 +11082,9 @@ class GestionPlusApp:
             return save("new")
 
         win._compta_vars = vars_
+        win._compta_private_var = private_var
+        win._compta_legal_form_widget = legal_form_widget
+        win._compta_save = save
         win._compta_family_var = family_var
         win.bind("<Control-s>", lambda e: (save("stay"), "break")[1])
         win.bind("<Control-Return>", lambda e: (save_close(), "break")[1])
@@ -11064,7 +11093,14 @@ class GestionPlusApp:
             hint="Champs * obligatoires · Ctrl+S enregistre")
         return win
 
-    def _verify_siret(self, vars_):
+    def _verify_siret(self, vars_, private_individual=False):
+        if private_individual:
+            messagebox.showinfo(
+                "SIRET — Client particulier",
+                "La case « Client particulier » est cochée : le SIRET n'est "
+                "pas exigé et les contrôles de longueur et de clé sont "
+                "désactivés pour cette fiche et ses pièces.")
+            return
         education = model.education_enabled(self.dossier)
         siret = "".join(ch for ch in vars_["siret"].get() if ch.isdigit())
         if not siret:
@@ -11078,16 +11114,24 @@ class GestionPlusApp:
             siren = "".join(ch for ch in siren_var.get() if ch.isdigit()) if siren_var else "812345678"
             siret = model.make_siret(siren or "812345678")
             vars_["siret"].set(siret)
-        if len(siret) != 14:
-            message = "Le SIRET doit comporter 14 chiffres."
+        context = {}
+        for key in ("country", "territoriality"):
+            var = vars_.get(key)
+            if var is not None:
+                try:
+                    context[key] = var.get()
+                except Exception:
+                    pass
+        problem = model.siret_problem(siret, context)
+        if problem:
             if education:
                 messagebox.showinfo(
                     "SIRET — Dossier Éducation",
-                    message + "\n\nDossier Éducation : l'enregistrement n'est pas bloqué.")
+                    problem + "\n\nDossier Éducation : l'enregistrement n'est pas bloqué.")
             else:
-                messagebox.showwarning("SIRET", message)
+                messagebox.showerror("SIRET invalide", problem)
             return
-        if model.luhn_ok(siret):
+        if len(siret) == 14:
             siren_var = vars_.get("siren")
             if siren_var is not None and not siren_var.get():
                 siren_var.set(siret[:9])
@@ -11096,13 +11140,11 @@ class GestionPlusApp:
                 vat_var.set(model.vat_from_siren(siret[:9]))
             messagebox.showinfo("SIRET valide", "La clé de contrôle du SIRET est valide.\n"
                                 f"SIREN : {siret[:9]}\nTVA calculée : {model.vat_from_siren(siret[:9])}")
-        elif education:
-            messagebox.showinfo(
-                "SIRET — Dossier Éducation",
-                "La clé de contrôle (Luhn) du SIRET est incorrecte.\n\n"
-                "Dossier Éducation : l'enregistrement n'est pas bloqué.")
         else:
-            messagebox.showerror("SIRET invalide", "La clé de contrôle (Luhn) du SIRET est incorrecte.")
+            messagebox.showinfo(
+                "SIRET",
+                "Numéro accepté : pour ce pays, EBP ne contrôle ni la longueur "
+                "de 14 chiffres ni la clé de Luhn.")
 
     def _fill_contacts(self, tree, contacts):
         for iid in tree.get_children():
@@ -13486,66 +13528,71 @@ class GestionPlusApp:
         rec_hdr.pack(fill="x")
         tk.Label(rec_hdr, text="Récapitulatif", bg=CARD, fg=TEXT,
                  font=_font(10, True)).pack(side="left")
-        footer_link = tk.Label(rec_hdr, text="Détail des réductions & TVA  ›", bg=CARD,
+        footer_link = tk.Label(rec_hdr, text="Détail du net à payer & TVA  ›", bg=CARD,
                                fg=ORANGE_DARK, font=_font(7, True), cursor="hand2")
         footer_link.pack(side="right")
         footer_link.bind(
             "<Button-1>",
-            lambda e=None: (self.doc_notebook.select(self.doc_discount_tab)
-                            if getattr(self, "doc_discount_tab", None) is not None else None))
+            lambda e=None: self.open_net_breakdown_dialog())
         summary = tk.Frame(tc, bg=CARD)
         summary.pack(fill="x")
-        left = tk.Frame(summary, bg=CARD)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        right = tk.Frame(summary, bg=CARD)
-        right.pack(side="left", fill="both", expand=True)
-        def total_row(parent, label, value, bold=False, color=TEXT, pady=0):
+        column = tk.Frame(summary, bg=CARD)
+        column.pack(fill="x")
+        def total_row(parent, label, value, bold=False, color=TEXT, pady=0,
+                      level=0, small=False):
             r = tk.Frame(parent, bg=CARD)
             r.pack(fill="x", pady=pady)
+            # La valeur est posée d'abord à droite : un libellé long se replie
+            # au lieu de la pousser hors de la carte.
+            tk.Label(r, text=value, bg=CARD, fg=color,
+                     font=_font(7 if small else 8, bold)).pack(side="right")
             tk.Label(r, text=label, bg=CARD, fg=MUTED if not bold else TEXT,
-                     font=_font(7, bold)).pack(side="left")
-            tk.Label(r, text=value, bg=CARD, fg=color, font=_font(8, bold)).pack(side="right")
+                     font=_font(6 if small else 7, bold),
+                     anchor="w", justify="left", wraplength=205).pack(
+                side="left", fill="x", expand=True, padx=(10 * level, 0))
 
-        def pct_label(value):
-            text = number_fr(value, 2).rstrip("0").rstrip(",")
-            return text or "0"
+        def amount_text(value):
+            amount = parse_number(value)
+            return ("− " if amount < 0 else "") + money(abs(amount))
 
-        # Pied de document : le récapitulatif reste compact, mais il nomme
-        # désormais chaque réduction et chaque taux de TVA. Le détail complet
-        # est dans l'onglet « Réductions & TVA » (lien dans l'en-tête de carte).
-        total_row(left, "Total HT", money(totals["subtotal"]))
-        if totals.get("line_discount_total"):
-            total_row(left, f"Remises ligne ({totals.get('line_discount_count', 0)})",
-                      "− " + money(totals["line_discount_total"]), color=RED)
-        if totals["footer_discount"]:
-            total_row(left, f"Remise pied {pct_label(doc.get('discount_rate', 0))} %",
-                      "− " + money(totals["footer_discount"]), color=RED)
-        if totals["shipping"]:
-            total_row(left, "Port HT", money(totals["shipping"]))
-        if totals["ecotax"]:
-            total_row(left, "Éco-contrib.", money(totals["ecotax"]))
-        if totals["financial_discount"]:
-            total_row(left, f"Escompte {pct_label(doc.get('financial_discount_rate', 0))} % (info)",
-                      money(totals["financial_discount"]), color=AMBER)
-        if doc.get("flow") == "sale" and totals.get("labor_ht"):
-            total_row(left, "dont main d'œuvre", money(totals["labor_ht"]), color=ORANGE_DARK)
-        total_row(right, "Total HT net", money(totals["amount_ht"]), True)
-        # La carte reste compacte même avec beaucoup de taux : les trois
-        # premiers sont nommés, les suivants sont regroupés ; le tableau
-        # complet reste dans l'onglet « Réductions & TVA » et sur la pièce.
+        # Pied de document : la chaîne complète et conditionnelle du net à
+        # payer. Les lignes absentes (remise, escompte, port, éco-contribution,
+        # acompte) ne sont pas dessinées. Le détail par taux de TVA reste dans
+        # l'onglet « Réductions & TVA » et sur la pièce imprimée.
+        breakdown = list(totals.get("breakdown") or [])
         vat_groups = totals.get("vat_groups", [])
-        for group in vat_groups[:3]:
-            total_row(right, f"TVA {number_fr(group.get('rate'), 1)} %",
-                      money(group.get("vat", 0)))
-        if len(vat_groups) > 3:
-            other_vat = sum(parse_number(g.get("vat")) for g in vat_groups[3:])
-            total_row(right, f"TVA {len(vat_groups) - 3} autre(s) taux", money(other_vat))
-        if not vat_groups:
-            total_row(right, "TVA", money(totals["vat"]))
-        total_row(right, "Total TTC", money(totals["amount_ttc"]), True)
-        if totals["deposit"]:
-            total_row(right, "Acomptes", "− " + money(totals["deposit"]), color=RED)
-        total_row(right, "Marge brute", money(totals["margin"]), color=GREEN)
+
+        def render_breakdown_row(parent, row):
+            kind = row.get("kind")
+            if kind == "section":
+                tk.Label(parent, text=str(row.get("label", "")).upper(), bg=CARD,
+                         fg=ORANGE_DARK, font=_font(6, True), anchor="w").pack(
+                    fill="x", pady=(3, 0))
+                return
+            amount = parse_number(row.get("value"))
+            color = RED if amount < 0 else (
+                ORANGE_DARK if kind == "total" else TEXT)
+            total_row(parent, str(row.get("label", "")), amount_text(amount),
+                      bold=kind in ("subtotal", "total"),
+                      color=color, pady=(2 if kind == "subtotal" else 0),
+                      level=int(row.get("level", 0) or 0),
+                      small=kind in ("addition", "deduction"))
+            if row.get("key") == "vat" and len(vat_groups) > 1:
+                for group in vat_groups[:3]:
+                    total_row(parent, "dont TVA " + number_fr(group.get("rate"), 1) + " %",
+                              money(group.get("vat", 0)), color=MUTED,
+                              level=1, small=True)
+
+        for row in breakdown:
+            # Le net à payer est déjà le grand bandeau orange sous la carte ;
+            # on ne le répète pas dans la chaîne.
+            if row.get("key") == "net_to_pay":
+                continue
+            render_breakdown_row(column, row)
+        if doc.get("flow") == "sale" and totals.get("labor_ht"):
+            total_row(column, "dont main d'œuvre", money(totals["labor_ht"]),
+                      color=ORANGE_DARK, small=True)
+        total_row(column, "Marge brute", money(totals["margin"]), color=GREEN, small=True)
         # Valeurs publiées pour l'auto-test et pour les autres vues (aperçu,
         # export) : elles sont recalculées à partir du document, jamais saisies.
         self.doc_footer_summary = {
@@ -13555,6 +13602,10 @@ class GestionPlusApp:
             "footer_discount": totals.get("footer_discount", 0.0),
             "financial_discount": totals.get("financial_discount", 0.0),
             "total_discount": totals.get("total_discount", 0.0),
+            "net_commercial": totals.get("net_commercial", 0.0),
+            "net_financier": totals.get("net_financier", 0.0),
+            "accessories_ht": totals.get("accessories_ht", 0.0),
+            "breakdown": [dict(row) for row in breakdown],
             "vat_groups": [dict(g) for g in totals.get("vat_groups", [])],
             "vat": totals.get("vat", 0.0),
             "amount_ht": totals.get("amount_ht", 0.0),
@@ -13656,15 +13707,18 @@ class GestionPlusApp:
                  bg=CARD, fg=TEXT, font=_font(10, True)).pack(side="left")
         tk.Label(head, text="Remises en cascade · ventilation par taux",
                  bg=CARD, fg=MUTED, font=_font(8)).pack(side="left", padx=8)
+        ttk.Button(head, text="Ouvrir le détail complet", style="Ghost.TButton",
+                   command=self.open_net_breakdown_dialog).pack(side="right")
         left_box = tk.Frame(tab, bg=CARD)
         left_box.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=2)
         tk.Label(left_box, text="Détail des réductions par ligne", bg=CARD, fg=TEXT,
                  font=_font(8, True)).pack(anchor="w")
         left_cols = [
-            ("index", "#", 30, "center"), ("caption", "Désignation", 145, "w"),
-            ("qty", "Qté", 50, "e"), ("pu", "PU HT brut", 76, "e"),
-            ("disc", "Rem. ligne", 60, "e"), ("disc_amount", "Montant remisé", 88, "e"),
-            ("total_rate", "Taux total", 65, "e"), ("net", "Net HT final", 78, "e"),
+            ("index", "#", 26, "center"), ("caption", "Désignation", 132, "w"),
+            ("qty", "Qté", 45, "e"), ("pu", "PU HT brut", 70, "e"),
+            ("disc", "Rem. ligne", 55, "e"), ("disc_amount", "Montant remisé", 78, "e"),
+            ("total_rate", "Taux total", 58, "e"), ("net", "Net comm.", 70, "e"),
+            ("finance", "Escompte", 62, "e"), ("net_fin", "Net fin.", 68, "e"),
         ]
         lframe, ltree = self._make_table(left_box, left_cols, height=4)
         lframe.pack(fill="both", expand=True, pady=(2, 0))
@@ -13676,15 +13730,18 @@ class GestionPlusApp:
                 number_fr(row.get("discount_rate", 0), 1) + " %",
                 money(row.get("line_discount_amount", 0)),
                 number_fr(row.get("total_discount_rate", 0), 1) + " %",
-                money(row.get("net_ht", 0))))
+                money(row.get("net_ht", 0)),
+                "− " + money(row.get("financial_discount_amount", 0)),
+                money(row.get("net_financial_ht", 0))))
         right_box = tk.Frame(tab, bg=CARD)
         right_box.grid(row=1, column=1, sticky="nsew", padx=(4, 8), pady=2)
         tk.Label(right_box, text="Tableau de TVA", bg=CARD, fg=TEXT,
                  font=_font(8, True)).pack(anchor="w")
         vat_cols = [
-            ("rate", "Taux", 42, "w"), ("base", "Base HT", 68, "e"),
-            ("footer", "Remise pied", 74, "e"), ("net", "Net HT", 68, "e"),
-            ("vat", "TVA", 62, "e"), ("ttc", "TTC", 68, "e"),
+            ("rate", "Taux", 38, "w"), ("base", "Base HT", 62, "e"),
+            ("footer", "Remise pied", 64, "e"), ("finance", "Escompte", 60, "e"),
+            ("net", "Net fin.", 60, "e"), ("vat", "TVA", 55, "e"),
+            ("ttc", "TTC", 62, "e"),
         ]
         vframe, vtree = self._make_table(right_box, vat_cols, height=4)
         vframe.pack(fill="both", expand=True, pady=(2, 0))
@@ -13694,6 +13751,7 @@ class GestionPlusApp:
                 number_fr(group.get("rate", 0), 1) + " %",
                 money(group.get("base_before_discount", 0)),
                 "− " + money(group.get("footer_discount", 0)),
+                "− " + money(group.get("financial_discount", 0)),
                 money(group.get("base", 0)),
                 money(group.get("vat", 0)),
                 money(group.get("ttc", 0))))
@@ -13705,9 +13763,11 @@ class GestionPlusApp:
             f"Base HT avant remises {money(totals.get('base_before_discount', 0))}"
             f"   ·   Remises ligne {money(totals.get('line_discount_total', 0))}"
             f"   ·   Remise en pied {pct_footer} % (− {money(totals.get('footer_discount', 0))})"
-            f"   ·   Escompte {pct_finance} % (info {money(totals.get('financial_discount', 0))})"
-            f"   ·   Total réductions {money(totals.get('total_discount', 0))}"
-            f"   ·   Total HT net {money(totals.get('amount_ht', 0))}"
+            f"   ·   Net commercial {money(totals.get('net_commercial', 0))}"
+            f"   ·   Escompte financier {pct_finance} % (− {money(totals.get('financial_discount', 0))})"
+            f"   ·   Net financier {money(totals.get('net_financier', 0))}"
+            f"   ·   Frais accessoires {money(totals.get('accessories_ht', 0))}"
+            f"   ·   Total HT {money(totals.get('amount_ht', 0))}"
             f"   ·   TVA {money(totals.get('vat', 0))}"
             f"   ·   TTC {money(totals.get('amount_ttc', 0))}")
         if totals.get("deposit"):
@@ -13718,11 +13778,44 @@ class GestionPlusApp:
                  wraplength=1120).pack(anchor="w")
         note = tk.Frame(tab, bg=CARD)
         note.grid(row=3, column=0, columnspan=2, sticky="ew", padx=10, pady=(1, 3))
-        tk.Label(note, text=("La remise de pied est répartie par taux de TVA. "
-                             "L'escompte financier est indicatif et n'est pas déduit du net à payer ; "
-                             "les lignes exclues du pied ou de l'escompte restent hors de l'assiette."),
+        tk.Label(note, text=("La remise de pied et l'escompte financier sont répartis par taux de TVA. "
+                             "L'escompte est déduit du net commercial pour donner le net financier, "
+                             "puis le port et l'éco-contribution s'ajoutent au total HT ; "
+                             "les lignes exclues du pied ou de l'escompte restent hors de leur assiette."),
                  bg=CARD, fg=MUTED, font=_font(7), anchor="w", justify="left",
                  wraplength=1120).pack(anchor="w")
+        # Détail complet et conditionnel du net à payer : chaque ligne vient du
+        # même calcul que les totaux, aucune valeur n'est ressaisie.
+        breakdown_box = tk.Frame(tab, bg=CARD)
+        breakdown_box.grid(row=4, column=0, columnspan=2, sticky="ew",
+                           padx=10, pady=(2, 6))
+        tk.Label(breakdown_box, text="Détail du net à payer", bg=CARD, fg=TEXT,
+                 font=_font(8, True)).pack(anchor="w")
+        self.doc_breakdown_rows = []
+        self.doc_breakdown_labels = []
+        for row in totals.get("breakdown", []):
+            label = str(row.get("label", "") or "")
+            self.doc_breakdown_rows.append(dict(row))
+            self.doc_breakdown_labels.append(label)
+            if row.get("kind") == "section":
+                tk.Label(breakdown_box, text=label.upper(), bg=CARD, fg=ORANGE_DARK,
+                         font=_font(7, True), anchor="w").pack(fill="x", pady=(3, 0))
+                continue
+            line = tk.Frame(breakdown_box, bg=CARD)
+            line.pack(fill="x", pady=(1 if row.get("kind") == "subtotal" else 0, 0))
+            level = int(row.get("level", 0) or 0)
+            bold = row.get("kind") in ("subtotal", "total")
+            amount = parse_number(row.get("value"))
+            tk.Label(line, text=label, bg=CARD,
+                     fg=(TEXT if bold else MUTED), font=_font(7, bold),
+                     anchor="w", justify="left").pack(
+                side="left", padx=(14 * level, 0))
+            tk.Label(line, text=(("− " if amount < 0 else "") + money(abs(amount))),
+                     bg=CARD, fg=(RED if amount < 0 else (ORANGE_DARK if row.get("kind") == "total" else TEXT)),
+                     font=_font(8, bold)).pack(side="right")
+        if not totals.get("breakdown"):
+            tk.Label(breakdown_box, text="Aucun montant.", bg=CARD, fg=MUTED,
+                     font=_font(7)).pack(anchor="w")
         # reglement
         tab = tk.Frame(nb, bg=CARD)
         nb.add(tab, text="Règlement & échéances")
@@ -15755,6 +15848,91 @@ class GestionPlusApp:
         self._center(win, 540, 240)
         self.root.wait_window(win)
         return result["value"]
+
+    def open_net_breakdown_dialog(self):
+        """Fenêtre lisible du détail complet du net à payer.
+
+        La fiche est déjà dense ; cette fenêtre donne la chaîne entière et le
+        tableau de TVA sans dépendre de la hauteur de l'onglet. Les valeurs
+        sont recalculées, jamais ressaisies.
+        """
+        if not self.doc:
+            return
+        doc = self.doc
+        totals = self.dossier.recalc(doc)
+        win = tk.Toplevel(self.root)
+        win.title("Détail du net à payer")
+        win.configure(bg=CARD)
+        win.transient(self.root)
+        win.geometry("820x760")
+        win.minsize(620, 520)
+        win.protocol("WM_DELETE_WINDOW", win.destroy)
+        header = tk.Frame(win, bg=NAVY, height=52)
+        header.pack(fill="x")
+        header.pack_propagate(False)
+        tk.Label(header, text="Détail du net à payer", bg=NAVY, fg=WHITE,
+                 font=_font(12, True)).pack(side="left", padx=16)
+        tk.Label(header, text=f"{doc_type_label(doc.get('type'))} "
+                              f"{doc.get('number') or 'brouillon'}",
+                 bg=NAVY, fg="#9FB3C8", font=_font(8)).pack(side="right", padx=16)
+        body = tk.Frame(win, bg=CARD)
+        body.pack(fill="both", expand=True, padx=16, pady=12)
+        chain = tk.Frame(body, bg=CARD)
+        chain.pack(fill="x")
+        for row in totals.get("breakdown", []):
+            label = str(row.get("label", "") or "")
+            if row.get("kind") == "section":
+                tk.Label(chain, text=label.upper(), bg=CARD, fg=ORANGE_DARK,
+                         font=_font(8, True), anchor="w").pack(fill="x", pady=(7, 1))
+                continue
+            line = tk.Frame(chain, bg=CARD)
+            line.pack(fill="x", pady=(2 if row.get("kind") == "subtotal" else 0, 0))
+            level = int(row.get("level", 0) or 0)
+            bold = row.get("kind") in ("subtotal", "total")
+            amount = parse_number(row.get("value"))
+            tk.Label(line, text=label, bg=CARD, fg=(TEXT if bold else MUTED),
+                     font=_font(9, bold), anchor="w", justify="left").pack(
+                side="left", padx=(18 * level, 0))
+            tk.Label(line, text=(("− " if amount < 0 else "") + money(abs(amount))),
+                     bg=CARD, fg=(RED if amount < 0 else (
+                         ORANGE_DARK if row.get("kind") == "total" else TEXT)),
+                     font=_font(10, bold)).pack(side="right")
+        vat_groups = totals.get("vat_groups", [])
+        if vat_groups:
+            tk.Label(body, text="Ventilation de la TVA", bg=CARD, fg=TEXT,
+                     font=_font(9, True)).pack(anchor="w", pady=(12, 2))
+            columns = (("rate", "Taux", 55), ("base", "Base HT", 95),
+                       ("footer", "Remise pied", 95), ("finance", "Escompte", 90),
+                       ("net", "Net financier", 95), ("vat", "TVA", 85),
+                       ("ttc", "TTC", 95))
+            table = ttk.Treeview(body, columns=[c[0] for c in columns],
+                                 show="headings", height=min(6, len(vat_groups) + 1))
+            for key, label, width in columns:
+                table.heading(key, text=label)
+                table.column(key, width=width, anchor=("w" if key == "rate" else "e"))
+            for group in vat_groups:
+                table.insert("", "end", values=(
+                    number_fr(group.get("rate", 0), 1) + " %",
+                    money(group.get("base_before_discount", 0)),
+                    "− " + money(group.get("footer_discount", 0)),
+                    "− " + money(group.get("financial_discount", 0)),
+                    money(group.get("base", 0)),
+                    money(group.get("vat", 0)),
+                    money(group.get("ttc", 0))))
+            table.pack(fill="x", pady=(2, 0))
+        tk.Label(body, text=("L'escompte financier est déduit du net commercial pour donner "
+                             "le net financier ; le port et l'éco-contribution incluse au "
+                             "total forment les frais accessoires. Les lignes absentes ne "
+                             "sont pas affichées."),
+                 bg=CARD, fg=MUTED, font=_font(8), anchor="w", justify="left",
+                 wraplength=760).pack(anchor="w", pady=(12, 0))
+        footer = tk.Frame(win, bg=CARD_ALT, height=52)
+        footer.pack(fill="x", side="bottom")
+        footer.pack_propagate(False)
+        ttk.Button(footer, text="Fermer", style="Accent.TButton",
+                   command=win.destroy).pack(side="right", padx=16, pady=10)
+        win.bind("<Escape>", lambda event: win.destroy())
+        return win
 
     def preview_current_document(self):
         if self.doc:
@@ -18160,29 +18338,32 @@ class GestionPlusApp:
                 f"{price_text(row.get('pu_ht'))}\t{number_fr(row.get('discount_rate'), 1)} %\t"
                 f"{export_amount(row.get('line_discount_amount'))}\t"
                 f"{export_amount(row.get('net_ht'))}\t{number_fr(row.get('vat_rate'), 2)} %")
-        lines += ["", "DÉTAIL DES RÉDUCTIONS",
-                  f"Base HT avant remises\t{export_amount(totals.get('base_before_discount'))}"]
-        if totals.get("line_discount_total"):
-            lines.append(f"Remises ligne ({totals.get('line_discount_count', 0)})\t"
-                         f"-{export_amount(totals.get('line_discount_total'))}")
-        if totals.get("footer_discount"):
-            lines.append(f"Remise en pied ({number_fr(doc.get('discount_rate'), 2)} %)\t"
-                         f"-{export_amount(totals.get('footer_discount'))}")
-        if totals.get("financial_discount"):
-            lines.append(f"Escompte ({number_fr(doc.get('financial_discount_rate'), 2)} %, information)\t"
-                         f"{export_amount(totals.get('financial_discount'))}")
-        lines.append(f"Total des réductions\t-{export_amount(totals.get('total_discount'))}")
+        lines += ["", "DÉTAIL DU NET À PAYER"]
+        for row in totals.get("breakdown", []):
+            if row.get("kind") == "section":
+                lines.append(str(row.get("label", "")).upper())
+                continue
+            amount = parse_number(row.get("value"))
+            lines.append(
+                f"{row.get('label', '')}\t"
+                f"{'-' if amount < 0 else ''}{export_amount(abs(amount))}")
+        if not totals.get("breakdown"):
+            lines += [f"Total HT\t{export_amount(totals.get('amount_ht'))}",
+                      f"TVA\t{export_amount(totals.get('vat'))}",
+                      f"Total TTC\t{export_amount(totals.get('amount_ttc'))}",
+                      f"Net à payer\t{export_amount(totals.get('net_to_pay'))}"]
         lines += ["", "TABLEAU DE TVA",
-                  "Taux\tBase HT\tRemise pied\tNet HT\tTVA\tTTC"]
+                  "Taux\tBase HT\tRemise pied\tEscompte\tNet financier\tTVA\tTTC"]
         for group in totals.get("vat_groups", []):
             lines.append(
                 f"{number_fr(group.get('rate'), 1)} %\t"
                 f"{export_amount(group.get('base_before_discount'))}\t"
                 f"-{export_amount(group.get('footer_discount'))}\t"
+                f"-{export_amount(group.get('financial_discount'))}\t"
                 f"{export_amount(group.get('base'))}\t"
                 f"{export_amount(group.get('vat'))}\t"
                 f"{export_amount(group.get('ttc'))}")
-        lines += ["", f"Total HT net\t{export_amount(totals['amount_ht'])}"]
+        lines += ["", f"Total HT\t{export_amount(totals['amount_ht'])}"]
         if doc.get("flow") == "sale" and totals.get("labor_ht"):
             lines.append(f"dont main d'œuvre =\t{export_amount(totals['labor_ht'])}")
         lines += [f"TVA\t{export_amount(totals['vat'])}",
@@ -21932,9 +22113,11 @@ class GestionPlusApp:
         for i, (key, label, _) in enumerate(fields):
             self.settings_vars[key] = tk.StringVar(value=str(company.get(key, "")))
             if key == "legal_form":
-                self._field(form, label, self.settings_vars[key], i // 2, i % 2,
-                            kind="combo", values=self.dossier.choice_values(
-                                "legal_forms", self.settings_vars[key].get()))
+                self._company_legal_form_widget = self._field(
+                    form, label, self.settings_vars[key], i // 2, i % 2,
+                    kind="combo", values=self.dossier.choice_values(
+                        "legal_forms", self.settings_vars[key].get()),
+                    editable=True, hint="liste ou saisie libre")
             else:
                 self._field(form, label, self.settings_vars[key], i // 2, i % 2)
         self.settings_vars["vat_exempt"] = tk.BooleanVar(value=bool(company.get("vat_exempt")))
@@ -22003,8 +22186,10 @@ class GestionPlusApp:
             anchor="w", padx=10, pady=(7, 1))
         siret = company.get("siret", "")
         education = model.education_enabled(self.dossier)
-        siret_ok = model.luhn_ok(siret)
-        if siret_ok:
+        siret_ok = bool(siret) and not model.siret_problem(siret, company)
+        if siret_ok and not model.siret_is_checked(company):
+            siret_text = "Numéro accepté — pays hors du contrôle SIRET (FR/ES)"
+        elif siret_ok:
             siret_text = "SIRET valide (clé Luhn)"
         elif education:
             siret_text = "SIRET à vérifier — non bloquant (Dossier Éducation)"
@@ -23468,10 +23653,11 @@ class GestionPlusApp:
                 education = model.education_enabled(self.dossier)
                 # Dossier Éducation : le SIRET reste contrôlé et signalé, mais
                 # il ne bloque jamais l'enregistrement des paramètres société.
-                if siret and not education and not model.luhn_ok(siret):
-                    messagebox.showerror("SIRET invalide", "La clé de contrôle du SIRET est incorrecte.")
+                problem = model.siret_problem(siret, s["company"])
+                if siret and not education and problem:
+                    messagebox.showerror("SIRET invalide", problem)
                     return
-                if siret and (len(siret) == 14 or education):
+                if siret and (not problem or education):
                     s["company"]["siret"] = siret
                     if len(siret) >= 9:
                         s["company"]["siren"] = siret[:9]

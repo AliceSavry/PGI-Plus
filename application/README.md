@@ -159,6 +159,16 @@ python webapp.py --self-test web_selftest.json
   vaut l'encours initial plus les échéances ouvertes ; le dépassement vaut
   `max(0, encours courant − plafond)` et bloque la validation d'une nouvelle
   facture (règle lue dans l'IL d'EBP, voir `MECHANICS.md` §14).
+- **Forme juridique libre** : dans les paramètres société comme dans la fiche
+  d'un tiers, la liste des formes juridiques reste proposée mais n'est plus
+  fermée. Une forme non pré-enregistrée (SCIC, SCOP, statut étranger, forme
+  propre au dossier) se saisit directement et se conserve telle quelle. Au
+  navigateur, le champ accepte aussi une valeur libre.
+- **Client particulier** : la fiche client porte une case dédiée. Cochée, elle
+  enregistre la typologie « personne physique » d'EBP (`CustomerTypology = 2`)
+  et lève les contrôles de longueur et de clé du SIRET sur la fiche, dans la
+  vérification des pièces commerciales et dans Factur-X. Le SIRET de la société
+  émettrice et le Dossier Éducation gardent leurs règles propres.
 - **Retard de paiement** : chaque client porte « Contrôler le retard de
   paiement » (décoché par défaut) et un délai (5 jours par défaut). Quand il est
   actif, une pièce de vente est retenue dès qu'une échéance ouverte dépasse ce
@@ -362,15 +372,19 @@ python webapp.py --self-test web_selftest.json
   s'ajoute aux totaux (règles lues dans l'IL : `SetAllEcotaxesFromItem`
   0x0601230B, `CanInvoiceEcotax` 0x0601230F, `SetEcotaxAmountsByVatRate`
   0x06012089 ; détail au §47 de `MECHANICS.md`).
-- **Pied de document détaillé** : le récapitulatif de la fiche nomme les
-  remises de ligne, la remise de pied et l'escompte, puis liste la TVA taux par
-  taux. L'onglet **Réductions & TVA** donne le détail ligne à ligne (base brute,
-  remise de ligne, taux total après cascade, net HT final) et le tableau de TVA
-  (base HT, quote-part de remise de pied, net HT, TVA, TTC). Le même pied est
-  imprimé dans l'aperçu, le PDF et l'export texte ; l'escompte reste indicatif et
-  n'est jamais déduit du net à payer. Un document à trois taux (20 %, 10 %,
-  5,5 %), deux remises de ligne et une remise de pied à 8 % est vérifié par
-  l'auto-test (`footer-discount-vat`).
+- **Détail du net à payer** : le récapitulatif de la fiche montre la chaîne
+  réelle — base HT avant remises, remises de ligne, net commercial, escompte
+  financier, net financier, frais accessoires (port et éco-contribution), total
+  HT, TVA, total TTC, acomptes et net à payer. Les lignes absentes ne sont pas
+  affichées : une pièce sans remise, escompte, port ni acompte ne montre que
+  l'essentiel. L'onglet **Réductions & TVA** ajoute le détail par ligne (base
+  brute, remise, net commercial, escompte, net financier) et le tableau de TVA
+  à sept colonnes. Le lien « Détail du net à payer & TVA » ouvre une fenêtre
+  lisible avec la chaîne entière et la ventilation de la TVA. Le même calcul
+  est imprimé dans l'aperçu, le PDF, l'export texte et le navigateur.
+  L'escompte est déduit du net à payer. L'auto-test vérifie les deux cas
+  (`footer-discount-vat` et
+  `net-breakdown`).
 - Chaîne documentaire directe : un devis se transforme en commande, en bon de
   livraison ou en facture ; une commande en BL ou en facture ; un BL en facture.
   Une facture se transforme en avoir total ou partiel, avec quantités ligne à
