@@ -1,0 +1,51 @@
+name: Vérifier Gestion Plus sur iPad
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: gestion-plus-mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Préparer les sources et l’outil de compilation
+        run: |
+          python -m pip install briefcase==0.4.7
+          python -B prepare.py
+      - name: Compiler pour un simulateur iPad
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available --json | jq -er '[.devices[][] | select(.isAvailable and (.name | startswith("iPad")))][0].udid')
+          briefcase create iOS --no-input
+          briefcase build iOS --no-input -d "$device"
+          printf 'IPAD_SIMULATOR=%s\n' "$device" >> "$GITHUB_ENV"
+      - name: Ouvrir l’application dans le simulateur iPad
+        run: |
+          set -euo pipefail
+          bundle=$(find build -type d -name 'Gestion Plus.app' -print -quit)
+          test -d "$bundle"
+          identifier=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Info.plist")
+          xcrun simctl boot "$IPAD_SIMULATOR" || xcrun simctl list devices booted | grep -F "$IPAD_SIMULATOR"
+          xcrun simctl bootstatus "$IPAD_SIMULATOR" -b
+          xcrun simctl install "$IPAD_SIMULATOR" "$bundle"
+          launch=$(xcrun simctl launch "$IPAD_SIMULATOR" "$identifier")
+          pid=${launch##*: }
+          sleep 12
+          ps -p "$pid" -o comm=
+          mkdir -p dist
+          xcrun simctl io "$IPAD_SIMULATOR" screenshot dist/Gestion-Plus-iPad.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification-gestion-plus-ipad
+          path: gestion-plus-mobile/dist/Gestion-Plus-iPad.png
+          if-no-files-found: error
