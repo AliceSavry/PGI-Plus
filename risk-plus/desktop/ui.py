@@ -11,6 +11,7 @@ import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
 import model
+from runtime_paths import VERSION
 import theme
 from theme import (
     AMBER,
@@ -617,7 +618,7 @@ class App:
         # bottom card first so the nav keeps the remaining space
         version = tk.Frame(self.sidebar, bg=SIDEBAR)
         version.pack(side="bottom", fill="x", padx=18, pady=(0, 8))
-        tk.Label(version, text="Risk Plus 1.5", font=font(7), bg=SIDEBAR, fg=FAINT, anchor="w").pack(fill="x")
+        tk.Label(version, text=f"Risk Plus {VERSION}", font=font(7), bg=SIDEBAR, fg=FAINT, anchor="w").pack(fill="x")
 
         card = tk.Frame(self.sidebar, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
         card.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
@@ -836,7 +837,7 @@ class App:
         right = tk.Frame(self.statusbar, bg=SUBTLE)
         right.pack(side="right", fill="y", padx=16)
         user = folder.get("owner", "").strip() or self.state["meta"].get("etudiant", "").strip() or "Administrateur"
-        tk.Label(right, text=f"Risk Plus 1.5  ·  {user}", font=font(7), bg=SUBTLE, fg=FAINT).pack(side="right", pady=6)
+        tk.Label(right, text=f"Risk Plus {VERSION}  ·  {user}", font=font(7), bg=SUBTLE, fg=FAINT).pack(side="right", pady=6)
 
     # -------------------------------------------------------------- navigation
     def navigate(self, page: str):

@@ -73,6 +73,10 @@
     notify(message || "Enregistré");
   }
   function download(name, text, mime) {
+    if (window.RiskPlusAndroid) {
+      window.RiskPlusAndroid.postMessage(JSON.stringify({name, text}));
+      return;
+    }
     const blob = new Blob([text], { type: mime || "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -608,7 +612,7 @@
       notify("Risk Plus a été installé.");
     });
     render();
-    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    if (!window.RiskPlusAndroid && "serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register("./sw.js").catch(function () { /* offline through the file itself */ });
     }
   }

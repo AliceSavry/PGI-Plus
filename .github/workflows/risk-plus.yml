@@ -4,7 +4,10 @@ on:
   push:
     branches: [main]
     paths:
-      - risk-plus/**
+      - risk-plus/VERSION
+      - risk-plus/desktop/**
+      - risk-plus/packaging/package-risk.py
+      - risk-plus/web/icons/**
       - .github/workflows/risk-plus.yml
   workflow_dispatch:
 

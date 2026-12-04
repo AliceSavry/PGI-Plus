@@ -1,0 +1,138 @@
+package fr.pgiplus.riskplus;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import androidx.webkit.WebViewAssetLoader;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+
+public class MainActivity extends Activity {
+    private static final String ORIGIN = "https://appassets.androidplatform.net";
+    private static final String APP = ORIGIN + "/assets/index.html";
+    private static final int IMPORT = 1;
+    private static final int EXPORT = 2;
+    private ValueCallback<Uri[]> pendingImport;
+    private String pendingExport;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        WebView web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setBlockNetworkLoads(true);
+        web.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        setContentView(web);
+        WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                return !APP.equals(url.buildUpon().fragment(null).build().toString());
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                WebResourceResponse resource = assets.shouldInterceptRequest(request.getUrl());
+                if (resource != null) {
+                    if (request.getUrl().getPath().endsWith(".js")) resource.setMimeType("text/javascript");
+                    return resource;
+                }
+                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result,
+                                             FileChooserParams params) {
+                if (pendingImport != null) pendingImport.onReceiveValue(null);
+                pendingImport = result;
+                try {
+                    startActivityForResult(params.createIntent(), IMPORT);
+                } catch (ActivityNotFoundException exception) {
+                    pendingImport = null;
+                    result.onReceiveValue(null);
+                    notifyUser("Le gestionnaire de fichiers est indisponible.");
+                }
+                return true;
+            }
+        });
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "RiskPlusAndroid", Collections.singleton(ORIGIN),
+                (view, message, source, mainFrame, reply) -> {
+                    if (mainFrame) requestExport(message.getData());
+                });
+        }
+        web.loadUrl(APP);
+    }
+
+    private void requestExport(String message) {
+        if (pendingExport != null || message == null || message.length() > 16000000) return;
+        try {
+            JSONObject export = new JSONObject(message);
+            String name = export.getString("name");
+            if (!name.matches("risk-plus-[a-zA-Z0-9_-]+\\.(json|html)")) return;
+            Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(name.endsWith(".json") ? "application/json" : "text/html")
+                .putExtra(Intent.EXTRA_TITLE, name);
+            pendingExport = export.getString("text");
+            startActivityForResult(picker, EXPORT);
+        } catch (JSONException | ActivityNotFoundException exception) {
+            pendingExport = null;
+            notifyUser("L’export a échoué.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == IMPORT && pendingImport != null) {
+            ValueCallback<Uri[]> callback = pendingImport;
+            pendingImport = null;
+            callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+        }
+        if (request == EXPORT && pendingExport != null) {
+            String text = pendingExport;
+            pendingExport = null;
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            try (OutputStream output = getContentResolver().openOutputStream(data.getData())) {
+                if (output == null) throw new IOException("Destination indisponible");
+                output.write(text.getBytes(StandardCharsets.UTF_8));
+                notifyUser("Fichier exporté.");
+            } catch (IOException | SecurityException exception) {
+                notifyUser("Impossible d’enregistrer le fichier.");
+            }
+        }
+    }
+
+    private void notifyUser(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+}

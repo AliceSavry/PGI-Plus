@@ -160,7 +160,10 @@
       }
       html += '<button class="nav-item' + (view.page === p.key ? " active" : "") + '" data-action="nav" data-page="' + p.key + '">' + icon(p.icon, 16) + "<span>" + esc(p.label) + "</span>" + (counts[p.key] ? '<span class="count">' + counts[p.key] + "</span>" : "") + "</button>";
     });
-    html += '<div class="sidebar-foot"><div class="local-card"><div class="local-title"><span class="local-dot"></span>Données locales</div><div class="local-sub">Sauvegarde automatique dans le navigateur</div><button class="local-btn" data-action="export-json">Enregistrer une copie</button><button class="local-btn" style="margin-top:5px" data-action="nav" data-page="dossiers">Nouveau diagnostic daté</button><button class="local-btn" style="margin-top:5px" data-action="install-app">Installer dans Chrome</button></div><div class="version">Risk Plus 2.0 · édition navigateur</div></div></aside>';
+    const installed = window.RiskPlusAndroid || navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    html += '<div class="sidebar-foot"><div class="local-card"><div class="local-title"><span class="local-dot"></span>Données locales</div><div class="local-sub">Sauvegarde automatique sur cet appareil</div><button class="local-btn" data-action="export-json">Enregistrer une copie</button><button class="local-btn" style="margin-top:5px" data-action="nav" data-page="dossiers">Nouveau diagnostic daté</button>';
+    if (!installed) html += '<button class="local-btn" style="margin-top:5px" data-action="install-app">Installer Risk Plus</button>';
+    html += '</div><div class="version">Risk Plus 2.0.4</div></div></aside>';
     return html;
   }
   function searchResults(view) {

@@ -18,12 +18,17 @@ import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 #: Folder holding the Python modules and the bundled read-only resources.
 BUNDLE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 #: True inside the PyInstaller executable.
 IS_FROZEN = bool(getattr(sys, "frozen", False))
-IS_INSTALLED = os.path.isfile(os.path.join(BUNDLE_DIR, "release-version.txt"))
+VERSION_FILE = Path(BUNDLE_DIR) / "release-version.txt"
+IS_INSTALLED = VERSION_FILE.is_file()
+if not IS_INSTALLED:
+    VERSION_FILE = Path(BUNDLE_DIR).parent / "VERSION"
+VERSION = VERSION_FILE.read_text(encoding="ascii").strip() if VERSION_FILE.is_file() else "2.0.4"
 APP_FOLDER = "RiskPlus"
 #: Read-only resources copied out of the executable on first use.
 RESOURCES = ("data", "assets", "mechanics.json")
