@@ -15,6 +15,11 @@ sources = ["src/gestionplus"]
 requires = ["toga-android==0.5.5"]
 android_abis = ["arm64-v8a", "x86_64"]
 min_os_version = "24"
+build_gradle_dependencies = [
+  "androidx.constraintlayout:constraintlayout:2.2.1",
+  "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0",
+  "androidx.webkit:webkit:1.15.0",
+]
 build_gradle_extra_content = 'chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview")'
 
 [tool.briefcase.app.gestionplus.iOS]
