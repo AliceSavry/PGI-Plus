@@ -27,12 +27,14 @@ jobs:
           set -euo pipefail
           device=$(xcrun simctl list devices available --json | jq -er '[.devices[][] | select(.isAvailable and (.name | startswith("iPad")))][0].udid')
           briefcase create iOS --no-input
-          project=$(find build/gestionplus/ios/xcode -type d -name '*.xcodeproj' -print -quit)
+          projects=(build/gestionplus/ios/xcode/*.xcodeproj)
+          test "${#projects[@]}" -eq 1
+          project="${projects[0]}"
           test -d "$project"
           scheme=$(xcodebuild -list -json -project "$project" | jq -er '.project.schemes[0]')
           xcodebuild -project "$project" -scheme "$scheme" -configuration Debug \
             -sdk iphonesimulator -destination "id=$device" -derivedDataPath build/iPad \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
           printf 'IPAD_SIMULATOR=%s\n' "$device" >> "$GITHUB_ENV"
       - name: Ouvrir l’application dans le simulateur iPad
         run: |
