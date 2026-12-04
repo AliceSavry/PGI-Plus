@@ -3,14 +3,19 @@ package fr.pgiplus.riskplus;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.WindowInsets;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
@@ -41,13 +46,20 @@ public class MainActivity extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
-        web.getSettings().setBlockNetworkLoads(true);
-        web.setOnApplyWindowInsetsListener((view, insets) -> {
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(Color.rgb(20, 38, 61));
+        container.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        container.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets edges = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
+            } else {
+                view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
             return insets;
         });
-        setContentView(web);
+        setContentView(container);
         WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
         web.setWebViewClient(new WebViewClient() {
@@ -62,6 +74,12 @@ public class MainActivity extends Activity {
                 WebResourceResponse resource = assets.shouldInterceptRequest(request.getUrl());
                 if (resource != null) {
                     if (request.getUrl().getPath().endsWith(".js")) resource.setMimeType("text/javascript");
+                    if (APP.equals(request.getUrl().toString())) {
+                        resource.setResponseHeaders(Collections.singletonMap("Content-Security-Policy",
+                            "default-src 'self'; connect-src 'none'; script-src 'self'; "
+                          + "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                          + "object-src 'none'; base-uri 'none'; frame-src 'none'"));
+                    }
                     return resource;
                 }
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
