@@ -1,6 +1,10 @@
-const { app, BrowserWindow, Menu, dialog, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createUpdateCheck } = require('./updates.cjs');
+
+const checkForUpdates = createUpdateCheck({ app, dialog, net, shell });
+const updateInterval = 12 * 60 * 60 * 1000;
 
 const scheme = 'projet-plus';
 const host = 'espace';
@@ -61,7 +65,12 @@ const windowOptions = {
   title: 'Projet Plus',
   icon,
   backgroundColor: '#ffffff',
-  webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  webPreferences: {
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+    preload: path.join(__dirname, 'preload.cjs'),
+  },
 };
 
 app.on('web-contents-created', (_event, contents) => {
@@ -80,6 +89,9 @@ app.on('web-contents-created', (_event, contents) => {
 async function openWorkspace() {
   const window = new BrowserWindow(windowOptions);
   await window.loadURL(workspace);
+  setTimeout(() => {
+    void checkForUpdates(window).catch(console.error);
+  }, 1500).unref();
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -93,6 +105,11 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     protocol.handle(scheme, serveWorkspace);
+    ipcMain.handle('projet-plus:check-updates', (event) => {
+      const frame = event.senderFrame;
+      if (!frame || frame !== event.sender.mainFrame || frame.url.split('#', 1)[0] !== workspace) return;
+      return checkForUpdates(BrowserWindow.fromWebContents(event.sender), true);
+    });
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
       callback(details.isMainFrame && allowPermission(permission, details.requestingUrl));
     });
@@ -117,6 +134,10 @@ if (!app.requestSingleInstanceLock()) {
       ] },
     ]) : null);
     await openWorkspace();
+    setInterval(() => {
+      const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      void checkForUpdates(window).catch(console.error);
+    }, updateInterval).unref();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) void openWorkspace().catch(showStartupError);
     });

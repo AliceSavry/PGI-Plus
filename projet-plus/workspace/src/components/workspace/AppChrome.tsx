@@ -4,6 +4,12 @@ import { useEffect, useState } from "react";
 import type { ViewId } from "./workspace-context";
 import { WIcon } from "./ws-icons";
 
+declare global {
+  interface Window {
+    projetPlus?: { checkForUpdates: () => Promise<void> };
+  }
+}
+
 type MenuEntry =
   | {
       label: string;
@@ -232,6 +238,19 @@ export function AppChrome({
     ],
     aide: [
       { label: "Aide et raccourcis", icon: "info", shortcut: "?", onClick: onHelp },
+      {
+        label: "Vérifier les mises à jour…",
+        icon: "refresh",
+        onClick: () => {
+          if (!window.projetPlus) {
+            window.open("https://alicesavry.github.io/PGI-Plus/#projet-plus", "_blank", "noopener");
+            return;
+          }
+          void window.projetPlus.checkForUpdates().catch(() => {
+            onNotify("Impossible de vérifier les mises à jour.");
+          });
+        },
+      },
       { label: "À propos de Projet Plus", icon: "sparkles", onClick: () => setAboutOpen(true) },
     ],
   };

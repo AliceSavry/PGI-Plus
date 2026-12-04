@@ -1,6 +1,6 @@
 {
   "name": "projet-plus",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "private": true,
   "description": "Espace de gestion de projet hors connexion",
   "author": "PGI Plus",
@@ -8,7 +8,7 @@
   "scripts": {
     "build:interface": "npm --prefix workspace run build",
     "start": "electron .",
-    "test": "node --check main.cjs"
+    "test": "node --check main.cjs && node --check preload.cjs && node --test updates.test.cjs"
   },
   "devDependencies": {
     "electron": "45.6.1",
@@ -17,7 +17,7 @@
   "build": {
     "appId": "fr.projetplus.app",
     "productName": "Projet Plus",
-    "files": ["main.cjs"],
+    "files": ["main.cjs", "preload.cjs", "updates.cjs"],
     "extraResources": [
       { "from": "workspace/out", "to": "workspace" },
       { "from": "build/icon.png", "to": "workspace/icon.png" }
