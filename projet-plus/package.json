@@ -1,6 +1,6 @@
 {
   "name": "projet-plus",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "private": true,
   "description": "Espace de gestion de projet hors connexion",
   "author": "PGI Plus",
@@ -32,7 +32,7 @@
       "minimumSystemVersion": "13.0",
       "category": "public.app-category.productivity"
     },
-    "win": { "target": "msi", "signAndEditExecutable": false },
+    "win": { "target": "msi", "icon": "build/icon.ico", "signExecutable": false },
     "msi": {
       "artifactName": "ProjetPlus-Windows-x64.msi",
       "perMachine": false,

@@ -353,7 +353,7 @@ class App:
             fill=ORANGE,
             outline="",
         )
-        logo.create_text(18, 18, text="RP", font=(theme.SEMI, 12), fill="#ffffff")
+        logo.create_text(18, 18, text="R+", font=(theme.SEMI, 12), fill="#ffffff")
 
         name = tk.Frame(left, bg=TOPBAR)
         name.pack(side="left", padx=(9, 10))
@@ -1755,6 +1755,11 @@ def run(screenshot: str | None = None, start_page: str | None = None, start_duer
         except Exception:
             pass
     root = tk.Tk()
+    try:
+        image = tk.PhotoImage(master=root, file=os.path.join(os.path.dirname(__file__), "assets", "icon.png"))
+        root.iconphoto(True, image if sys.platform == "darwin" else image.subsample(8))
+    except tk.TclError:
+        pass
     if screenshot:
         root.withdraw()
     app = App(root, screenshot=screenshot, start_page=start_page, start_duerp_tab=start_duerp_tab)

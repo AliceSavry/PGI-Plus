@@ -393,6 +393,9 @@ def _gc_context_menu(self, event, book_id):
     menu.add_separator()
     menu.add_command(label="Exporter en .xlsx…",
                      command=lambda: self._gc_export_book(book_id))
+    if _gc_can_update_clients(self, book):
+        menu.add_command(label="Mettre à jour la base clients…",
+                         command=lambda: self._gc_update_clients_dialog(book_id))
     if (book.get("source") or {}).get("type") == "database":
         menu.add_command(label="Actualiser depuis le dossier",
                          command=lambda: self._gc_refresh_database(book_id))
@@ -442,6 +445,13 @@ def _gc_build_editor(self, card):
     self.gc_saved_label.pack(side="left", padx=4)
     right = tk.Frame(top, bg=UI.CARD)
     right.pack(side="right")
+    # Le bouton qui manquait : écrire dans le dossier les fiches clients
+    # modifiées dans la feuille, au lieu de seulement enregistrer le classeur.
+    if _gc_can_update_clients(self, book):
+        ttk.Button(right, text="Mettre à jour la base",
+                   style="Accent.TButton",
+                   command=lambda: self._gc_update_clients_dialog(book.get("id"))).pack(
+            side="left", padx=(2, 5))
     if (book.get("source") or {}).get("type") == "database":
         ttk.Button(right, text="Actualiser", style="Ghost.TButton",
                    command=lambda: self._gc_refresh_database(book.get("id"))).pack(
@@ -484,6 +494,10 @@ def _gc_build_editor(self, card):
                                    font=_f(8, True))
     self.gc_name_entry.pack(side="left", padx=(0, 6), pady=3)
     self.gc_name_entry.bind("<Return>", self._gc_name_commit)
+    # Saisie directe : le bouton ouvre le même éditeur que la frappe et le
+    # double-clic, pour que la cellule ne semble jamais en lecture seule.
+    ttk.Button(bar, text="Saisir…", width=8, style="Ghost.TButton",
+               command=lambda: self._gc_start_edit()).pack(side="left", padx=(0, 6))
     tk.Label(bar, text="fx", bg=UI.CARD_ALT, fg=UI.ORANGE_DARK,
              font=_f(10, True)).pack(side="left", padx=(2, 3))
     self.gc_formula_var = tk.StringVar()
@@ -519,7 +533,8 @@ def _gc_build_editor(self, card):
     self.gc_foot = tk.Label(foot, text="", bg=UI.CARD, fg=UI.MUTED,
                             font=_f(7), anchor="w")
     self.gc_foot.pack(side="left", fill="x", expand=True)
-    tk.Label(foot, text="Ctrl+S enregistrer · Ctrl+Z annuler · F2 modifier",
+    tk.Label(foot, text=("Tapez directement dans une cellule · double-clic ou "
+                         "F2 pour modifier · Ctrl+S enregistrer"),
              bg=UI.CARD, fg="#93A3B4", font=_f(7)).pack(side="right")
     actions = tk.Frame(footer_host, bg=UI.CARD)
     actions.pack(fill="x", padx=8, pady=(0, 6))
@@ -1332,7 +1347,11 @@ def _gc_cell_box_on_canvas(self, row, col):
         height = canvas.winfo_height()
     except tk.TclError:
         return None
-    first, count = _gc_visible_rows(self, height)
+    # Une fenêtre pas encore affichée (ou réduite) renvoie 1 : on garde la
+    # saisie utilisable avec la même surface de repli que le dessin.
+    if height <= 1:
+        height = 500
+    first, count = _gc_visible_rows(self, sheet, height)
     if row < first or row >= first + count:
         return None
     y = HEADER_H + (row - 1) * ROW_H - getattr(self, "_gc_scroll_y", 0)
@@ -2481,6 +2500,230 @@ def _gc_delete_book(self, book_id=None):
     self._gc_state["sheet"] = None
     _gc_refresh_library(self)
     self._render_content()
+
+
+def _gc_table_from_sheet(self, book, sheet=None):
+    """Titres et lignes saisies dans une feuille, prêts pour l'import clients.
+
+    La première ligne qui contient au moins deux cellules est l'en-tête ; les
+    formules sont lues avec leur valeur calculée, le reste avec la valeur
+    saisie (les pourcentages et les nombres restent numériques).
+    """
+    if sheet is None:
+        sheet = _gc_sheet(self)
+    if not book or not sheet:
+        return [], []
+    name = None
+    for sheet_name, candidate in (book.get("sheets") or {}).items():
+        if candidate is sheet:
+            name = sheet_name
+            break
+    values = gc.compute_sheet(book, name) if name else {}
+    first, col1, last, col2 = gc.used_range(sheet)
+    header_row = None
+    for row in range(first, last + 1):
+        filled = 0
+        for col in range(col1, col2 + 1):
+            if str(gc.get_raw(sheet, gc.cell_ref(row, col)) or "").strip():
+                filled += 1
+        if filled >= 2:
+            header_row = row
+            break
+    if header_row is None:
+        return [], []
+    headers = []
+    for col in range(col1, col2 + 1):
+        label = str(gc.get_raw(sheet, gc.cell_ref(header_row, col)) or "").strip()
+        headers.append(label or "Colonne %d" % (col - col1 + 1))
+    rows = []
+    for row in range(header_row + 1, last + 1):
+        line = []
+        for col in range(col1, col2 + 1):
+            ref = gc.cell_ref(row, col)
+            raw = gc.get_raw(sheet, ref)
+            if gc.is_formula(raw):
+                raw = gc.display_value(values.get(ref),
+                                       gc.style_of(sheet, ref))
+            line.append(raw)
+        if any(str(value or "").strip() for value in line):
+            rows.append(line)
+    return headers, rows
+
+
+def _gc_clients_sheet(self, book=None):
+    """Feuille clients du classeur ouvert (ou celle qui y ressemble)."""
+    import client_import as ci
+    book = book or _gc_book(self)
+    if not book:
+        return None
+    current = _gc_sheet(self)
+    sheets = []
+    if current is not None:
+        sheets.append(current)
+    for name in book.get("sheet_order") or []:
+        candidate = gc.sheet(book, name)
+        if candidate is not None and candidate is not current:
+            sheets.append(candidate)
+    fallback = None
+    for candidate in sheets:
+        headers, rows = _gc_table_from_sheet(self, book, candidate)
+        if ci.looks_like_client_table(headers):
+            if fallback is None:
+                fallback = candidate
+            for name, item in (book.get("sheets") or {}).items():
+                if item is candidate and "client" in str(name).casefold():
+                    return candidate
+    return fallback
+
+
+def _gc_can_update_clients(self, book=None):
+    try:
+        return _gc_clients_sheet(self, book) is not None
+    except Exception:
+        return False
+
+
+def _gc_client_preview(self, book=None, sheet=None):
+    """Aperçu de la mise à jour des fiches clients depuis la feuille."""
+    import client_import as ci
+    book = book or _gc_book(self)
+    sheet = sheet or _gc_clients_sheet(self, book)
+    if book is None or sheet is None:
+        return None, ("Aucune feuille de clients n'est reconnue dans ce "
+                      "classeur. La première ligne doit contenir les titres "
+                      "(Code, Nom, Ville…).")
+    headers, rows = _gc_table_from_sheet(self, book, sheet)
+    mapping = ci.guess_mapping(headers)
+    if "name" not in mapping.values():
+        return None, ("La colonne du nom ou de la raison sociale n'a pas été "
+                      "reconnue. Ajoutez un titre « Nom » sur la première "
+                      "ligne, puis réessayez.")
+    if not rows:
+        return None, "La feuille ne contient aucune ligne de clients."
+    preview = ci.build_preview(self.dossier, headers, rows, mapping,
+                               {"policy": "update"})
+    return preview, ""
+
+
+def _gc_apply_client_preview(self, book, preview):
+    """Écrit les fiches modifiées dans le dossier et enregistre le classeur."""
+    import client_import as ci
+    result = ci.apply_preview(self.dossier, preview)
+    self.dossier.save()
+    book["last_clients_update"] = dt.datetime.now().isoformat(timespec="seconds")
+    try:
+        gc.save(self.dossier, book)
+    except Exception:
+        pass
+    return result
+
+
+def _gc_update_clients_dialog(self, book_id=None):
+    """Bouton « Mettre à jour la base » : aperçu puis écriture des clients."""
+    book = gc.get(self.dossier, book_id or self._gc_state.get("book_id"))
+    if not book:
+        return
+    preview, error = _gc_client_preview(self, book)
+    if preview is None:
+        messagebox.showwarning("Mettre à jour la base clients", error,
+                               parent=self.root)
+        return
+    summary = preview.get("summary") or {}
+    actions = {"create": "Créer", "update": "Mettre à jour",
+               "skip": "Ignorer", "error": "Erreur"}
+    win = tk.Toplevel(self.root)
+    win.title("Mettre à jour la base clients")
+    win.configure(bg=UI.BG)
+    win.transient(self.root)
+    win.grab_set()
+    tk.Label(win, text="Mettre à jour la base clients", bg=UI.BG, fg=UI.TEXT,
+             font=_f(14, True)).pack(anchor="w", padx=18, pady=(16, 2))
+    tk.Label(win, text=("Les lignes de la feuille « Clients » vont créer ou "
+                        "mettre à jour les fiches du dossier. Rien n'est écrit "
+                        "avant la confirmation ci-dessous."),
+             bg=UI.BG, fg=UI.MUTED, font=_f(8), wraplength=660,
+             justify="left").pack(anchor="w", padx=18)
+    kpis = tk.Frame(win, bg=UI.BG)
+    kpis.pack(fill="x", padx=18, pady=(10, 4))
+    for label, value, color in (
+            ("Lignes", summary.get("rows", 0), UI.BLUE),
+            ("Nouvelles", summary.get("new", 0), UI.GREEN),
+            ("Mises à jour", summary.get("updates", 0), UI.ORANGE_DARK),
+            ("Erreurs", summary.get("errors", 0), UI.RED)):
+        box = UI.card(kpis)
+        box.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Label(box, text=str(value), bg=UI.CARD, fg=color,
+                 font=_f(17, True)).pack(anchor="w", padx=10, pady=(6, 0))
+        tk.Label(box, text=label, bg=UI.CARD, fg=UI.MUTED,
+                 font=_f(7)).pack(anchor="w", padx=10, pady=(0, 6))
+    card = UI.card(win)
+    card.pack(fill="both", expand=True, padx=18, pady=(4, 8))
+    holder = UI.ScrollFrame(card, bg=UI.CARD, pad=0)
+    holder.pack(fill="both", expand=True, padx=6, pady=6)
+    shown = 0
+    for entry in preview.get("entries") or []:
+        if entry.get("action") == "skip" and shown >= 6:
+            continue
+        row = tk.Frame(holder.body, bg=UI.CARD)
+        row.pack(fill="x", padx=2, pady=1)
+        color = {"create": UI.GREEN, "update": UI.ORANGE_DARK,
+                 "error": UI.RED}.get(entry.get("action"), UI.MUTED)
+        tk.Label(row, text=actions.get(entry.get("action"), ""), bg=UI.CARD,
+                 fg=color, font=_f(8, True), width=13, anchor="w").pack(side="left")
+        tk.Label(row, text=str(entry.get("code") or "—"), bg=UI.CARD,
+                 fg=UI.TEXT, font=_f(8, True), width=12, anchor="w").pack(side="left")
+        tk.Label(row, text=_elide(entry.get("name") or "", 44), bg=UI.CARD,
+                 fg=UI.TEXT, font=_f(8), anchor="w").pack(side="left")
+        if entry.get("errors"):
+            tk.Label(row, text=_elide(" · ".join(entry["errors"]), 52),
+                     bg=UI.CARD, fg=UI.RED, font=_f(7), anchor="w").pack(
+                side="left", padx=6)
+        shown += 1
+        if shown >= 24:
+            break
+    if not shown:
+        tk.Label(holder.body, text="Aucune ligne à mettre à jour.",
+                 bg=UI.CARD, fg=UI.MUTED, font=_f(9)).pack(anchor="w", padx=8, pady=10)
+    warnings = []
+    for entry in preview.get("entries") or []:
+        warnings.extend(entry.get("warnings") or [])
+    if warnings:
+        tk.Label(win, text=_elide(" · ".join(warnings), 180), bg=UI.BG,
+                 fg=UI.ORANGE_DARK, font=_f(7), wraplength=680,
+                 justify="left").pack(anchor="w", padx=18)
+    accept = tk.BooleanVar(value=False)
+    actions_row = tk.Frame(win, bg=UI.BG)
+    actions_row.pack(fill="x", padx=18, pady=(4, 14))
+    button = ttk.Button(actions_row, text="Mettre à jour la base",
+                        style="Accent.TButton", state="disabled")
+
+    def toggle():
+        button.configure(state="normal" if accept.get() else "disabled")
+
+    ttk.Checkbutton(actions_row, variable=accept, command=toggle,
+                    text="Je confirme la mise à jour des fiches clients").pack(
+        side="left")
+
+    def apply():
+        result = _gc_apply_client_preview(self, book, preview)
+        win.destroy()
+        message = ("%d fiche(s) créée(s) · %d mise(s) à jour · %d échec(s)."
+                   % (result.get("created", 0), result.get("updated", 0),
+                      result.get("failed", 0)))
+        self._gc_toast(message)
+        if hasattr(self, "gc_saved_label"):
+            self.gc_saved_label.configure(text="Base à jour", fg=UI.GREEN)
+        _gc_draw(self)
+
+    button.configure(command=apply)
+    button.pack(side="right")
+    ttk.Button(actions_row, text="Annuler", style="Ghost.TButton",
+               command=win.destroy).pack(side="right", padx=8)
+    useful = summary.get("new", 0) + summary.get("updates", 0)
+    if not useful:
+        button.configure(state="disabled",
+                         text="Aucune fiche à mettre à jour")
+    self._center(win, 760, 560)
 
 
 def _gc_database_dialog(self):

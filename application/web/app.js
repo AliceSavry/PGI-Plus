@@ -1137,6 +1137,178 @@
   /* ------------------------------------------------------------------ */
   /* tiers                                                               */
   /* ------------------------------------------------------------------ */
+  function openClientImport() {
+    closeModal();
+    modal({
+      title: "Importer des clients",
+      subtitle: "Excel, CSV, Notion ou copier-coller — correspondance des colonnes et contrôle des doublons",
+      wide: true,
+      body: `
+        <div class="form-section">
+          <h3>1 · Coller la liste</h3>
+          <p class="small muted">Sélectionnez les lignes dans Excel, Notion ou GridCraft, copiez-les, puis collez-les ici. Les colonnes peuvent être séparées par une tabulation, un point-virgule ou une virgule. Rien n'est enregistré avant votre confirmation.</p>
+          <textarea id="ci-text" rows="8" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder="Code;Nom;Adresse;Code postal;Ville;E-mail;Téléphone"></textarea>
+          <div style="display:flex;gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <label class="checkline"><input type="checkbox" id="ci-header" checked> La première ligne contient les titres</label>
+            <button class="secondary-button" id="ci-example">Voir un exemple</button>
+            <span class="small muted" id="ci-source">Collez vos lignes, puis cliquez sur « Analyser ».</span>
+          </div>
+        </div>
+        <div id="ci-result"></div>`,
+      footer: `<button class="secondary-button" id="ci-close">Fermer</button>
+               <button class="primary-button" id="ci-analyze">Analyser</button>`,
+    });
+    const importState = { headers: [], mapping: {}, preview: null, text: "" };
+    const importFooter = $(".modal-foot", $("#modal-root"));
+    const exampleRows = [
+      ["Code client", "Nom ou raison sociale", "Prénom du contact", "Adresse", "Code postal", "Ville", "E-mail", "Téléphone", "SIRET"],
+      ["CLI900", "Atelier des Lilas", "Claire", "12 rue des Tilleuls", "44000", "Nantes", "contact@atelier-des-lilas.example", "02 40 00 00 00", "73282932000074"],
+      ["CLI901", "Studio Mistral", "Lucas", "8 avenue du Port", "13002", "Marseille", "lucas@studio-mistral.example", "04 91 00 00 00", ""],
+    ];
+    $("#ci-close").onclick = closeModal;
+    $("#ci-example").onclick = () => {
+      $("#ci-text").value = exampleRows.map(row => row.join(";")).join("\n");
+      $("#ci-source").textContent = "Exemple chargé : cliquez sur « Analyser ».";
+    };
+    $("#ci-analyze").onclick = () => loadPreview(true);
+
+    function currentOptions() {
+      return {
+        policy: $("#ci-policy") ? $("#ci-policy").value : "skip",
+        prospects: $("#ci-prospects") ? $("#ci-prospects").checked : false,
+        private_individual: $("#ci-private") ? $("#ci-private").checked : false,
+      };
+    }
+
+    async function loadPreview(first) {
+      const text = $("#ci-text").value.trim();
+      if (!text) {
+        toast("Collez d'abord les lignes de votre liste de clients.", "error");
+        return;
+      }
+      const options = currentOptions();
+      const body = {
+        text,
+        has_header: $("#ci-header").checked,
+        policy: options.policy,
+        prospects: options.prospects,
+        private_individual: options.private_individual,
+      };
+      if (!first) body.mapping = importState.mapping;
+      $("#ci-source").textContent = "Analyse en cours…";
+      try {
+        const payload = await api("/api/partners/import/preview", { method: "POST", body });
+        importState.text = text;
+        importState.headers = payload.headers || [];
+        importState.mapping = payload.mapping || {};
+        importState.preview = payload;
+        renderImportPreview(payload);
+        $("#ci-source").textContent = `${(payload.summary || {}).rows || 0} ligne(s) lue(s) · séparateur ${payload.delimiter === "\t" ? "tabulation" : payload.delimiter}`;
+      } catch (error) {
+        $("#ci-source").textContent = error.message;
+        toast(error.message, "error");
+      }
+    }
+
+    function renderImportPreview(payload) {
+      const summary = payload.summary || {};
+      const fields = payload.fields || [];
+      const optionsFor = selected => fields.map(field =>
+        `<option value="${esc(field.key)}" ${field.key === selected ? "selected" : ""}>${esc(field.label)}</option>`).join("");
+      const mappingRows = (payload.headers || []).map((header, index) => {
+        const selected = (payload.mapping || {})[String(index)] || "";
+        const sample = ((payload.sample || [])[0] || [])[index] || "";
+        return `<tr>
+          <td><b>Colonne ${index + 1} · ${esc(header || "(sans titre)")}</b><span class="sub">Exemple : ${esc(String(sample).slice(0, 70) || "(vide)")}</span></td>
+          <td><select data-ci-map="${index}" style="min-width:230px">
+            <option value="" ${selected ? "" : "selected"}>Ignorer</option>
+            ${optionsFor(selected)}
+          </select></td>
+        </tr>`;
+      }).join("");
+      const duplicates = (payload.entries || []).filter(entry => (entry.duplicates || []).length);
+      const errors = (payload.entries || []).filter(entry => (entry.errors || []).length || (entry.warnings || []).length);
+      const duplicateRows = duplicates.map(entry => `<tr>
+        <td>${entry.row}</td><td>${esc(entry.name || "")}</td>
+        <td>${esc((entry.duplicates[0] || {}).name || "")} (${esc((entry.duplicates[0] || {}).partner_id || "")})</td>
+        <td>${esc(entry.duplicate_kind || "")}</td>
+        <td>${entry.action === "update" ? "Mise à jour" : entry.action === "skip" ? "Ignorée" : "Nouvelle fiche (forcée)"}</td>
+      </tr>`).join("");
+      const errorRows = errors.map(entry => `<tr>
+        <td>${entry.row}</td><td>${esc(entry.name || "")}</td>
+        <td>${esc([...(entry.errors || []), ...(entry.warnings || [])].join(" "))}</td>
+      </tr>`).join("");
+      const count = Number(summary.new || 0) + Number(summary.updates || 0);
+      const policyOptions = (payload.policies || []).map(policy =>
+        `<option value="${esc(policy.key)}" ${policy.key === currentOptions().policy ? "selected" : ""}>${esc(policy.label)}</option>`).join("");
+      $("#ci-result").innerHTML = `
+        <div class="form-section" style="margin-top:14px">
+          <h3>2 · Associer les colonnes</h3>
+          <p class="small muted">Choisissez « Ignorer » pour ne pas reprendre une colonne. Le nom ou la raison sociale est obligatoire.</p>
+          <div class="table-wrap"><table class="data-table"><tbody>${mappingRows}</tbody></table></div>
+          <div class="form-row" style="margin-top:10px;align-items:center;gap:12px;flex-wrap:wrap">
+            <label class="checkline">Doublons <select id="ci-policy" style="min-width:220px">${policyOptions}</select></label>
+            <label class="checkline"><input type="checkbox" id="ci-prospects"> Créer les nouvelles fiches en prospect</label>
+            <label class="checkline"><input type="checkbox" id="ci-private"> Fiches de particuliers (sans contrôle SIRET)</label>
+          </div>
+        </div>
+        <div class="form-section" style="margin-top:12px">
+          <h3>3 · Vérification</h3>
+          <p><b>${summary.rows || 0} ligne(s) lue(s) · ${summary.new || 0} nouvelle(s) fiche(s) · ${summary.updates || 0} mise(s) à jour · ${summary.skipped || 0} ignorée(s) · ${summary.errors || 0} en erreur</b></p>
+          ${(payload.warnings || []).length ? `<p class="small" style="color:#a8641f">${esc(payload.warnings.join(" · "))}</p>` : ""}
+          ${payload.fatal ? `<p class="small" style="color:#b5483b">${esc(payload.warnings.join(" "))}</p>` : ""}
+          ${duplicateRows ? `<h4>Doublons détectés</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>Ligne</th><th>Nom importé</th><th>Fiche existante</th><th>Ressemblance</th><th>Traitement</th></tr></thead><tbody>${duplicateRows}</tbody></table></div>` : ""}
+          ${errorRows ? `<h4>Lignes ignorées ou à corriger</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>Ligne</th><th>Nom</th><th>Raison</th></tr></thead><tbody>${errorRows}</tbody></table></div>` : ""}
+          <p class="small muted" style="margin-top:10px">Cochez l'avertissement dans la barre du bas pour activer l'import. Rien n'est écrit avant ce geste.</p>
+        </div>`;
+      importFooter.innerHTML = `
+        <label class="checkline left" style="font-size:11.5px"><input type="checkbox" id="ci-accept"> J'ai lu l'avertissement et je confirme l'import (${count} fiche(s))</label>
+        <button class="secondary-button" id="ci-recheck">Vérifier à nouveau</button>
+        <button class="secondary-button" id="ci-close-bottom">Fermer</button>
+        <button class="primary-button" id="ci-import" disabled>Importer ${count} fiche(s)</button>`;
+      $$("[data-ci-map]").forEach(select => {
+        select.addEventListener("change", () => {
+          importState.mapping[String(select.dataset.ciMap)] = select.value;
+        });
+      });
+      $("#ci-close-bottom").onclick = closeModal;
+      $("#ci-recheck").onclick = () => loadPreview(false);
+      $("#ci-policy").onchange = () => loadPreview(false);
+      $("#ci-prospects").onchange = () => loadPreview(false);
+      $("#ci-private").onchange = () => loadPreview(false);
+      $("#ci-accept").onchange = (event) => {
+        $("#ci-import").disabled = !event.target.checked || count <= 0;
+      };
+      $("#ci-import").onclick = async () => {
+        if (!$("#ci-accept").checked) {
+          toast("Cochez l'avertissement avant d'importer.", "error");
+          return;
+        }
+        const options = currentOptions();
+        try {
+          const response = await api("/api/partners/import/apply", {
+            method: "POST",
+            body: {
+              text: importState.text,
+              has_header: $("#ci-header").checked,
+              mapping: importState.mapping,
+              policy: options.policy,
+              prospects: options.prospects,
+              private_individual: options.private_individual,
+              confirmed: true,
+            },
+          });
+          const result = response.result || {};
+          toast(result.message || "Import terminé.");
+          closeModal();
+          renderPartners("customer");
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      };
+    }
+  }
+
   async function renderPartners(kind) {
     setLoading(true);
     try {
@@ -1154,6 +1326,7 @@
             <p>${kind === "customer" ? "Fiches clients, prospects et conditions commerciales" : "Fiches fournisseurs et conditions d'achat"}</p>
           </div>
           <div class="page-actions">
+            ${kind === "customer" ? `<button class="secondary-button" id="import-partners">Importer une liste</button>` : ""}
             <button class="secondary-button" id="filter-partners">Filtres par champ</button>
             <button class="secondary-button" id="export-partners">Exporter Excel</button>
             <button class="primary-button" id="add-partner">+ ${kind === "customer" ? "Nouveau client" : "Nouveau fournisseur"}</button>
@@ -1268,6 +1441,9 @@
         };
       };
       $("#add-partner").addEventListener("click", () => openPartnerForm(null, kind));
+      if (kind === "customer") {
+        $("#import-partners").addEventListener("click", () => openClientImport());
+      }
       $("#export-partners").addEventListener("click", () => {
         window.location.href = "/api/export/xlsx?table=partners";
       });

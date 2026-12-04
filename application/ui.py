@@ -2475,11 +2475,13 @@ class GestionPlusApp:
                     ("Réserver plusieurs", "calendar", self.open_planning_bulk_form, "ghost"),
                     ("Facturer les sessions", "euro", self.open_planning_billing_dialog, "accent"),
                     ("Aujourd'hui", "calendar", self.planning_this_week, "ghost"),
+                    ("Importer un agenda", "download", self.import_planning_ics, "ghost"),
                     ("Synchroniser", "calendar", self.open_calendar_sync_dialog, "ghost"),
                     ("Exporter", "download", self.export_planning, "icon"),
                     ("Actualiser", "refresh", self.refresh, "icon")]
         if s == "customers":
             return [("Nouveau client", "plus", lambda: self.open_partner_form(kind="customer"), "accent"),
+                    ("Importer Excel / mettre à jour", "download", self.open_client_import_assistant, "ghost"),
                     ("Modifier", "pencil", self.edit_selected_partner, "icon"),
                     ("Archiver / réactiver", "box", self._archive_selected, "icon"),
                     ("Supprimer", "trash", self._list_delete, "icon"),
@@ -9250,13 +9252,14 @@ class GestionPlusApp:
                        "Les modifications faites dans l'agenda externe sont reprises "
                        "par UID. Un créneau déjà facturé n'est jamais modifié.")
         action_row(sync, "Importer un fichier .ics",
-                   "Relit un agenda exporté par Google, Outlook ou Apple, met à jour "
-                   "les créneaux connus et signale les événements non rattachés.",
+                   "Relit un agenda exporté par Google, Outlook ou Apple, puis "
+                   "ouvre l'assistant : vous choisissez le client et le produit "
+                   "de chaque événement avant l'import.",
                    "Choisir un fichier…", self.import_planning_ics)
         action_row(sync, "Importer une adresse .ics",
                    "Agenda Google publié (adresse secrète au format iCal), flux "
                    "Outlook ou CalDAV accessible en lecture : l'application "
-                   "télécharge l'agenda puis le fusionne.",
+                   "télécharge l'agenda, puis vous rattachez chaque événement.",
                    "Saisir l'adresse…", self._calendar_show_url_bar)
         action_row(sync, "Synchroniser un dossier partagé",
                    f"Déposez {calendar_sync.CALENDAR_FILE} dans un dossier Google "
@@ -9737,22 +9740,414 @@ class GestionPlusApp:
                                   "« Ajouter à Google Agenda ».")
         return path
 
+    def _close_planning_import(self, win):
+        try:
+            win.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            win.destroy()
+        except tk.TclError:
+            pass
+        self._planning_import_dialog = None
+
+    def open_planning_import_assistant(self, preview, source=""):
+        """Assistant d'import d'agenda : choisir client et produit.
+
+        Les événements sont lus mais rien n'est enregistré. Chaque ligne reçoit
+        un client et un produit/service ; les événements sans l'un des deux ne
+        sont pas importés. Le bouton « Importer » applique les choix.
+        """
+        candidates = list(preview.get("candidates") or [])
+        if not candidates:
+            self.toast("Aucun événement lisible dans cet agenda.", "info")
+            return None
+        existing = getattr(self, "_planning_import_dialog", None)
+        try:
+            if existing is not None and existing.winfo_exists():
+                existing.lift()
+                existing.focus_force()
+                return existing
+        except tk.TclError:
+            pass
+        win, body, footer = self._form_window(
+            "Importer un agenda",
+            "Choisissez le client et le produit de chaque événement avant "
+            "l'import",
+            1180, 820, "calendar", BLUE, modal=False)
+        self._planning_import_dialog = win
+        win.protocol("WM_DELETE_WINDOW",
+                     lambda: self._close_planning_import(win))
+
+        clients = self._planning_clients()
+        items = self._planning_items()
+        client_labels = [f"{row.get('id', '')} — {row.get('name', '')}"
+                         for row in clients]
+        item_labels = [f"{row.get('id', '')} — {row.get('caption', '')}"
+                       for row in items]
+        client_map = {label: row.get("id", "")
+                      for label, row in zip(client_labels, clients)}
+        item_map = {label: row.get("id", "")
+                    for label, row in zip(item_labels, items)}
+        client_by_id = {label.split(" — ", 1)[0]: label
+                        for label in client_labels}
+        item_by_id = {label.split(" — ", 1)[0]: label for label in item_labels}
+        state = {
+            "window": win, "preview": preview, "candidates": candidates,
+            "rows": [], "report": None, "source": source,
+        }
+        win._compta_planning_import = state
+
+        intro = tk.Frame(body, bg=BLUE_SOFT, highlightbackground="#C9DAFF",
+                         highlightthickness=1)
+        intro.pack(fill="x", pady=(0, 8))
+        head = tk.Frame(intro, bg=BLUE_SOFT)
+        head.pack(fill="x", padx=12, pady=8)
+        tk.Label(head, text=(
+            f"{len(candidates)} événement(s) lus depuis "
+            f"{source or preview.get('calendar_name') or 'l’agenda'}."),
+            bg=BLUE_SOFT, fg=NAVY, font=_font(9, True), anchor="w").pack(anchor="w")
+        tk.Label(head, text=(
+            "Rien n'est enregistré tant que vous n'avez pas cliqué sur "
+            "« Importer ». Un événement sans client ou sans produit est "
+            "ignoré : il reste dans votre agenda d'origine."),
+            bg=BLUE_SOFT, fg=NAVY, font=_font(8), anchor="w", justify="left",
+            wraplength=1080).pack(anchor="w", pady=(2, 0))
+        warnings = [str(note) for note in (preview.get("warnings") or []) if note]
+        if warnings:
+            tk.Label(head, text=" · ".join(warnings[:3]), bg=BLUE_SOFT,
+                     fg=ORANGE_DARK, font=_font(7), anchor="w", justify="left",
+                     wraplength=1080).pack(anchor="w", pady=(2, 0))
+
+        bulk = card(body)
+        bulk.pack(fill="x", pady=(0, 6))
+        bulk_inner = tk.Frame(bulk, bg=CARD)
+        bulk_inner.pack(fill="x", padx=12, pady=8)
+        tk.Label(bulk_inner, text="Rattacher plusieurs événements",
+                 bg=CARD, fg=TEXT, font=_font(9, True)).pack(anchor="w")
+        line1 = tk.Frame(bulk_inner, bg=CARD)
+        line1.pack(fill="x", pady=(4, 2))
+        tk.Label(line1, text="Client :", bg=CARD, fg=MUTED,
+                 font=_font(8)).pack(side="left")
+        bulk_client = tk.StringVar(value="— Choisir un client —")
+        client_box = ttk.Combobox(
+            line1, textvariable=bulk_client,
+            values=["— Choisir un client —"] + client_labels,
+            state="readonly", width=34, font=_font(8))
+        client_box.pack(side="left", padx=(4, 4))
+        ttk.Button(line1, text="Appliquer à tous", style="Ghost.TButton",
+                   command=lambda: bulk_client_all()).pack(side="left", padx=4)
+        line2 = tk.Frame(bulk_inner, bg=CARD)
+        line2.pack(fill="x", pady=(2, 0))
+        tk.Label(line2, text="Produit :", bg=CARD, fg=MUTED,
+                 font=_font(8)).pack(side="left")
+        bulk_item = tk.StringVar(value="— Choisir un produit —")
+        item_box = ttk.Combobox(
+            line2, textvariable=bulk_item,
+            values=["— Choisir un produit —"] + item_labels,
+            state="readonly", width=38, font=_font(8))
+        item_box.pack(side="left", padx=(4, 4))
+        ttk.Button(line2, text="Appliquer à tous", style="Ghost.TButton",
+                   command=lambda: bulk_item_all()).pack(side="left", padx=4)
+        ttk.Button(line2, text="Tout cocher", style="Ghost.TButton",
+                   command=lambda: set_all(True)).pack(side="right", padx=3)
+        ttk.Button(line2, text="Tout décocher", style="Ghost.TButton",
+                   command=lambda: set_all(False)).pack(side="right", padx=3)
+
+        list_card = card(body)
+        list_card.pack(fill="both", expand=True, pady=(0, 6))
+        list_head = tk.Frame(list_card, bg=CARD_ALT)
+        list_head.pack(fill="x")
+        tk.Label(list_head, text="Événement", bg=CARD_ALT, fg=MUTED,
+                 font=_font(8, True), width=40, anchor="w").pack(side="left",
+                                                                 padx=(38, 4),
+                                                                 pady=5)
+        tk.Label(list_head, text="Client", bg=CARD_ALT, fg=MUTED,
+                 font=_font(8, True), width=30, anchor="w").pack(side="left",
+                                                                 padx=4)
+        tk.Label(list_head, text="Produit / service", bg=CARD_ALT, fg=MUTED,
+                 font=_font(8, True), width=34, anchor="w").pack(side="left",
+                                                                 padx=4)
+        tk.Label(list_head, text="État", bg=CARD_ALT, fg=MUTED,
+                 font=_font(8, True), anchor="w").pack(side="left", padx=4)
+        scroll = ScrollFrame(list_card, bg=CARD)
+        scroll.pack(fill="both", expand=True, padx=4, pady=4)
+
+        rows = []
+        for index, candidate in enumerate(candidates):
+            row_bg = CARD if index % 2 == 0 else "#FBFCFE"
+            row = tk.Frame(scroll.body, bg=row_bg)
+            row.pack(fill="x", pady=1)
+            include = tk.BooleanVar(value=candidate.get("action") != "skip")
+            client_var = tk.StringVar(
+                value=client_by_id.get(str(candidate.get("client_id")), "")
+                or "— Choisir un client —")
+            item_var = tk.StringVar(
+                value=item_by_id.get(str(candidate.get("item_id")), "")
+                or "— Choisir un produit —")
+            check = ttk.Checkbutton(row, variable=include,
+                                    command=lambda: update_summary())
+            check.grid(row=0, column=0, padx=(6, 2), pady=4)
+            info = tk.Frame(row, bg=row_bg)
+            info.grid(row=0, column=1, sticky="w", padx=4)
+            when = f"{fr_date(candidate.get('date'))} · " \
+                   f"{candidate.get('start')}–{candidate.get('end')}"
+            tk.Label(info, text=when, bg=row_bg, fg=MUTED, font=_font(7),
+                     anchor="w").pack(anchor="w")
+            summary_text = str(candidate.get("summary") or "(sans titre)")
+            if len(summary_text) > 44:
+                summary_text = summary_text[:41] + "…"
+            tk.Label(info, text=summary_text, bg=row_bg, fg=TEXT,
+                     font=_font(8, True), anchor="w").pack(anchor="w")
+            cbox = ttk.Combobox(
+                row, textvariable=client_var,
+                values=["— Choisir un client —"] + client_labels,
+                state="readonly", width=30, font=_font(8))
+            cbox.grid(row=0, column=2, padx=4)
+            ibox = ttk.Combobox(
+                row, textvariable=item_var,
+                values=["— Choisir un produit —"] + item_labels,
+                state="readonly", width=34, font=_font(8))
+            ibox.grid(row=0, column=3, padx=4)
+            action = str(candidate.get("action") or "create")
+            if action == "skip":
+                status_text = "Ignoré"
+                status_color = MUTED
+                include.set(False)
+                check.configure(state="disabled")
+                cbox.configure(state="disabled")
+                ibox.configure(state="disabled")
+            elif candidate.get("locked"):
+                status_text = "Déjà facturé"
+                status_color = RED
+            elif candidate.get("existing"):
+                status_text = "Mise à jour"
+                status_color = BLUE
+            elif candidate.get("client_id") and candidate.get("item_id"):
+                status_text = "Nouveau"
+                status_color = GREEN
+            else:
+                status_text = "À rattacher"
+                status_color = ORANGE_DARK
+            status = tk.Label(row, text=status_text, bg=row_bg,
+                              fg=status_color, font=_font(7, True), anchor="w")
+            status.grid(row=0, column=4, padx=4, sticky="w")
+            if candidate.get("reason"):
+                status.configure(text=status_text + " · " + candidate["reason"],
+                                 wraplength=190, justify="left")
+            cbox.bind("<<ComboboxSelected>>", lambda event: update_summary())
+            ibox.bind("<<ComboboxSelected>>", lambda event: update_summary())
+            rows.append({
+                "candidate": candidate, "index": index, "include": include,
+                "client_var": client_var, "item_var": item_var,
+                "client_box": cbox, "item_box": ibox, "check": check,
+                "status": status,
+            })
+        state["rows"] = rows
+        state["client_map"] = client_map
+        state["item_map"] = item_map
+        state["client_by_id"] = client_by_id
+        state["item_by_id"] = item_by_id
+
+        def row_client_id(row):
+            label = row["client_var"].get()
+            if label.startswith("—"):
+                return ""
+            return client_map.get(label, "")
+
+        def row_item_id(row):
+            label = row["item_var"].get()
+            if label.startswith("—"):
+                return ""
+            return item_map.get(label, "")
+
+        def bulk_client_all():
+            label = bulk_client.get()
+            if label.startswith("—"):
+                self.toast("Choisissez d'abord un client à appliquer.",
+                           "info")
+                return
+            for row in rows:
+                if row["candidate"].get("action") != "skip":
+                    row["client_var"].set(label)
+            update_summary()
+
+        def bulk_item_all():
+            label = bulk_item.get()
+            if label.startswith("—"):
+                self.toast("Choisissez d'abord un produit à appliquer.",
+                           "info")
+                return
+            for row in rows:
+                if row["candidate"].get("action") != "skip":
+                    row["item_var"].set(label)
+            update_summary()
+
+        def set_all(value):
+            for row in rows:
+                if row["candidate"].get("action") != "skip":
+                    row["include"].set(bool(value))
+            update_summary()
+
+        summary_var = tk.StringVar(value="")
+        result_var = tk.StringVar(value="")
+        state["summary_var"] = summary_var
+        state["result_var"] = result_var
+
+        def counts():
+            create = update = missing = locked = skipped = 0
+            for row in rows:
+                candidate = row["candidate"]
+                if candidate.get("action") == "skip" or not row["include"].get():
+                    continue
+                if candidate.get("locked"):
+                    locked += 1
+                    continue
+                if not row_client_id(row) or not row_item_id(row):
+                    missing += 1
+                    continue
+                if candidate.get("existing"):
+                    update += 1
+                else:
+                    create += 1
+            return {"create": create, "update": update, "missing": missing,
+                    "locked": locked, "skipped": skipped}
+
+        def update_summary():
+            data = counts()
+            total = data["create"] + data["update"]
+            for row in rows:
+                candidate = row["candidate"]
+                if candidate.get("action") == "skip":
+                    continue
+                if candidate.get("locked"):
+                    text, color = "Déjà facturé", RED
+                elif candidate.get("existing"):
+                    text, color = "Mise à jour", BLUE
+                elif row_client_id(row) and row_item_id(row):
+                    text, color = "Nouveau", GREEN
+                else:
+                    text, color = "À rattacher", ORANGE_DARK
+                try:
+                    row["status"].configure(text=text, fg=color)
+                except tk.TclError:
+                    pass
+            parts = [f"{total} événement(s) prêt(s)",
+                     f"{data['create']} à créer", f"{data['update']} à mettre à jour"]
+            if data["missing"]:
+                parts.append(f"{data['missing']} sans client ou produit (ignoré(s))")
+            if data["locked"]:
+                parts.append(f"{data['locked']} déjà facturé(s)")
+            summary_var.set(" · ".join(parts))
+            try:
+                state["import_button"].configure(
+                    state="normal" if total else "disabled",
+                    text=(f"Importer {total} événement(s)" if total
+                          else "Aucun événement à importer"))
+            except (KeyError, tk.TclError):
+                pass
+            return data
+
+        def apply_import():
+            data = counts()
+            if data["create"] + data["update"] <= 0:
+                self.toast("Choisissez le client et le produit d'au moins un "
+                           "événement.", "info")
+                return
+            choices = []
+            for row in rows:
+                candidate = row["candidate"]
+                include = (bool(row["include"].get())
+                           and candidate.get("action") != "skip")
+                choices.append({
+                    "include": include,
+                    "client_id": row_client_id(row),
+                    "item_id": row_item_id(row),
+                })
+            report = self.dossier.planning_apply_import(candidates, choices)
+            state["report"] = report
+            text = (f"{report.get('created', 0)} créé(s) · "
+                    f"{report.get('updated', 0)} mis à jour · "
+                    f"{report.get('unchanged', 0)} inchangé(s) · "
+                    f"{report.get('skipped', 0)} ignoré(s) · "
+                    f"{report.get('locked', 0)} facturé(s) protégé(s)")
+            if report.get("errors"):
+                text += " · " + " ".join(report["errors"][:2])
+            result_var.set(text)
+            self.toast("Import d'agenda : " + text,
+                       "ok" if not report.get("errors") else "error")
+            self._planning_refresh()
+            try:
+                state["import_button"].configure(state="disabled",
+                                                 text="Import terminé")
+            except (KeyError, tk.TclError):
+                pass
+
+        state.update({
+            "update_summary": update_summary, "apply": apply_import,
+            "set_all": set_all,
+            "row_client_id": row_client_id, "row_item_id": row_item_id,
+            "bulk_client_all": bulk_client_all, "bulk_item_all": bulk_item_all,
+        })
+
+        tk.Label(footer, textvariable=summary_var, bg=CARD, fg=MUTED,
+                 font=_font(8), anchor="w").pack(side="left", padx=14)
+        ttk.Button(footer, text="Annuler", style="Ghost.TButton",
+                   command=lambda: self._close_planning_import(win)).pack(
+            side="right", padx=(4, 12), pady=10)
+        import_button = ttk.Button(footer, text="Importer",
+                                   style="Accent.TButton", state="disabled",
+                                   command=lambda: apply_import())
+        import_button.pack(side="right", padx=4, pady=10)
+        state["import_button"] = import_button
+        tk.Label(footer, textvariable=result_var, bg=CARD, fg=GREEN,
+                 font=_font(8, True), anchor="w").pack(side="right", padx=6)
+        update_summary()
+        return win
+
     def import_planning_ics(self, path=None):
+        """Choisit un agenda .ics puis ouvre l'assistant de rattachement."""
         try:
             if not path:
                 path = self._calendar_run(
-                    filedialog.askopenfilename, title="Importer un agenda (.ics)",
+                    filedialog.askopenfilename,
+                    title="Importer un agenda (.ics)",
                     filetypes=[("Agendas iCalendar", "*.ics *.ical *.ifb *.vcs"),
                                ("Tous les fichiers", "*.*")])
             if not path:
                 return None
-            report = self.dossier.planning_import_file(path)
-            self._after_calendar_report(report, f"Import de {os.path.basename(path)}")
-            return report
+            text = ""
+            last_error = None
+            for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+                try:
+                    with open(path, "r", encoding=encoding) as handle:
+                        text = handle.read()
+                    break
+                except UnicodeDecodeError as exc:
+                    last_error = exc
+            if not text:
+                raise ValueError(str(last_error or "Fichier illisible."))
+            preview = self.dossier.planning_import_candidates(
+                text, source=os.path.basename(path))
+            if not preview.get("candidates"):
+                self.toast("Aucun événement lisible dans cet agenda.", "info")
+                self._set_calendar_status(
+                    "Import d'agenda : aucun événement lisible.")
+                return preview
+            self._calendar_last_preview = preview
+            self._set_calendar_status(
+                f"{len(preview['candidates'])} événement(s) lus depuis "
+                f"{os.path.basename(path)} : choisissez les clients et les "
+                "produits dans la fenêtre d'import.")
+            self.open_planning_import_assistant(
+                preview, source=os.path.basename(path))
+            return preview
         except Exception as exc:
-            return self._calendar_error("Import d'agenda", exc)
+            self._calendar_error("Import d'agenda", exc)
+            return None
 
     def import_planning_url(self, url=None):
+        """Télécharge un agenda en ligne puis ouvre le même assistant."""
         try:
             if not url:
                 if self._calendar_window() is not None:
@@ -9764,8 +10159,6 @@ class GestionPlusApp:
                     prompt=("Adresse iCalendar (.ics) de l'agenda à lire.\n\n"
                             "Google Agenda → Paramètres → Intégrer l'agenda → "
                             "Adresse secrète au format iCal."))
-                # Bug de focus de Tk Aqua après simpledialog : on rend
-                # explicitement la main à la fenêtre principale.
                 try:
                     self.root.update_idletasks()
                     self.root.focus_force()
@@ -9773,11 +10166,28 @@ class GestionPlusApp:
                     pass
             if not url:
                 return None
-            report = self.dossier.planning_import_url(url)
-            self._after_calendar_report(report, "Import de l'agenda en ligne")
-            return report
+            fetched = self.dossier.planning_fetch_url(url)
+            if fetched.get("errors"):
+                report = {"events": 0, "updated": 0, "created": 0,
+                          "unchanged": 0, "skipped": 0, "locked": 0,
+                          "notes": [], "errors": fetched["errors"],
+                          "calendar_name": ""}
+                self._after_calendar_report(report, "Import de l'agenda en ligne")
+                return report
+            preview = self.dossier.planning_import_candidates(
+                fetched.get("text", ""), source=fetched.get("url", ""))
+            for note in reversed(fetched.get("notes") or []):
+                preview.setdefault("warnings", []).insert(0, note)
+            if not preview.get("candidates"):
+                self.toast("Aucun événement lisible dans cet agenda.", "info")
+                return preview
+            self._calendar_last_preview = preview
+            self.open_planning_import_assistant(preview,
+                                                source=fetched.get("url", ""))
+            return preview
         except Exception as exc:
-            return self._calendar_error("Import de l'agenda en ligne", exc)
+            self._calendar_error("Import de l'agenda en ligne", exc)
+            return None
 
     def sync_planning_folder(self, folder=None):
         try:
@@ -10769,6 +11179,893 @@ class GestionPlusApp:
         parent._compta_refresh_documents = refresh
         parent._compta_open_document_row = open_selected
         return tab, refresh
+
+    def _close_import_dialog(self, win):
+        job = getattr(win, "_form_fit_job", None)
+        if job:
+            try:
+                win.after_cancel(job)
+            except tk.TclError:
+                pass
+        try:
+            win.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            win.destroy()
+        except tk.TclError:
+            pass
+        self._client_import_dialog = None
+
+    def open_client_import_assistant(self):
+        """Assistant d'import des clients : fichier, collage et doublons.
+
+        Le parcours suit la demande du propriétaire : on dépose une liste
+        Excel / Notion / GridCraft, on associe chaque colonne à un champ de la
+        fiche client, on lit un avertissement puis on importe. Rien n'est écrit
+        avant la case cochée et le bouton « Importer ».
+        """
+        import client_import as ci
+
+        existing = getattr(self, "_client_import_dialog", None)
+        try:
+            if existing is not None and existing.winfo_exists():
+                existing.lift()
+                existing.focus_force()
+                return existing
+        except tk.TclError:
+            pass
+        win, body, footer = self._form_window(
+            "Importer des clients",
+            "Excel, CSV, Notion ou copier-coller — correspondance des colonnes "
+            "et contrôle des doublons",
+            1140, 820, "download", BLUE, modal=False)
+        self._client_import_dialog = win
+        win.protocol("WM_DELETE_WINDOW", lambda: self._close_import_dialog(win))
+
+        state = {
+            "window": win, "headers": [], "rows": [], "source": "",
+            "notes": [], "mapping": {}, "preview": None, "result": None,
+            "mapping_vars": [], "policy_var": tk.StringVar(value="update"),
+            "prospects_var": tk.BooleanVar(value=False),
+            "private_var": tk.BooleanVar(value=False),
+            "has_header_var": tk.BooleanVar(value=True),
+            "accept_var": tk.BooleanVar(value=False),
+            "last_paste": "", "last_path": "",
+            "sheets": [], "sheet_index": 1, "sheet_name": "",
+            "profiles": [], "profile_name": "",
+            "profile_var": tk.StringVar(value="Correspondance automatique"),
+            "profile_store": ci.profile_store_path(self.dossier),
+        }
+        win._compta_client_import = state
+
+        def cell_preview(value):
+            text = str(value or "").strip()
+            if len(text) > 58:
+                return text[:55] + "…"
+            return text or "(vide)"
+
+        def dossier_partner_name(partner_id):
+            partner = self.dossier.partner(partner_id) if partner_id else None
+            if not partner:
+                return ""
+            return f"{partner.get('name', '')} ({partner.get('id', '')})"
+
+        intro = tk.Frame(body, bg=BLUE_SOFT, highlightbackground="#C9DAFF",
+                         highlightthickness=1)
+        intro.pack(fill="x", pady=(0, 8))
+        tk.Label(intro, text=(
+            "Cette liste ne modifie rien tant que vous n'avez pas coché "
+            "l'avertissement et cliqué sur « Importer ». Les doublons sont "
+            "recherchés sur le code, le nom, l'e-mail et le SIRET, y compris "
+            "entre deux lignes du même fichier."),
+            bg=BLUE_SOFT, fg=NAVY, font=_font(8), wraplength=1050,
+            justify="left", anchor="w", padx=12, pady=8).pack(fill="x")
+
+        notebook = ScrollableNotebook(body)
+        notebook.pack(fill="both", expand=True, pady=(0, 6))
+        source_tab = tk.Frame(notebook, bg=BG)
+        notebook.add(source_tab, "1 · Source")
+        mapping_tab = tk.Frame(notebook, bg=BG)
+        notebook.add(mapping_tab, "2 · Colonnes")
+        check_tab = tk.Frame(notebook, bg=BG)
+        notebook.add(check_tab, "3 · Vérification")
+        state["notebook"] = notebook
+
+        plan = tk.Frame(source_tab, bg=BG)
+        plan.pack(fill="x")
+        step1 = card(plan)
+        step1.pack(fill="x", pady=(4, 6))
+        inner = tk.Frame(step1, bg=CARD)
+        inner.pack(fill="x", padx=14, pady=12)
+        tk.Label(inner, text="1 · Fichier Excel, CSV ou export Notion",
+                 bg=CARD, fg=TEXT, font=_font(10, True)).pack(anchor="w")
+        tk.Label(inner, text=(
+            "Le fichier peut venir d'Excel (.xlsx), de LibreOffice, de Notion "
+            "(export CSV) ou d'un autre logiciel. La première ligne doit "
+            "contenir les titres des colonnes."),
+            bg=CARD, fg=MUTED, font=_font(8), justify="left",
+            wraplength=1010).pack(anchor="w", pady=(2, 8))
+        file_row = tk.Frame(inner, bg=CARD)
+        file_row.pack(fill="x")
+        ttk.Button(file_row, text="Choisir un fichier…",
+                   style="Accent.TButton",
+                   command=lambda: choose_file()).pack(side="left")
+        ttk.Checkbutton(file_row, text="La première ligne contient les titres",
+                        variable=state["has_header_var"],
+                        command=lambda: reload_last()).pack(side="left", padx=12)
+        state["source_var"] = tk.StringVar(value="Aucun fichier choisi.")
+        tk.Label(file_row, textvariable=state["source_var"], bg=CARD, fg=MUTED,
+                 font=_font(8), anchor="w").pack(side="left", padx=10)
+        sheet_row = tk.Frame(inner, bg=CARD)
+        sheet_row.pack(fill="x", pady=(7, 0))
+        tk.Label(sheet_row, text="Feuille du classeur :", bg=CARD, fg=TEXT,
+                 font=_font(8, True)).pack(side="left")
+        state["sheet_var"] = tk.StringVar(value="")
+        sheet_combo = ttk.Combobox(
+            sheet_row, textvariable=state["sheet_var"], state="disabled",
+            width=34, font=_font(9))
+        sheet_combo.pack(side="left", padx=8)
+        sheet_combo.bind("<<ComboboxSelected>>",
+                         lambda event: choose_sheet())
+        tk.Label(sheet_row, text=(
+            "Choisissez l'onglet à importer : les autres feuilles du classeur "
+            "restent intactes."), bg=CARD, fg=MUTED, font=_font(7),
+            anchor="w").pack(side="left", padx=4)
+        state["sheet_combo"] = sheet_combo
+        template_row = tk.Frame(inner, bg=CARD)
+        template_row.pack(fill="x", pady=(10, 0))
+        tk.Label(template_row, text="Modèle d'import :", bg=CARD, fg=TEXT,
+                 font=_font(8, True)).pack(side="left")
+        ttk.Button(template_row, text="Télécharger le modèle CSV",
+                   style="Ghost.TButton",
+                   command=lambda: download_template(".csv")).pack(side="left", padx=4)
+        ttk.Button(template_row, text="Modèle Excel",
+                   style="Ghost.TButton",
+                   command=lambda: download_template(".xlsx")).pack(side="left", padx=4)
+        ttk.Button(template_row, text="Voir un exemple",
+                   style="Ghost.TButton",
+                   command=lambda: show_example()).pack(side="left", padx=4)
+
+        step2 = card(plan)
+        step2.pack(fill="x", pady=6)
+        inner2 = tk.Frame(step2, bg=CARD)
+        inner2.pack(fill="x", padx=14, pady=12)
+        tk.Label(inner2, text="2 · Copier-coller depuis GridCraft, Excel ou Notion",
+                 bg=CARD, fg=TEXT, font=_font(10, True)).pack(anchor="w")
+        tk.Label(inner2, text=(
+            "Sélectionnez les lignes dans le tableur ou la base, copiez-les, "
+            "puis collez-les ici. Les colonnes sont séparées par une "
+            "tabulation, un point-virgule ou une virgule."),
+            bg=CARD, fg=MUTED, font=_font(8), justify="left",
+            wraplength=1010).pack(anchor="w", pady=(2, 8))
+        text_wrap = tk.Frame(inner2, bg=CARD)
+        text_wrap.pack(fill="x")
+        paste = tk.Text(text_wrap, height=9, bg="#FBFCFE", fg=TEXT,
+                        insertbackground=TEXT, relief="flat", font=_font(8),
+                        highlightbackground=BORDER, highlightthickness=1,
+                        wrap="none", padx=8, pady=6)
+        paste.pack(side="left", fill="both", expand=True)
+        paste_vsb = ttk.Scrollbar(text_wrap, orient="vertical", command=paste.yview)
+        paste.configure(yscrollcommand=paste_vsb.set)
+        paste_vsb.pack(side="right", fill="y")
+        paste_row = tk.Frame(inner2, bg=CARD)
+        paste_row.pack(fill="x", pady=(7, 0))
+        ttk.Button(paste_row, text="Coller depuis le presse-papiers",
+                   style="Ghost.TButton",
+                   command=lambda: paste_clipboard()).pack(side="left")
+        ttk.Button(paste_row, text="Analyser le collage",
+                   style="Accent.TButton",
+                   command=lambda: analyse_paste()).pack(side="left", padx=6)
+        state["paste_text"] = paste
+
+        # -- onglet 2 : correspondance des colonnes -------------------------
+        mapping_head = card(mapping_tab)
+        mapping_head.pack(fill="x", pady=(4, 6))
+        mh = tk.Frame(mapping_head, bg=CARD)
+        mh.pack(fill="x", padx=14, pady=10)
+        tk.Label(mh, text="3 · Associer chaque colonne du fichier à un champ de la fiche client",
+                 bg=CARD, fg=TEXT, font=_font(10, True)).pack(anchor="w")
+        tk.Label(mh, text=(
+            "La correspondance est proposée d'après les titres. Choisissez "
+            "« Ignorer » pour ne pas reprendre une colonne. Le nom ou la "
+            "raison sociale est obligatoire."),
+            bg=CARD, fg=MUTED, font=_font(8), justify="left",
+            wraplength=1000).pack(anchor="w", pady=(2, 0))
+        profile_card = card(mapping_tab)
+        profile_card.pack(fill="x", pady=(0, 6))
+        prow = tk.Frame(profile_card, bg=CARD)
+        prow.pack(fill="x", padx=12, pady=8)
+        tk.Label(prow, text="Profil de correspondance :", bg=CARD, fg=TEXT,
+                 font=_font(8, True)).pack(side="left")
+        profile_combo = ttk.Combobox(
+            prow, textvariable=state["profile_var"], state="readonly",
+            width=32, font=_font(9))
+        profile_combo.pack(side="left", padx=8)
+        profile_combo.bind("<<ComboboxSelected>>",
+                           lambda event: apply_selected_profile())
+        ttk.Button(prow, text="Appliquer", style="Ghost.TButton",
+                   command=lambda: apply_selected_profile()).pack(
+            side="left", padx=3)
+        ttk.Button(prow, text="Enregistrer…", style="Ghost.TButton",
+                   command=lambda: save_profile()).pack(side="left", padx=3)
+        ttk.Button(prow, text="Supprimer…", style="Ghost.TButton",
+                   command=lambda: delete_profile()).pack(side="left", padx=3)
+        state["profile_combo"] = profile_combo
+        state["profile_hint"] = tk.Label(
+            mapping_tab, text="", bg=BG, fg=MUTED, font=_font(7),
+            anchor="w", justify="left", wraplength=1050)
+        state["profile_hint"].pack(fill="x", pady=(0, 3))
+        mapping_scroll = ScrollFrame(mapping_tab, bg=BG, always_show=True)
+        mapping_scroll.pack(fill="both", expand=True, pady=(0, 2))
+        state["mapping_scroll"] = mapping_scroll
+        state["mapping_rows"] = mapping_scroll.body
+        state["mapping_hint"] = tk.Label(mapping_tab, text="", bg=BG, fg=MUTED,
+                                         font=_font(8), anchor="w",
+                                         justify="left", wraplength=1050)
+        state["mapping_hint"].pack(fill="x", pady=(4, 0))
+
+        nav = tk.Frame(mapping_tab, bg=BG)
+        nav.pack(fill="x", pady=6)
+        ttk.Button(nav, text="← Revenir à la source", style="Ghost.TButton",
+                   command=lambda: notebook.select(source_tab)).pack(side="left")
+        ttk.Button(nav, text="Vérifier la liste →", style="Accent.TButton",
+                   command=lambda: refresh_preview(True)).pack(side="right")
+
+        # -- onglet 3 : vérification ----------------------------------------
+        summary_card = card(check_tab)
+        summary_card.pack(fill="x", pady=(4, 6))
+        summary = tk.Frame(summary_card, bg=CARD)
+        summary.pack(fill="x", padx=14, pady=10)
+        state["summary_var"] = tk.StringVar(value="Analysez une source pour commencer.")
+        tk.Label(summary, textvariable=state["summary_var"], bg=CARD, fg=TEXT,
+                 font=_font(11, True), anchor="w", justify="left",
+                 wraplength=1040).pack(anchor="w")
+        state["detail_var"] = tk.StringVar(value="")
+        tk.Label(summary, textvariable=state["detail_var"], bg=CARD, fg=MUTED,
+                 font=_font(8), anchor="w", justify="left",
+                 wraplength=1040).pack(anchor="w", pady=(3, 0))
+        state["warn_var"] = tk.StringVar(value="")
+        tk.Label(summary, textvariable=state["warn_var"], bg=CARD, fg=ORANGE_DARK,
+                 font=_font(8), anchor="w", justify="left",
+                 wraplength=1040).pack(anchor="w", pady=(4, 0))
+        options_card = card(check_tab)
+        options_card.pack(fill="x", pady=(0, 4))
+        opt = tk.Frame(options_card, bg=CARD)
+        opt.pack(fill="x", padx=12, pady=6)
+        line = tk.Frame(opt, bg=CARD)
+        line.pack(fill="x")
+        tk.Label(line, text="Doublons :", bg=CARD, fg=TEXT,
+                 font=_font(8, True)).pack(side="left")
+        for key in ("skip", "update", "create"):
+            ttk.Radiobutton(
+                line, text=ci.DUPLICATE_LABELS[key], value=key,
+                variable=state["policy_var"],
+                command=lambda: refresh_preview(False)).pack(side="left", padx=6)
+        extra = tk.Frame(opt, bg=CARD)
+        extra.pack(fill="x", pady=(3, 0))
+        ttk.Checkbutton(extra, text="Créer les nouvelles fiches en prospect",
+                        variable=state["prospects_var"],
+                        command=lambda: refresh_preview(False)).pack(side="left")
+        ttk.Checkbutton(extra, text="Fiches de particuliers (sans contrôle SIRET)",
+                        variable=state["private_var"],
+                        command=lambda: refresh_preview(False)).pack(side="left", padx=14)
+        tables = tk.Frame(check_tab, bg=BG)
+        tables.pack(fill="x", pady=4)
+        dup_card = card(tables)
+        dup_card.pack(side="left", fill="both", expand=True, padx=(0, 4))
+        duph = tk.Frame(dup_card, bg=CARD)
+        duph.pack(fill="x", padx=12, pady=(8, 2))
+        tk.Label(duph, text="Fiches existantes et doublons", bg=CARD, fg=TEXT,
+                 font=_font(9, True)).pack(side="left")
+        dup_frame, dup_tree = self._make_table(
+            dup_card,
+            [("row", "Ligne", 50, "center"),
+             ("name", "Nom importé", 165, "w"),
+             ("existing", "Fiche existante", 165, "w"),
+             ("fields", "Ressemblance", 110, "w"),
+             ("action", "Traitement", 130, "w")],
+            height=5, fit=False)
+        dup_frame.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+        state["dup_tree"] = dup_tree
+        err_card = card(tables)
+        err_card.pack(side="left", fill="both", expand=True, padx=(4, 0))
+        errh = tk.Frame(err_card, bg=CARD)
+        errh.pack(fill="x", padx=12, pady=(8, 2))
+        tk.Label(errh, text="Lignes qui ne seront pas importées", bg=CARD,
+                 fg=TEXT, font=_font(9, True)).pack(side="left")
+        err_frame, err_tree = self._make_table(
+            err_card,
+            [("row", "Ligne", 50, "center"),
+             ("name", "Nom", 150, "w"),
+             ("reason", "Raison", 280, "w")],
+            height=5, fit=False)
+        err_frame.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+        state["err_tree"] = err_tree
+        state["result_var"] = tk.StringVar(value="")
+        tk.Label(check_tab, textvariable=state["result_var"], bg=BG, fg=GREEN,
+                 font=_font(9, True), anchor="w", justify="left",
+                 wraplength=1050).pack(fill="x", pady=(2, 2))
+        accept_card = card(check_tab)
+        accept_card.pack(fill="x", pady=(4, 6))
+        accept = tk.Frame(accept_card, bg=ORANGE_SOFT)
+        accept.pack(fill="x", padx=10, pady=8)
+        state["accept_text"] = tk.StringVar(
+            value="Cochez cette case après avoir lu le nombre de fiches "
+                  "concernées.")
+        accept_row = tk.Frame(accept, bg=ORANGE_SOFT)
+        accept_row.pack(fill="x", padx=8, pady=6)
+        accept_check = ttk.Checkbutton(
+            accept_row, text="J'ai lu l'avertissement et je confirme l'import",
+            variable=state["accept_var"],
+            command=lambda: update_import_button())
+        accept_check.pack(anchor="w")
+        tk.Label(accept_row, textvariable=state["accept_text"],
+                 bg=ORANGE_SOFT, fg=TEXT, font=_font(8), anchor="w",
+                 justify="left", wraplength=960).pack(anchor="w", padx=22,
+                                                      pady=(2, 0))
+        state["accept_widget"] = accept_check
+        nav2 = tk.Frame(check_tab, bg=BG)
+        nav2.pack(fill="x", pady=4)
+        ttk.Button(nav2, text="← Modifier les colonnes", style="Ghost.TButton",
+                   command=lambda: notebook.select(mapping_tab)).pack(side="left")
+
+        # -- pied ------------------------------------------------------------
+        state["footer_status"] = tk.StringVar(value="")
+        footer_label = tk.Label(footer, textvariable=state["footer_status"],
+                                bg=CARD, fg=MUTED, font=_font(8), anchor="w")
+        footer_label.pack(side="left", padx=14)
+        state["footer_label"] = footer_label
+        ttk.Button(footer, text="Fermer", style="Ghost.TButton",
+                   command=lambda: self._close_import_dialog(win)).pack(
+            side="right", padx=(4, 12), pady=10)
+        import_button = ttk.Button(footer, text="Importer", style="Accent.TButton",
+                                   state="disabled",
+                                   command=lambda: import_now())
+        import_button.pack(side="right", padx=4, pady=10)
+        state["import_button"] = import_button
+        ttk.Button(footer, text="Vérifier", style="TButton",
+                   command=lambda: refresh_preview(True)).pack(
+            side="right", padx=4, pady=10)
+
+        # -- fonctions -------------------------------------------------------
+        def set_footer(text, tone="muted"):
+            state["footer_status"].set(text)
+            try:
+                footer_label.configure(
+                    fg={"muted": MUTED, "ok": GREEN,
+                        "error": RED}.get(tone, MUTED))
+            except tk.TclError:
+                pass
+
+        def download_template(extension):
+            path = filedialog.asksaveasfilename(
+                parent=win, title="Enregistrer le modèle d'import",
+                defaultextension=extension,
+                initialfile=("modele-import-clients" + extension),
+                filetypes=[("Modèle d'import", "*" + extension),
+                           ("Tous les fichiers", "*.*")])
+            if not path:
+                return
+            try:
+                written = ci.write_template(path)
+            except Exception as exc:
+                messagebox.showerror("Modèle d'import", str(exc), parent=win)
+                return
+            set_footer(f"Modèle enregistré : {os.path.basename(written)}", "ok")
+            self.toast("Modèle d'import enregistré : "
+                       + os.path.basename(written))
+
+        def show_example():
+            headers, rows = ci.template_rows()
+            text = "\n".join(["\t".join(headers)] +
+                             ["\t".join(row) for row in rows])
+            paste.delete("1.0", "end")
+            paste.insert("1.0", text)
+            notebook.select(source_tab)
+            set_footer("Exemple chargé : cliquez sur « Analyser le collage ».")
+
+        def paste_clipboard():
+            try:
+                text = self.root.clipboard_get()
+            except tk.TclError:
+                text = ""
+            if not text:
+                self.toast("Le presse-papiers est vide.", "info")
+                set_footer("Le presse-papiers est vide.", "error")
+                return
+            paste.delete("1.0", "end")
+            paste.insert("1.0", text)
+            set_footer("Lignes collées : cliquez sur « Analyser le collage ».",
+                       "ok")
+
+        def show_sheet_choices(sheets, selected=""):
+            """Remplit la liste des onglets ; la cache pour un CSV."""
+            state["sheets"] = list(sheets or [])
+            combo = state["sheet_combo"]
+            if state["sheets"]:
+                combo.configure(values=state["sheets"], state="readonly")
+                if selected not in state["sheets"]:
+                    selected = state["sheets"][0]
+                state["sheet_name"] = selected
+                state["sheet_var"].set(selected)
+                state["sheet_index"] = state["sheets"].index(selected) + 1
+            else:
+                state["sheet_name"] = ""
+                state["sheet_index"] = 1
+                state["sheet_var"].set("")
+                combo.configure(values=[], state="disabled")
+
+        def read_path(path, sheet_index=None, sheet_name=""):
+            state["last_path"] = path
+            extension = os.path.splitext(path)[1].lower()
+            sheets = []
+            if extension in (".xlsx", ".xlsm"):
+                try:
+                    sheets = ci.read_sheet_names(path)
+                except Exception as exc:
+                    messagebox.showerror("Import des clients", str(exc),
+                                         parent=win)
+                    set_footer(f"Lecture impossible : {exc}", "error")
+                    return
+                index = int(sheet_index or state["sheet_index"] or 1)
+                index = min(max(1, index), max(1, len(sheets)))
+                selected = sheet_name or ""
+                if not selected and len(sheets) > 1:
+                    # Un export Tableur commence par une feuille de synthèse
+                    # « Dossier » ; on ouvre directement la feuille Clients.
+                    selected = ci.best_client_sheet(path, sheets)
+                    if selected:
+                        index = sheets.index(selected) + 1
+                if not selected:
+                    selected = sheets[index - 1] if sheets else ""
+                show_sheet_choices(sheets, selected)
+                sheet_name = selected
+                sheet_index = index
+            else:
+                show_sheet_choices([], "")
+            try:
+                data = ci.read_table(
+                    path, has_header=state["has_header_var"].get(),
+                    sheet_index=sheet_index or state["sheet_index"] or 1,
+                    sheet_name=sheet_name or None)
+            except Exception as exc:
+                messagebox.showerror("Import des clients", str(exc), parent=win)
+                set_footer(f"Lecture impossible : {exc}", "error")
+                return
+            load_source(data, path=path)
+
+        def choose_file():
+            path = filedialog.askopenfilename(
+                parent=win, title="Choisir la liste des clients",
+                filetypes=[("Fichiers Excel, CSV et texte",
+                            "*.xlsx *.xlsm *.csv *.txt *.tsv *.tab"),
+                           ("Classeur Excel", "*.xlsx *.xlsm"),
+                           ("Fichier CSV", "*.csv"),
+                           ("Tous les fichiers", "*.*")])
+            if not path:
+                return
+            state["sheet_index"] = 1
+            state["sheet_name"] = ""
+            read_path(path)
+
+        def choose_sheet():
+            name = state["sheet_var"].get()
+            if not name or not state["last_path"]:
+                return
+            try:
+                index = state["sheets"].index(name) + 1
+            except ValueError:
+                index = 1
+            read_path(state["last_path"], sheet_index=index, sheet_name=name)
+
+        def reload_last():
+            if state["last_path"]:
+                read_path(state["last_path"],
+                          sheet_index=state["sheet_index"],
+                          sheet_name=state["sheet_name"])
+            elif state["last_paste"]:
+                analyse_paste()
+
+        def load_source(data, path=""):
+            headers = [str(header) for header in (data.get("headers") or [])]
+            rows = [list(row) for row in (data.get("rows") or [])]
+            if not headers or not rows:
+                messagebox.showwarning(
+                    "Import des clients",
+                    "Aucune ligne de données n'a été trouvée. Vérifiez que la "
+                    "première ligne contient les titres des colonnes.",
+                    parent=win)
+                set_footer("Aucune ligne de données trouvée.", "error")
+                return
+            state["headers"] = headers
+            state["rows"] = rows
+            state["source"] = data.get("source") or os.path.basename(path or "")
+            state["notes"] = list(data.get("notes") or [])
+            state["last_path"] = path or ""
+            state["sheet_index"] = int(data.get("sheet") or 1)
+            state["sheet_name"] = str(data.get("sheet_name") or "")
+            if data.get("sheets"):
+                show_sheet_choices(data["sheets"], state["sheet_name"])
+            elif not path:
+                show_sheet_choices([], "")
+            sheet_text = (f" · feuille « {state['sheet_name']} »"
+                          if state["sheet_name"] else "")
+            state["source_var"].set(
+                f"{state['source'] or 'Collage'} · {len(headers)} colonne(s) · "
+                f"{len(rows)} ligne(s){sheet_text}")
+            refresh_profile_choices()
+            build_mapping()
+            refresh_preview(False)
+            notebook.select(mapping_tab)
+            set_footer("Colonnes reconnues. Vérifiez la correspondance puis "
+                       "cliquez sur « Vérifier la liste ».", "ok")
+
+        def refresh_profile_choices(select=""):
+            try:
+                state["profiles"] = ci.load_mapping_profiles(
+                    state["profile_store"])
+            except Exception:
+                state["profiles"] = []
+            labels = ["Correspondance automatique"] + [
+                profile["name"] for profile in state["profiles"]]
+            state["profile_combo"].configure(values=labels)
+            wanted = select or state["profile_var"].get()
+            if wanted not in labels:
+                wanted = "Correspondance automatique"
+            state["profile_var"].set(wanted)
+            state["profile_name"] = (
+                wanted if wanted != "Correspondance automatique" else "")
+            if not state["profiles"]:
+                state["profile_hint"].configure(
+                    text="Astuce : après avoir ajusté les colonnes, "
+                         "« Enregistrer… » crée un profil réutilisable pour "
+                         "les prochains fichiers du même export.")
+            else:
+                state["profile_hint"].configure(
+                    text=f"{len(state['profiles'])} profil(s) enregistré(s) "
+                         f"avec ce dossier. Choisissez-en un pour retrouver "
+                         f"automatiquement vos colonnes.")
+
+        def selected_profile():
+            name = state["profile_var"].get()
+            for profile in state["profiles"]:
+                if profile["name"] == name:
+                    return profile
+            return None
+
+        def set_profile_mapping(mapping, hint=""):
+            for index, var in state["mapping_vars"]:
+                var.set(ci.FIELD_LABELS.get(mapping.get(index, ""), "Ignorer"))
+            state["mapping"] = current_mapping()
+            update_mapping_hint()
+            refresh_preview(False)
+            if hint:
+                state["profile_hint"].configure(text=hint)
+
+        def apply_selected_profile():
+            profile = selected_profile()
+            if profile is None:
+                mapping = ci.guess_mapping(state["headers"])
+                state["profile_name"] = ""
+                state["profile_var"].set("Correspondance automatique")
+                set_profile_mapping(
+                    mapping,
+                    "Correspondance automatique d'après les titres des colonnes.")
+                return
+            mapping = ci.apply_mapping_profile(profile, state["headers"])
+            state["profile_name"] = profile["name"]
+            missing = len(ci._clean_mapping(profile["mapping"])) - len(mapping)
+            hint = (f"Profil « {profile['name']} » appliqué à "
+                    f"{len(mapping)} colonne(s).")
+            if missing > 0:
+                hint += (f" {missing} colonne(s) du profil ne sont pas dans ce "
+                         f"fichier et ont été ignorées.")
+            set_profile_mapping(mapping, hint)
+            set_footer(hint, "ok")
+
+        def save_profile(name=None):
+            if not state["headers"]:
+                set_footer("Choisissez d'abord un fichier.", "error")
+                return None
+            if not name:
+                name = simpledialog.askstring(
+                    "Enregistrer le profil de correspondance",
+                    "Nom du profil (par exemple « Export Notion clients ») :",
+                    parent=win, initialvalue=state["profile_name"] or "")
+            if not name:
+                return None
+            try:
+                saved = ci.save_mapping_profile(
+                    state["profile_store"], name, state["headers"],
+                    current_mapping())
+            except Exception as exc:
+                messagebox.showerror("Profil de correspondance", str(exc),
+                                     parent=win)
+                set_footer(f"Profil non enregistré : {exc}", "error")
+                return None
+            refresh_profile_choices(select=saved["name"])
+            state["profile_hint"].configure(
+                text=f"Profil « {saved['name']} » enregistré avec ce dossier ; "
+                     f"il sera proposé au prochain import.")
+            set_footer(f"Profil « {saved['name']} » enregistré.", "ok")
+            self.toast(f"Profil d'import « {saved['name']} » enregistré.")
+            return saved
+
+        def delete_profile():
+            profile = selected_profile()
+            if profile is None:
+                set_footer("Choisissez un profil enregistré à supprimer.",
+                           "error")
+                return False
+            if not messagebox.askyesno(
+                    "Supprimer le profil",
+                    f"Supprimer le profil « {profile['name']} » ?\n"
+                    "Les fiches déjà importées ne changent pas.", parent=win):
+                return False
+            try:
+                removed = ci.delete_mapping_profile(
+                    state["profile_store"], profile["name"])
+            except Exception as exc:
+                messagebox.showerror("Profil de correspondance", str(exc),
+                                     parent=win)
+                return False
+            refresh_profile_choices(select="Correspondance automatique")
+            state["profile_hint"].configure(
+                text="Profil supprimé. La correspondance automatique reste "
+                     "disponible.")
+            set_footer("Profil supprimé." if removed else "Profil déjà absent.",
+                       "ok")
+            return removed
+
+        def build_mapping():
+            for child in state["mapping_rows"].winfo_children():
+                child.destroy()
+            state["mapping_vars"] = []
+            guess = ci.guess_mapping(state["headers"])
+            matched = ci.best_mapping_profile(state["profiles"], state["headers"])
+            if matched:
+                guess = matched["mapping"]
+                state["profile_var"].set(matched["profile"]["name"])
+                state["profile_name"] = matched["profile"]["name"]
+                state["profile_hint"].configure(
+                    text=f"Profil « {matched['profile']['name']} » reconnu "
+                         f"automatiquement ({matched['score']:.0%} des "
+                         f"colonnes). Vérifiez avant d'importer.")
+            else:
+                state["profile_var"].set("Correspondance automatique")
+                state["profile_name"] = ""
+            state["mapping"] = guess
+            sample = state["rows"][0] if state["rows"] else []
+            for index, header in enumerate(state["headers"]):
+                row = tk.Frame(state["mapping_rows"], bg=CARD,
+                               highlightbackground=BORDER, highlightthickness=1)
+                row.pack(fill="x", pady=2)
+                left = tk.Frame(row, bg=CARD)
+                left.pack(side="left", fill="x", expand=True, padx=(10, 6),
+                          pady=5)
+                tk.Label(left, text=f"Colonne {index + 1} · {header or '(sans titre)'}",
+                         bg=CARD, fg=TEXT, font=_font(8, True),
+                         anchor="w").pack(anchor="w")
+                example = cell_preview(sample[index] if index < len(sample) else "")
+                tk.Label(left, text="Exemple : " + example, bg=CARD, fg=MUTED,
+                         font=_font(7), anchor="w").pack(anchor="w")
+                values = ["Ignorer"] + list(ci.FIELD_LABELS.values())
+                current = ci.FIELD_LABELS.get(guess.get(index, ""), "Ignorer")
+                var = tk.StringVar(value=current)
+                combo = ttk.Combobox(row, textvariable=var, values=values,
+                                     state="readonly", width=34,
+                                     font=_font(9))
+                combo.pack(side="right", padx=10, pady=6)
+                combo.bind("<<ComboboxSelected>>",
+                           lambda event, i=index, v=var: set_mapping(i, v.get()))
+                state["mapping_vars"].append((index, var))
+
+        def set_mapping(index, label):
+            reverse = {value: key for key, value in ci.FIELD_LABELS.items()}
+            state["mapping"][index] = reverse.get(label, "")
+            state["mapping"] = {i: field for i, field in state["mapping"].items()
+                                if field}
+            refresh_preview(False)
+
+        def current_mapping():
+            reverse = {value: key for key, value in ci.FIELD_LABELS.items()}
+            mapping = {}
+            for index, var in state["mapping_vars"]:
+                field = reverse.get(var.get(), "")
+                if field:
+                    mapping[index] = field
+            return mapping
+
+        def update_mapping_hint():
+            fields = set(current_mapping().values())
+            parts = []
+            if "name" not in fields:
+                parts.append("Le champ « Nom / raison sociale » n'est pas "
+                             "associé : l'import ne peut pas continuer.")
+            if "code" not in fields:
+                parts.append("Aucun code client choisi : un code CLI sera "
+                             "généré pour chaque nouvelle fiche.")
+            if "siret" not in fields:
+                parts.append("Aucun SIRET : les fiches seront créées sans "
+                             "numéro d'identification.")
+            state["mapping_hint"].configure(
+                text=" ".join(parts) if parts else
+                "Toutes les colonnes utiles sont associées.")
+
+        def refresh_preview(go=False):
+            state["mapping"] = current_mapping()
+            update_mapping_hint()
+            if not state["headers"] or not state["rows"]:
+                return
+            options = {
+                "policy": state["policy_var"].get(),
+                "prospects": bool(state["prospects_var"].get()),
+                "private_individual": bool(state["private_var"].get()),
+            }
+            preview = ci.build_preview(self.dossier, state["headers"],
+                                       state["rows"], state["mapping"], options)
+            state["preview"] = preview
+            summary = preview.get("summary") or {}
+            state["summary_var"].set(
+                f"{summary.get('rows', 0)} ligne(s) lue(s) · "
+                f"{summary.get('new', 0)} nouvelle(s) fiche(s) · "
+                f"{summary.get('updates', 0)} mise(s) à jour · "
+                f"{summary.get('skipped', 0)} ignorée(s) · "
+                f"{summary.get('errors', 0)} en erreur")
+            state["detail_var"].set(
+                "Codes générés automatiquement pour les lignes sans code · "
+                "traitement des doublons : "
+                f"{ci.DUPLICATE_LABELS.get(state['policy_var'].get(), '')}")
+            notes = list(preview.get("warnings") or []) + state["notes"]
+            state["warn_var"].set("\n".join(notes[:4]))
+            # doublons et lignes en erreur
+            dup_tree = state["dup_tree"]
+            for item in dup_tree.get_children():
+                dup_tree.delete(item)
+            err_tree = state["err_tree"]
+            for item in err_tree.get_children():
+                err_tree.delete(item)
+            for entry in preview.get("entries") or []:
+                if entry.get("duplicates"):
+                    existing = dossier_partner_name(entry.get("partner_id")) or "—"
+                    if entry.get("action") == "update":
+                        action = "Mise à jour"
+                    elif entry.get("action") == "skip":
+                        action = "Ignorée (doublon)"
+                    elif entry.get("action") == "create":
+                        action = "Nouvelle fiche (doublon forcé)"
+                    else:
+                        action = "Non importée"
+                    dup_tree.insert("", "end", values=(
+                        entry.get("row"), entry.get("name"), existing,
+                        entry.get("duplicate_kind") or "",
+                        action), tags=("warning",))
+                if entry.get("errors"):
+                    err_tree.insert("", "end", values=(
+                        entry.get("row"), entry.get("name"),
+                        " ".join(entry.get("errors"))), tags=("late",))
+                for warning in entry.get("warnings") or []:
+                    err_tree.insert("", "end", values=(
+                        entry.get("row"), entry.get("name"),
+                        warning), tags=("muted",))
+            can_import = bool(summary.get("new", 0) + summary.get("updates", 0))
+            state["accept_var"].set(False)
+            state["accept_text"].set(
+                f"Je comprends que {summary.get('new', 0)} fiche(s) seront "
+                f"ajoutées, {summary.get('updates', 0)} mise(s) à jour, et que "
+                f"{summary.get('duplicates', 0)} doublon(s) et "
+                f"{summary.get('errors', 0)} erreur(s) ne seront pas importés.")
+            try:
+                state["accept_widget"].configure(
+                    state="disabled" if preview.get("fatal") else "normal")
+            except (KeyError, AttributeError, tk.TclError):
+                pass
+            update_import_button()
+            if go:
+                notebook.select(check_tab)
+            set_footer(
+                (f"Prêt à vérifier : {summary.get('new', 0)} création(s), "
+                 f"{summary.get('updates', 0)} mise(s) à jour.")
+                if can_import else "Aucune fiche à importer pour l'instant.",
+                "ok" if can_import else "muted")
+
+        def update_import_button():
+            preview = state.get("preview") or {}
+            summary = preview.get("summary") or {}
+            count = int(summary.get("new", 0)) + int(summary.get("updates", 0))
+            accepted = bool(state["accept_var"].get())
+            button = state["import_button"]
+            if count <= 0:
+                button.configure(state="disabled",
+                                 text="Aucune fiche à importer")
+            elif not accepted:
+                button.configure(state="disabled",
+                                 text=f"Importer {count} fiche(s)")
+            else:
+                button.configure(state="normal",
+                                 text=f"Importer {count} fiche(s)")
+
+        def import_now():
+            preview = state.get("preview")
+            if not preview or preview.get("fatal"):
+                set_footer("Vérifiez d'abord la liste.", "error")
+                notebook.select(check_tab)
+                return
+            summary = preview.get("summary") or {}
+            count = int(summary.get("new", 0)) + int(summary.get("updates", 0))
+            if count <= 0:
+                self.toast("Aucune fiche à importer.", "info")
+                return
+            if not state["accept_var"].get():
+                self.toast("Cochez la case d'avertissement avant d'importer.",
+                           "error")
+                notebook.select(check_tab)
+                return
+            result = ci.apply_preview(self.dossier, preview)
+            state["result"] = result
+            text = (f"{result.get('created', 0)} fiche(s) créée(s) · "
+                    f"{result.get('updated', 0)} mise(s) à jour · "
+                    f"{result.get('skipped', 0)} ignorée(s) · "
+                    f"{result.get('failed', 0)} échec(s).")
+            if result.get("errors"):
+                text += " " + " ".join(result["errors"][:2])
+            state["result_var"].set(text)
+            set_footer(text, "ok" if not result.get("errors") else "error")
+            self.toast("Import des clients terminé : " + text, "ok"
+                       if not result.get("errors") else "error")
+            if self.screen == "customers":
+                self._refresh_list()
+            else:
+                self._render_content()
+            state["accept_var"].set(False)
+            state["accept_text"].set(
+                "Import terminé. Vous pouvez fermer cette fenêtre ou analyser "
+                "une nouvelle liste.")
+            try:
+                state["import_button"].configure(state="disabled",
+                                                 text="Import terminé")
+            except tk.TclError:
+                pass
+
+        def analyse_paste():
+            state["last_paste"] = paste.get("1.0", "end-1c")
+            headers, rows, delimiter, notes = ci.parse_text(
+                state["last_paste"], has_header=state["has_header_var"].get())
+            if not rows:
+                messagebox.showwarning(
+                    "Import des clients",
+                    "Le texte collé ne contient aucune ligne lisible. "
+                    "Vérifiez les colonnes et le séparateur.",
+                    parent=win)
+                set_footer("Collage vide ou illisible.", "error")
+                return
+            load_source({
+                "headers": headers, "rows": rows,
+                "source": "Collage", "notes": notes,
+            })
+
+        refresh_profile_choices()
+        state.update({
+            "choose_file": choose_file,
+            "choose_sheet": choose_sheet,
+            "read_path": read_path,
+            "load_source": load_source,
+            "analyse_paste": analyse_paste,
+            "refresh_preview": refresh_preview,
+            "import_now": import_now,
+            "current_mapping": current_mapping,
+            "update_import_button": update_import_button,
+            "paste_clipboard": paste_clipboard,
+            "show_example": show_example,
+            "download_template": download_template,
+            "refresh_profile_choices": refresh_profile_choices,
+            "apply_selected_profile": apply_selected_profile,
+            "save_mapping_profile": save_profile,
+            "delete_mapping_profile": delete_profile,
+            "set_profile_mapping": set_profile_mapping,
+        })
+        return win
 
     def open_partner_form(self, partner_id=None, kind="customer", prospect=None, on_done=None,
                           initial_tab=None):
@@ -20576,23 +21873,29 @@ class GestionPlusApp:
         left = tk.Frame(head, bg=BG)
         left.pack(side="left")
         mode = getattr(self, "_families_mode", "items")
-        if mode not in ("items", "customers", "suppliers"):
+        if mode not in ("items", "customers", "suppliers", "tariffs"):
             mode = "items"
             self._families_mode = mode
         title = {"items": "Familles d'articles", "customers": "Familles de clients",
-                 "suppliers": "Familles de fournisseurs"}[mode]
+                 "suppliers": "Familles de fournisseurs",
+                 "tariffs": "Tarifs datés et ciblés"}[mode]
         subtitle = {"items": "Créez les familles et sous-familles du catalogue, puis rattachez-y vos articles.",
                     "customers": "Regroupez vos clients et faites hériter leurs conditions de la famille.",
-                    "suppliers": "Regroupez vos fournisseurs et faites hériter leurs conditions de la famille."}[mode]
+                    "suppliers": "Regroupez vos fournisseurs et faites hériter leurs conditions de la famille.",
+                    "tariffs": "Prix par article, remise et période de validité, pour un client, une famille ou un article."}[mode]
         tk.Label(left, text=title, bg=BG, fg=TEXT, font=_font(17, True)).pack(anchor="w")
         tk.Label(left, text=subtitle, bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w")
         modes = tk.Frame(head, bg=BG)
         modes.pack(side="right")
         for key, label in (("items", "Articles"), ("customers", "Clients"),
-                           ("suppliers", "Fournisseurs")):
+                           ("suppliers", "Fournisseurs"), ("tariffs", "Tarifs")):
             ttk.Button(modes, text=label, style=("Accent.TButton" if mode == key else "Ghost.TButton"),
                        command=lambda k=key: self._set_families_mode(k)).pack(
                 side="left", padx=2, pady=8)
+        if mode == "tariffs":
+            self._build_tariff_cards(inner)
+            self.tree = None
+            return
         if mode in ("customers", "suppliers"):
             self._build_partner_family_cards(inner,
                                              "customer" if mode == "customers" else "supplier")
@@ -20704,8 +22007,249 @@ class GestionPlusApp:
         self.tree = None
 
     def _set_families_mode(self, mode):
-        self._families_mode = mode if mode in ("items", "customers", "suppliers") else "items"
+        self._families_mode = mode if mode in ("items", "customers", "suppliers",
+                                               "tariffs") else "items"
         self._render_content()
+
+    # -- Tarifs datés et ciblés (PriceListHelper, 0x0200071B) ---------------
+    def _tariff_target_values(self, kind):
+        """Valeurs proposées pour la cible d'un tarif."""
+        if kind == "partner":
+            return [p.get("id", "") for p in self.dossier.partners]
+        if kind == "partner_family":
+            return [f.get("name", "") for f in self.dossier.partner_families]
+        if kind == "partner_category":
+            return list(self.dossier.choice_values("price_lists", ""))
+        if kind == "colleague":
+            return list(self.dossier.colleague_names())
+        if kind == "item":
+            return [i.get("id", "") for i in self.dossier.items]
+        if kind == "item_family":
+            return [f.get("name", "") for f in self.dossier.item_families]
+        if kind == "item_subfamily":
+            return sorted({str(i.get("subfamily") or "") for i in self.dossier.items
+                           if str(i.get("subfamily") or "").strip()})
+        if kind == "partner_item":
+            return [f"{p.get('id', '')}:{i.get('id', '')}"
+                    for p in self.dossier.clients(True)[:20] for i in self.dossier.items[:20]]
+        return []
+
+    def _tariff_target_label(self, tariff):
+        target = (tariff or {}).get("target") or {}
+        kind = str(target.get("kind") or "all")
+        label = model.TARIFF_INCLUSION_LABELS.get(kind, kind)
+        value = str(target.get("value") or "").strip()
+        return f"{label} · {value}" if value else label
+
+    def _build_tariff_cards(self, inner):
+        """Liste des tarifs datés et ciblés."""
+        tariffs = self.dossier.tariffs()
+        head = tk.Frame(inner, bg=BG)
+        head.pack(fill="x", pady=(10, 0))
+        tk.Label(head, text=f"{len(tariffs)} tarif(s) défini(s)", bg=BG, fg=MUTED,
+                 font=_font(8)).pack(side="left", pady=8)
+        ttk.Button(head, text="+ Nouveau tarif", style="Accent.TButton",
+                   command=lambda: self.open_tariff_form()).pack(side="right", pady=8)
+        tk.Label(inner, text=("Un tarif s'applique à la date de la pièce : le plus "
+                              "récemment commencé l'emporte, la remise est en montant "
+                              "ou en pourcentage, et le prix du tarif remplace le prix "
+                              "de la fiche article."),
+                 bg=BG, fg=MUTED, font=_font(8), justify="left",
+                 wraplength=900).pack(anchor="w", pady=(0, 6))
+        grid = tk.Frame(inner, bg=BG)
+        grid.pack(fill="both", expand=True)
+        for i in range(2):
+            grid.grid_columnconfigure(i, weight=1, uniform="tar")
+        if not tariffs:
+            empty = card(grid)
+            empty.grid(row=0, column=0, columnspan=2, sticky="ew", padx=5, pady=5)
+            e = tk.Frame(empty, bg=CARD)
+            e.pack(fill="x", padx=18, pady=18)
+            tk.Label(e, text="Aucun tarif daté pour l'instant", bg=CARD, fg=TEXT,
+                     font=_font(13, True)).pack(anchor="w")
+            tk.Label(e, text=("Créez par exemple un « Tarif promo de janvier » valable "
+                              "du 01/01 au 31/01, ciblé sur une famille d'articles, "
+                              "avec 10 % de remise."),
+                     bg=CARD, fg=MUTED, font=_font(9), wraplength=720,
+                     justify="left").pack(anchor="w", pady=(3, 8))
+            ttk.Button(e, text="+ Créer le premier tarif", style="Accent.TButton",
+                       command=lambda: self.open_tariff_form()).pack(anchor="w")
+            return
+        for idx, tariff in enumerate(sorted(tariffs, key=model.tariff_sort_key)):
+            c = card(grid)
+            c.grid(row=idx // 2, column=idx % 2, sticky="nsew", padx=5, pady=5)
+            b = tk.Frame(c, bg=CARD)
+            b.pack(fill="x", padx=12, pady=10)
+            top = tk.Frame(b, bg=CARD)
+            top.pack(fill="x")
+            tk.Label(top, text=str(tariff.get("name") or "Tarif"), bg=CARD, fg=TEXT,
+                     font=_font(11, True)).pack(side="left")
+            badge(top, str(tariff.get("id") or ""), BLUE).pack(side="right")
+            start = model.fr_date(tariff.get("start")) or "sans début"
+            end = model.fr_date(tariff.get("end")) or "sans fin"
+            tk.Label(b, text=f"Du {start} au {end}", bg=CARD, fg=MUTED,
+                     font=_font(8)).pack(anchor="w", pady=(2, 0))
+            tk.Label(b, text=self._tariff_target_label(tariff), bg=CARD, fg=TEXT,
+                     font=_font(8, True)).pack(anchor="w", pady=(3, 0))
+            mode = model.TARIFF_DISCOUNT_MODES.get(
+                str(tariff.get("discount_mode") or "percent"), "Pourcentage")
+            tk.Label(b, text=f"Remise {mode.lower()} · "
+                             f"{number_fr(tariff.get('discount', 0), 2)}"
+                             f"{' %' if tariff.get('discount_mode') == 'percent' else ' €'}",
+                     bg=CARD, fg=ORANGE_DARK, font=_font(8, True)).pack(anchor="w", pady=(2, 0))
+            prices = tariff.get("prices") or {}
+            tk.Label(b, text=f"{len(prices)} prix d'article", bg=CARD, fg=MUTED,
+                     font=_font(8)).pack(anchor="w", pady=(2, 0))
+            buttons = tk.Frame(b, bg=CARD)
+            buttons.pack(fill="x", pady=(7, 0))
+            ttk.Button(buttons, text="Modifier", style="Ghost.TButton",
+                       command=lambda tid=tariff.get("id"): self.open_tariff_form(tid)).pack(side="left")
+            ttk.Button(buttons, text="Supprimer", style="Ghost.TButton",
+                       command=lambda tid=tariff.get("id"):
+                       self._delete_tariff(tid)).pack(side="right")
+
+    def _delete_tariff(self, tariff_id):
+        tariff = self.dossier.tariff(tariff_id) or {}
+        if not messagebox.askyesno(
+                "Supprimer le tarif",
+                f"Supprimer « {tariff.get('name', tariff_id)} » ? "
+                "Les pièces déjà créées gardent leur prix.", parent=self.root):
+            return
+        if self.dossier.delete_tariff(tariff_id):
+            self.toast("Tarif supprimé.")
+            self._render_content()
+
+    def open_tariff_form(self, tariff_id=None):
+        """Créer ou modifier un tarif daté, ciblé, avec ses prix d'articles."""
+        tariff = self.dossier.tariff(tariff_id) if tariff_id else None
+        is_new = tariff is None
+        tariff = tariff or {"id": "", "name": "", "start": "", "end": "",
+                            "target": {"kind": "all", "value": ""},
+                            "discount_mode": "percent", "discount": 0,
+                            "prices": {}, "active": True}
+        win, body, footer = self._form_window(
+            "Nouveau tarif" if is_new else "Tarif",
+            "Le prix du tarif remplace celui de la fiche article, à la date de la pièce.",
+            880, 720, "euro", ORANGE)
+        form = tk.Frame(body, bg=CARD)
+        form.pack(fill="x")
+        form.grid_columnconfigure(0, weight=1)
+        form.grid_columnconfigure(1, weight=1)
+        name_var = tk.StringVar(value=str(tariff.get("name") or ""))
+        start_var = tk.StringVar(value=model.fr_date(tariff.get("start")))
+        end_var = tk.StringVar(value=model.fr_date(tariff.get("end")))
+        kind_key = str((tariff.get("target") or {}).get("kind") or "all")
+        kind_var = tk.StringVar(value=model.TARIFF_INCLUSION_LABELS.get(kind_key, "Tous les clients"))
+        value_var = tk.StringVar(value=str((tariff.get("target") or {}).get("value") or ""))
+        mode_key = str(tariff.get("discount_mode") or "percent")
+        mode_var = tk.StringVar(value=model.TARIFF_DISCOUNT_MODES.get(mode_key, "Pourcentage"))
+        discount_var = tk.StringVar(value=number_fr(tariff.get("discount", 0), 2))
+        active_var = tk.BooleanVar(value=bool(tariff.get("active", True)))
+        self._field(form, "Nom du tarif", name_var, 0, 0, required=True, colspan=2,
+                    hint="ex. Tarif promo de janvier")
+        self._field(form, "Début de validité", start_var, 1, 0, hint="vide = sans limite")
+        self._field(form, "Fin de validité", end_var, 1, 1, hint="vide = sans limite")
+        kind_combo = self._field(
+            form, "Cible du tarif", kind_var, 2, 0, kind="combo",
+            values=[label for key, label, _why in model.TARIFF_INCLUSION_KINDS])
+        value_combo = self._field(form, "Valeur de la cible", value_var, 2, 1,
+                                  kind="combo", editable=True,
+                                  values=self._tariff_target_values(kind_key),
+                                  hint="client, famille, article…")
+
+        def _kind_changed(_event=None):
+            key = next((k for k, label, _why in model.TARIFF_INCLUSION_KINDS
+                        if label == kind_var.get()), "all")
+            value_combo.configure(values=self._tariff_target_values(key))
+            if key == "all":
+                value_var.set("")
+        kind_combo.bind("<<ComboboxSelected>>", _kind_changed)
+        self._field(form, "Remise", mode_var, 3, 0, kind="combo",
+                    values=list(model.TARIFF_DISCOUNT_MODES.values()))
+        self._field(form, "Valeur de la remise", discount_var, 3, 1,
+                    hint="% ou € selon la ligne au-dessus")
+        ttk.Checkbutton(form, text="Tarif actif", variable=active_var).grid(
+            row=4, column=0, columnspan=2, sticky="w", padx=16, pady=6)
+        tk.Label(form, text="Prix des articles dans ce tarif", bg=CARD, fg=ORANGE,
+                 font=_font(9, True)).grid(row=5, column=0, columnspan=2,
+                                           sticky="w", padx=16, pady=(8, 2))
+        prices = {str(k).upper(): model.parse_number(v)
+                  for k, v in (tariff.get("prices") or {}).items()}
+        rows = tk.Frame(body, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        rows.pack(fill="both", expand=True, pady=(4, 6))
+        price_tree = ttk.Treeview(rows, columns=("item", "price"), show="headings",
+                                  height=7)
+        price_tree.heading("item", text="Article")
+        price_tree.heading("price", text="Prix du tarif")
+        price_tree.column("item", width=260, anchor="w")
+        price_tree.column("price", width=120, anchor="e")
+        price_tree.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+        item_var = tk.StringVar(value="")
+        price_var = tk.StringVar(value="")
+
+        def _refresh_prices():
+            for row in price_tree.get_children():
+                price_tree.delete(row)
+            for item_id in sorted(prices):
+                price_tree.insert("", "end", values=(item_id, model.number_fr(prices[item_id], 2)))
+
+        def _add_price():
+            item_id = str(item_var.get() or "").strip().upper()
+            if not item_id:
+                return
+            prices[item_id] = model.parse_number(price_var.get())
+            item_var.set("")
+            price_var.set("")
+            _refresh_prices()
+
+        def _remove_price():
+            for sel in price_tree.selection():
+                values = price_tree.item(sel, "values")
+                if values:
+                    prices.pop(str(values[0]).upper(), None)
+            _refresh_prices()
+
+        add_line = tk.Frame(rows, bg=CARD)
+        add_line.pack(fill="x", padx=8, pady=(0, 8))
+        ttk.Combobox(add_line, textvariable=item_var, values=[i.get("id", "") for i in self.dossier.items],
+                     state="normal", width=18, font=_font(9)).pack(side="left")
+        ttk.Entry(add_line, textvariable=price_var, width=10,
+                  font=_font(9)).pack(side="left", padx=4)
+        ttk.Button(add_line, text="Ajouter / mettre à jour", style="Ghost.TButton",
+                   command=_add_price).pack(side="left")
+        ttk.Button(add_line, text="Retirer", style="Ghost.TButton",
+                   command=_remove_price).pack(side="left", padx=4)
+        _refresh_prices()
+
+        def _save():
+            key = next((k for k, label, _why in model.TARIFF_INCLUSION_KINDS
+                        if label == kind_var.get()), "all")
+            mode = next((k for k, label in model.TARIFF_DISCOUNT_MODES.items()
+                         if label == mode_var.get()), "percent")
+            self.dossier.save_tariff({
+                "id": tariff.get("id") or "",
+                "name": name_var.get(),
+                "start": start_var.get(),
+                "end": end_var.get(),
+                "target": {"kind": key, "value": value_var.get()},
+                "discount_mode": mode,
+                "discount": discount_var.get(),
+                "prices": prices,
+                "active": active_var.get(),
+            })
+            self.toast("Tarif enregistré.")
+            try:
+                win.destroy()
+            except Exception:
+                pass
+            self._render_content()
+
+        ttk.Button(footer, text="Annuler", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", padx=8, pady=10)
+        ttk.Button(footer, text="Enregistrer le tarif", style="Accent.TButton",
+                   command=_save).pack(side="right", pady=10)
+        return win
+
 
     def _build_partner_family_cards(self, inner, kind):
         """Cartes des familles de clients ou de fournisseurs."""

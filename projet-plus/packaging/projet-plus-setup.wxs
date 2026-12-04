@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:bal="http://schemas.microsoft.com/wix/BalExtension">
-  <Bundle Name="Projet Plus" Version="$(var.ProductVersion)" Manufacturer="Projet Plus"
+  <Bundle Name="Projet Plus" Version="$(var.ProductVersion)" Manufacturer="Projet Plus" IconSourceFile="$(var.SetupIcon)"
           UpgradeCode="{B2D31452-7CAD-531C-9634-5D960807D308}" Compressed="yes">
     <bal:Condition Message="Projet Plus nécessite Windows 64 bits (x64).">VersionNT64</bal:Condition>
     <BootstrapperApplicationRef Id="WixStandardBootstrapperApplication.HyperlinkLicense">

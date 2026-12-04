@@ -1499,6 +1499,108 @@ def net_unit_price(pu_ht, discount=0.0, decimals=None) -> float:
                            int(decimals))
 
 
+# ---------------------------------------------------------------------------
+# Tarifs : fenêtre de validité, ciblage, ordre de priorité et remise
+#
+# Règles lues dans EBP.Invoicing.Module.Helpers.PriceListHelper
+# (TypeDef 0x0200071B, 68 méthodes) sur l'IL archivé du module 24.1.9790.0 :
+#   - IsInFromToInterval      0x06006EDD / RVA 0x2FCE34 : la valeur doit tomber
+#     dans [From, To] ; chaque borne est nullable, une borne vide ne limite
+#     rien (IL_00D3..IL_0101, IL_0115, IL_0141..IL_0180).
+#   - ComparePriceListByDate  0x06006EDC / RVA 0x2FCAE8 : StartValidityDate
+#     décroissante (le tarif commencé le plus récemment d'abord), les tarifs
+#     sans date après, égalité tranchée par Id (IL_0071..IL_0134).
+#   - GetPriceListIdsFor*     0x06006EBE..0x06006ED2 : les cibles d'un tarif
+#     (client, famille, sous-famille, catégorie, commercial, article, famille
+#     d'article, sous-famille d'article, gamme, client+article).
+#   - GetResultAmounts        0x06006EE8 / RVA 0x2FECC4 : remise en montant
+#     `prix - remise` (IL_0345..IL_0377) ou en pourcentage
+#     `1 - remise/100` puis `prix x facteur x quantité` (IL_041C..IL_0493).
+# ---------------------------------------------------------------------------
+TARIFF_INCLUSION_KINDS = (
+    ("all", "Tous les clients", "aucune restriction"),
+    ("partner", "Un client", "GetPriceListIdsForThird 0x06006EBE / 0x2F9784"),
+    ("partner_family", "Une famille de clients",
+     "GetPriceListIdsForThirdFamily 0x06006EC0 / 0x2F9940"),
+    ("partner_category", "Une catégorie tarifaire de clients",
+     "GetPriceListIdsForThirdPriceListCategory 0x06006EC4 / 0x2F9C54"),
+    ("colleague", "Un commercial",
+     "GetPriceListIdsForColleague 0x06006EC6 / 0x2F9DB4"),
+    ("item", "Un article", "GetPriceListIdsForItem 0x06006ECA / 0x2FA228"),
+    ("item_family", "Une famille d'articles",
+     "GetPriceListIdsForItemFamily 0x06006ECC / 0x2FA648"),
+    ("item_subfamily", "Une sous-famille d'articles",
+     "GetPriceListIdsForItemSubFamily 0x06006ECE / 0x2FA7A8"),
+    ("partner_item", "Un client et un article",
+     "GetPriceListIdsForThirdAndItem 0x06006ED2 / 0x2FAB2C"),
+)
+TARIFF_INCLUSION_LABELS = {key: label for key, label, _why in TARIFF_INCLUSION_KINDS}
+TARIFF_DISCOUNT_MODES = {"percent": "Pourcentage", "amount": "Montant"}
+
+
+def tariff_window_ok(tariff, on_date=None) -> bool:
+    """Le tarif couvre-t-il cette date ?
+
+    ``IsInFromToInterval`` (0x06006EDD) compare la valeur à ``From`` puis à
+    ``To`` en ignorant une borne vide : début et fin sont inclusifs.
+    """
+    day = on_date if isinstance(on_date, dt.date) else parse_date(on_date, today())
+    if day is None:
+        day = today()
+    start = parse_date(tariff.get("start"))
+    end = parse_date(tariff.get("end"))
+    if start is not None and day < start:
+        return False
+    if end is not None and day > end:
+        return False
+    return True
+
+
+def tariff_sort_key(tariff):
+    """Ordre de ``ComparePriceListByDate`` (0x06006EDC).
+
+    Date de début décroissante, les tarifs sans date après ceux qui en ont
+    une, puis l'identifiant pour départager deux dates égales.
+    """
+    start = parse_date(tariff.get("start"))
+    return (0 if start is not None else 1,
+            -start.toordinal() if start is not None else 0,
+            str(tariff.get("id") or ""))
+
+
+def normalise_tariff(raw) -> dict:
+    """Nettoie une définition de tarif avant de la ranger dans le dossier."""
+    raw = raw if isinstance(raw, dict) else {}
+    prices = {}
+    for item_id, value in (raw.get("prices") or {}).items():
+        key = str(item_id or "").strip().upper()
+        if not key:
+            continue
+        amount = parse_number(value, None)
+        if amount is None:
+            continue
+        prices[key] = round_half_away(amount, PRICE_DECIMALS)
+    target = raw.get("target") if isinstance(raw.get("target"), dict) else {}
+    kind = str(target.get("kind") or "all").strip()
+    if kind not in TARIFF_INCLUSION_LABELS:
+        kind = "all"
+    mode = str(raw.get("discount_mode") or "percent").strip()
+    if mode not in TARIFF_DISCOUNT_MODES:
+        mode = "percent"
+    return {
+        "id": str(raw.get("id") or "").strip() or uid("TAR"),
+        "name": str(raw.get("name") or "").strip() or "Tarif sans nom",
+        "start": str(raw.get("start") or "").strip(),
+        "end": str(raw.get("end") or "").strip(),
+        "target": {"kind": kind,
+                   "value": str(target.get("value") or "").strip()},
+        "discount_mode": mode,
+        "discount": max(0.0, parse_number(raw.get("discount"))),
+        "prices": prices,
+        "active": bool(raw.get("active", True)),
+    }
+
+
 def pump_after_stock_entry(old_qty, old_pump, qty, unit_cost,
                            stock_charge_amount=0.0, use_max_precision=None) -> float:
     """PUMP après une entrée, avec la formule exacte de l'IL d'EBP 24.1.
@@ -4521,6 +4623,10 @@ def default_settings():
             "check_item_stock": CHECK_ITEM_STOCK_DEFAULT,
             "stock_control_type": STOCK_CONTROL_DEFAULT,
             "round_net_price_vat_excluded": ROUND_NET_PRICE_VAT_EXCLUDED_DEFAULT,
+            # UseBestPriceListForCustomer : faux par défaut dans
+            # PriceListOptionsComplexEntityMember, le tarif le plus récemment
+            # commencé l'emporte alors sur le moins cher.
+            "use_best_price_list": False,
             "open_transfered_document": OPEN_TRANSFERED_DOCUMENT_DEFAULT,
             "close_transfered_document": CLOSE_TRANSFERED_DOCUMENT_DEFAULT,
             "partial_process_copy_not_delivered_lines":
@@ -4798,6 +4904,11 @@ class Dossier:
 
     def _upgrade(self):
         self.data.setdefault("settings", default_settings())
+        # Tarifs datés et ciblés : les dossiers antérieurs n'en ont pas, et
+        # une définition incomplète est complétée sans perdre son identifiant.
+        self.data["tariffs"] = [normalise_tariff(t)
+                                for t in (self.data.get("tariffs") or [])
+                                if isinstance(t, dict)]
         self._migrate_units()
         self.data["settings"].setdefault("cgv", default_cgv_settings())
         # Comptes et comptes auxiliaires déjà saisis : mêmes règles qu'à
@@ -8985,6 +9096,333 @@ class Dossier:
                 "skipped": 0, "locked": 0, "errors": [str(last_error)],
                 "notes": [], "calendar_name": ""}
 
+    # -- import d'agenda en deux temps : choisir le client puis le produit ---
+    def planning_import_candidates(self, text, source=""):
+        """Lit un agenda externe sans rien enregistrer.
+
+        Renvoie les événements avec le créneau existant qu'ils mettraient à
+        jour, le client et le produit proposés par le titre, et l'action
+        possible. L'assistant laisse ensuite choisir le client et le
+        produit/service événement par événement avant l'import réel.
+        """
+        parsed = calendar_sync.parse_calendar(text)
+        candidates = []
+        warnings = list(parsed.get("warnings") or [])
+        window_start = PLANNING_START_HOUR * 60
+        window_end = PLANNING_END_HOUR * 60
+        for event in parsed.get("events") or []:
+            uid = str(event.get("uid") or "").strip()
+            summary = str(event.get("summary") or "").strip()
+            candidate = {
+                "uid": uid, "summary": summary or "(sans titre)",
+                "calendar_name": parsed.get("calendar_name", ""),
+                "date": event.get("date") or "",
+                "start": event.get("start") or "", "end": event.get("end") or "",
+                "location": str(event.get("location") or ""),
+                "description": str(event.get("description") or ""),
+                "all_day": bool(event.get("all_day")),
+                "quantity": parse_number(event.get("quantity")),
+                "unit_price": parse_number(event.get("unit_price")),
+                "client_id": "", "item_id": "",
+                "slot_id": "", "action": "skip", "reason": "",
+                "locked": False, "existing": False,
+                "alarm_enabled": bool((event.get("alarm") or {}).get("enabled")),
+                "alarm_type": (event.get("alarm") or {}).get("type", 1),
+                "alarm_value": (event.get("alarm") or {}).get("value", 0),
+            }
+            slot = next((candidate_slot for candidate_slot in self.planning_slots
+                         if str(candidate_slot.get("ical_uid") or "") == uid), None)
+            if slot is None and uid:
+                base = uid.split("@", 1)[0].split("#", 1)[0]
+                found = self.planning_slot(base)
+                if found and (not found.get("ical_uid")
+                              or str(found.get("ical_uid")).startswith(base)):
+                    slot = found
+            start_minutes = self.planning_time_minutes(event.get("start"))
+            end_minutes = self.planning_time_minutes(event.get("end"))
+            if start_minutes is None or end_minutes is None:
+                candidate["reason"] = "Horaire illisible dans l'agenda."
+                candidates.append(candidate)
+                continue
+            if end_minutes <= window_start or start_minutes >= window_end:
+                candidate["reason"] = (
+                    f"Hors de l'agenda {PLANNING_START_HOUR}:00–"
+                    f"{PLANNING_END_HOUR}:00.")
+                candidates.append(candidate)
+                continue
+            start = f"{max(start_minutes, window_start) // 60:02d}:" \
+                    f"{max(start_minutes, window_start) % 60:02d}"
+            end = f"{min(end_minutes, window_end) // 60:02d}:" \
+                  f"{min(end_minutes, window_end) % 60:02d}"
+            candidate["start"], candidate["end"] = start, end
+            if self.planning_time_minutes(end) <= self.planning_time_minutes(start):
+                candidate["reason"] = "Heure de fin avant l'heure de début."
+                candidates.append(candidate)
+                continue
+            if start != event.get("start") or end != event.get("end"):
+                warnings.append(
+                    f"« {summary or uid} » ramené dans l'agenda "
+                    f"{PLANNING_START_HOUR}:00–{PLANNING_END_HOUR}:00.")
+            status = str(event.get("status") or "Réservé")
+            if status not in PLANNING_STATUSES:
+                status = "Réservé"
+            candidate["status"] = status
+            if slot is not None:
+                candidate.update({
+                    "slot_id": slot.get("id", ""), "existing": True,
+                    "client_id": slot.get("client_id", ""),
+                    "item_id": slot.get("item_id", ""),
+                    "status": ("Réalisé" if slot.get("status") == "Réalisé"
+                               and status != "Annulé" else status),
+                    "locked": bool(slot.get("invoice_id")),
+                    "quantity": parse_number(slot.get("quantity")),
+                    "unit_price": parse_number(slot.get("unit_price")),
+                    "action": ("locked" if slot.get("invoice_id")
+                               else "update"),
+                })
+                if slot.get("invoice_id"):
+                    candidate["reason"] = (
+                        "Créneau déjà facturé : il ne sera pas modifié.")
+                    warnings.append(
+                        f"{slot.get('number')} est facturé : il n'est pas modifié.")
+                if not slot.get("alarm_enabled") and not candidate["alarm_enabled"]:
+                    candidate.update({"alarm_enabled": False})
+                elif slot.get("alarm_enabled") and not candidate["alarm_enabled"]:
+                    candidate.update({
+                        "alarm_enabled": True,
+                        "alarm_type": slot.get("alarm_type", 1),
+                        "alarm_value": slot.get("alarm_value", 0),
+                    })
+                candidates.append(candidate)
+                continue
+            client_id = self._planning_import_client(event)
+            item_id = self._planning_import_item(event)
+            candidate.update({
+                "client_id": client_id, "item_id": item_id,
+                "action": "create",
+                "quantity": candidate["quantity"] or self.planning_duration_hours(
+                    {"start": start, "end": end}),
+                "quantity_from_duration": not bool(event.get("quantity")),
+            })
+            if not client_id or not item_id:
+                candidate["reason"] = (
+                    "Choisissez le client et le produit dans l'assistant.")
+            candidates.append(candidate)
+        return {
+            "calendar_name": parsed.get("calendar_name", ""),
+            "source": source, "events": len(parsed.get("events") or []),
+            "candidates": candidates, "warnings": warnings,
+        }
+
+    def planning_apply_import(self, candidates, choices=None):
+        """Enregistre les événements retenus avec le client choisi.
+
+        ``choices`` peut être une liste alignée sur les candidats ou un
+        dictionnaire indexé par UID. Chaque choix accepte ``include``,
+        ``client_id``, ``item_id``, ``unit_price`` et ``quantity``. Une ligne
+        sans client ou sans produit est ignorée, jamais devinée.
+        """
+        def choice_at(index, candidate):
+            if choices is None:
+                return {}
+            if isinstance(choices, dict):
+                return (choices.get(candidate.get("uid"))
+                        or choices.get(str(index)) or {})
+            try:
+                return choices[index] or {}
+            except (IndexError, KeyError, TypeError):
+                return {}
+
+        report = {
+            "calendar_name": next(
+                (str(row.get("calendar_name") or "")
+                 for row in (candidates or []) if row.get("calendar_name")), ""),
+            "events": len(candidates or []),
+            "updated": 0, "created": 0, "unchanged": 0,
+            "skipped": 0, "locked": 0, "errors": [], "notes": [],
+            "selected": 0,
+        }
+        changed = False
+        for index, candidate in enumerate(candidates or []):
+            choice = choice_at(index, candidate)
+            if choice.get("include") is False:
+                report["skipped"] += 1
+                continue
+            if not choice.get("include", True):
+                report["skipped"] += 1
+                continue
+            report["selected"] += 1
+            client_id = str(choice.get("client_id")
+                            or candidate.get("client_id") or "").strip()
+            item_id = str(choice.get("item_id")
+                          or candidate.get("item_id") or "").strip()
+            slot_id = str(candidate.get("slot_id") or "")
+            slot = self.planning_slot(slot_id) if slot_id else None
+            summary = candidate.get("summary") or candidate.get("uid") or ""
+            if slot is not None and slot.get("invoice_id"):
+                report["locked"] += 1
+                report["notes"].append(
+                    f"{slot.get('number')} est facturé : il n'est pas modifié.")
+                continue
+            if not client_id or not item_id:
+                report["skipped"] += 1
+                report["notes"].append(
+                    f"« {summary} » non rattaché : client ou article à choisir.")
+                continue
+            partner = self.partner(client_id)
+            item = self.item(item_id)
+            if not partner or partner.get("kind") != "customer":
+                report["skipped"] += 1
+                report["notes"].append(f"« {summary} » : client introuvable.")
+                continue
+            if not item:
+                report["skipped"] += 1
+                report["notes"].append(f"« {summary} » : produit introuvable.")
+                continue
+            status = str(candidate.get("status") or "Réservé")
+            if status not in PLANNING_STATUSES:
+                status = "Réservé"
+            if slot is not None:
+                same = (
+                    str(slot.get("date")) == candidate.get("date")
+                    and slot.get("start") == candidate.get("start")
+                    and slot.get("end") == candidate.get("end")
+                    and slot.get("status") == status
+                    and str(slot.get("client_id") or "") == client_id
+                    and str(slot.get("item_id") or "") == item_id
+                    and (not candidate.get("location")
+                         or str(slot.get("location") or "")
+                         == candidate.get("location"))
+                    and (choice.get("unit_price") in (None, "")
+                         or abs(parse_number(slot.get("unit_price"))
+                                - parse_number(choice.get("unit_price"))) < 0.0001)
+                    and (choice.get("quantity") in (None, "")
+                         or abs(parse_number(slot.get("quantity"))
+                                - parse_number(choice.get("quantity"))) < 0.0001)
+                )
+                if same:
+                    if str(slot.get("ical_uid") or "") != candidate.get("uid"):
+                        slot["ical_uid"] = candidate.get("uid")
+                        changed = True
+                    report["unchanged"] += 1
+                    continue
+                payload = dict(slot)
+                payload.update({
+                    "date": candidate.get("date"),
+                    "start": candidate.get("start"),
+                    "end": candidate.get("end"),
+                    "status": status,
+                    "client_id": client_id,
+                    "item_id": item_id,
+                    "ical_uid": candidate.get("uid"),
+                    "ical_calendar": report["calendar_name"],
+                    "sync_source": "Agenda",
+                })
+                if candidate.get("location"):
+                    payload["location"] = candidate.get("location")
+                if candidate.get("alarm_enabled"):
+                    payload.update({
+                        "alarm_enabled": True,
+                        "alarm_type": candidate.get("alarm_type", 1),
+                        "alarm_value": candidate.get("alarm_value", 0),
+                    })
+                if choice.get("unit_price") not in (None, ""):
+                    payload["unit_price"] = parse_number(choice.get("unit_price"))
+                if choice.get("quantity") not in (None, ""):
+                    payload["quantity"] = parse_number(choice.get("quantity"))
+                    payload["quantity_from_duration"] = False
+                ok, message, _slot_id = self.save_planning_slot(
+                    payload, slot_id=slot.get("id"), force=True)
+                if ok:
+                    report["updated"] += 1
+                    changed = True
+                else:
+                    report["errors"].append(message)
+                continue
+            duration = self.planning_duration_hours(
+                {"start": candidate.get("start"), "end": candidate.get("end")})
+            quantity = choice.get("quantity")
+            if quantity in (None, ""):
+                quantity = candidate.get("quantity")
+            if not quantity:
+                quantity = duration
+            quantity_from_duration = bool(
+                candidate.get("quantity_from_duration")
+                and choice.get("quantity") in (None, ""))
+            price = choice.get("unit_price")
+            if price in (None, ""):
+                price = candidate.get("unit_price")
+            if not parse_number(price):
+                price = parse_number(item.get("sale_price_ht"))
+            event_type = "Autre"
+            if "Autre" not in self.choice_values("planning_event_types"):
+                event_type = (self.choice_values("planning_event_types")
+                              or ["Autre"])[0]
+            mode = (self.choice_values("planning_modes") or ["Présentiel"])[0]
+            payload = {
+                "date": candidate.get("date"),
+                "start": candidate.get("start"), "end": candidate.get("end"),
+                "client_id": client_id, "item_id": item_id,
+                "colleague": "", "status": status,
+                "event_type": event_type, "mode": mode,
+                "location": candidate.get("location", ""),
+                "notes": (("[Journée entière] " if candidate.get("all_day") else "")
+                          + str(candidate.get("description") or "")).strip(),
+                "quantity": round(parse_number(quantity), 3),
+                "quantity_from_duration": quantity_from_duration,
+                "unit_price": round(parse_number(price), 4),
+                "to_invoice": False,
+                "alarm_enabled": bool(candidate.get("alarm_enabled")),
+                "alarm_type": candidate.get("alarm_type", 1),
+                "alarm_value": candidate.get("alarm_value", 0),
+                "ical_uid": candidate.get("uid"),
+                "ical_calendar": report["calendar_name"],
+                "sync_source": "Agenda",
+            }
+            ok, message, _slot_id = self.save_planning_slot(payload, force=True)
+            if ok:
+                report["created"] += 1
+                changed = True
+            else:
+                report["errors"].append(message)
+        if changed:
+            self.save()
+        return report
+
+    def planning_fetch_url(self, url, timeout=15):
+        """Télécharge un agenda iCalendar sans l'importer.
+
+        L'assistant s'en sert pour montrer les événements et laisser choisir
+        le client et le produit avant toute écriture.
+        """
+        address = str(url or "").strip()
+        empty = {"text": "", "url": address, "notes": [], "errors": []}
+        if address.lower().startswith("webcal://"):
+            rest = address[9:]
+            host = rest.split("/", 1)[0].split(":", 1)[0].strip("[]").lower()
+            scheme = "http" if host in ("127.0.0.1", "localhost", "::1") else "https"
+            address = scheme + "://" + rest
+        if not address.lower().startswith(("http://", "https://")):
+            empty["errors"] = ["Adresse invalide : utilisez une URL http(s) ou "
+                               "webcal:// d'un agenda iCalendar."]
+            return empty
+        try:
+            response, ssl_note = self._open_calendar_url(address, timeout)
+            with response:
+                payload = response.read(8 * 1024 * 1024)
+                charset = response.headers.get_content_charset() or "utf-8"
+        except Exception as exc:
+            empty["errors"] = [f"Téléchargement impossible : {exc}"]
+            return empty
+        try:
+            text = payload.decode(charset, errors="replace")
+        except LookupError:
+            text = payload.decode("utf-8", errors="replace")
+        return {
+            "text": text, "url": address,
+            "notes": [ssl_note] if ssl_note else [], "errors": [],
+        }
+
     @staticmethod
     def _calendar_cafiles():
         """Fichiers de certificats utilisables quand Python n'en trouve pas.
@@ -9059,38 +9497,18 @@ class Dossier:
         iCalendar. Aucun identifiant n'est demandé : l'adresse doit être
         accessible en lecture.
         """
-        address = str(url or "").strip()
-        if address.lower().startswith("webcal://"):
-            rest = address[9:]
-            host = rest.split("/", 1)[0].split(":", 1)[0].strip("[]").lower()
-            # L'abonnement local de Gestion Plus est servi en HTTP ; les
-            # agendas publiés (Google, iCloud, Outlook) restent en HTTPS.
-            scheme = "http" if host in ("127.0.0.1", "localhost", "::1") else "https"
-            address = scheme + "://" + rest
-        if not address.lower().startswith(("http://", "https://")):
+        fetched = self.planning_fetch_url(url, timeout=timeout)
+        if fetched.get("errors"):
             return {"events": 0, "updated": 0, "created": 0, "unchanged": 0,
-                    "skipped": 0, "locked": 0, "notes": [],
-                    "errors": ["Adresse invalide : utilisez une URL http(s) ou "
-                               "webcal:// d'un agenda iCalendar."],
+                    "skipped": 0, "locked": 0,
+                    "notes": list(fetched.get("notes") or []),
+                    "url": fetched.get("url", ""),
+                    "errors": list(fetched.get("errors") or []),
                     "calendar_name": ""}
-        try:
-            response, ssl_note = self._open_calendar_url(address, timeout)
-            with response:
-                payload = response.read(8 * 1024 * 1024)
-                charset = response.headers.get_content_charset() or "utf-8"
-        except Exception as exc:
-            return {"events": 0, "updated": 0, "created": 0, "unchanged": 0,
-                    "skipped": 0, "locked": 0, "notes": [], "url": address,
-                    "errors": [f"Téléchargement impossible : {exc}"],
-                    "calendar_name": ""}
-        try:
-            text = payload.decode(charset, errors="replace")
-        except LookupError:
-            text = payload.decode("utf-8", errors="replace")
-        report = self.planning_import_ics(text)
-        report["url"] = address
-        if ssl_note:
-            report.setdefault("notes", []).insert(0, ssl_note)
+        report = self.planning_import_ics(fetched.get("text", ""))
+        report["url"] = fetched.get("url", "")
+        for note in reversed(fetched.get("notes") or []):
+            report.setdefault("notes", []).insert(0, note)
         return report
 
     def planning_sync_folder(self, folder):
@@ -10245,7 +10663,8 @@ class Dossier:
         if lines:
             doc["lines"] = [
                 self._line_from(item_id, qty=qty, pu=pu, discount=disc, vat=vat,
-                                partner_id=partner_id, flow=flow)
+                                partner_id=partner_id, flow=flow,
+                                on_date=doc.get("date"))
                 for item_id, qty, pu, disc, vat in lines]
         if is_quote(doc_type):
             days = clamp_quote_validity_days(
@@ -10529,8 +10948,159 @@ class Dossier:
         return True, (f"Pièce mise à jour depuis la fiche client et "
                       f"{refreshed} ligne(s) d'article.")
 
+    # -- Tarifs (PriceListHelper, 0x0200071B) -------------------------------
+    def tariffs(self) -> list:
+        """Les tarifs du dossier, dans l'ordre où ils ont été enregistrés."""
+        return [t for t in (self.data.get("tariffs") or []) if isinstance(t, dict)]
+
+    def tariff(self, tariff_id):
+        for tariff in self.tariffs():
+            if str(tariff.get("id")) == str(tariff_id):
+                return tariff
+        return None
+
+    def _next_tariff_id(self):
+        used = {str(t.get("id") or "") for t in self.tariffs()}
+        number = 1
+        while "TAR%04d" % number in used:
+            number += 1
+        return "TAR%04d" % number
+
+    def save_tariff(self, payload) -> dict:
+        """Crée ou met à jour un tarif. Le nom reste modifiable."""
+        raw = dict(payload or {})
+        if not str(raw.get("id") or "").strip():
+            raw["id"] = self._next_tariff_id()
+        clean = normalise_tariff(raw)
+        existing = self.tariff(clean["id"])
+        if existing is None:
+            self.data.setdefault("tariffs", []).append(clean)
+        else:
+            existing.clear()
+            existing.update(clean)
+        self.save()
+        return self.tariff(clean["id"])
+
+    def delete_tariff(self, tariff_id) -> bool:
+        before = len(self.tariffs())
+        self.data["tariffs"] = [t for t in self.tariffs()
+                                if str(t.get("id")) != str(tariff_id)]
+        if len(self.tariffs()) == before:
+            return False
+        self.save()
+        return True
+
+    def tariff_matches(self, tariff, partner=None, item=None, on_date=None) -> bool:
+        """Ce tarif s'applique-t-il à ce client et cet article à cette date ?
+
+        Les cibles reprennent les méthodes ``GetPriceListIdsFor*`` de
+        PriceListHelper (0x06006EBE..0x06006ED2) : client, famille, catégorie
+        tarifaire, commercial, article, famille ou sous-famille d'article,
+        couple client + article. La fenêtre de dates est celle de
+        ``IsInFromToInterval`` (0x06006EDD).
+        """
+        if not tariff or not tariff.get("active", True):
+            return False
+        if not tariff_window_ok(tariff, on_date):
+            return False
+        target = tariff.get("target") or {}
+        kind = str(target.get("kind") or "all")
+        want = str(target.get("value") or "").strip().upper()
+        if kind == "all":
+            return True
+        if not want:
+            return False
+        partner = partner or {}
+        item = item or {}
+        if kind == "partner":
+            return str(partner.get("id") or "").upper() == want
+        if kind == "partner_family":
+            family = self.partner_family(partner.get("family_id"))
+            return bool(family) and (
+                str(family.get("id") or "").upper() == want
+                or str(family.get("name") or "").upper() == want)
+        if kind == "partner_category":
+            return str(partner.get("price_list") or "").upper() == want
+        if kind == "colleague":
+            return str(partner.get("colleague") or "").upper() == want
+        if not item:
+            return False
+        if kind == "item":
+            return str(item.get("id") or "").upper() == want
+        if kind == "item_family":
+            family = self.item_family(item.get("family_id"))
+            return bool(family) and (
+                str(family.get("id") or "").upper() == want
+                or str(family.get("name") or "").upper() == want)
+        if kind == "item_subfamily":
+            return str(item.get("subfamily") or "").strip().upper() == want
+        if kind == "partner_item":
+            return ("%s:%s" % (str(partner.get("id") or "").upper(),
+                               str(item.get("id") or "").upper())) == want
+        return False
+
+    def applicable_tariffs(self, partner=None, item=None, on_date=None) -> list:
+        """Tarifs applicables, classés comme ``ComparePriceListByDate``.
+
+        Le plus récemment commencé passe devant ; à date de début égale,
+        l'identifiant tranche. C'est l'ordre que l'original donne à
+        ``FillSortedPriceListCollectionByPriority`` (0x06006EDB).
+        """
+        found = [t for t in self.tariffs()
+                 if self.tariff_matches(t, partner, item, on_date)]
+        return sorted(found, key=tariff_sort_key)
+
+    def tariff_net_price(self, tariff, base_price) -> float:
+        """Prix net d'un tarif pour un prix de base.
+
+        ``GetResultAmounts`` (0x06006EE8) : remise en montant, le prix net est
+        ``prix - remise`` (IL_0345..IL_0377) ; remise en pourcentage, il est
+        ``prix x (1 - remise/100)`` (IL_041C..IL_0493). Le résultat est ramené
+        à la précision des prix du dossier.
+        """
+        price = parse_number(base_price)
+        discount = max(0.0, parse_number((tariff or {}).get("discount")))
+        if str((tariff or {}).get("discount_mode") or "percent") == "amount":
+            net = price - discount
+        else:
+            net = price * (1 - discount / 100.0)
+        return max(0.0, round_half_away(net, PRICE_DECIMALS))
+
+    def resolve_tariff_price(self, partner_id, item_id, on_date=None, base_price=None):
+        """Prix et tarif retenus pour un article vendu à un client.
+
+        Renvoie ``(prix, tarif)``. Le tarif doit couvrir la date de la pièce ;
+        s'il porte un prix pour l'article, ce prix remplace le prix de base.
+        Quand le réglage « meilleur tarif » est actif
+        (``UseBestPriceListForCustomer``, PriceListOptionsComplexEntityMember),
+        le prix net le plus bas l'emporte ; sinon le tarif le plus récemment
+        commencé gagne. Sans tarif applicable, ``(None, None)``.
+        """
+        item = self.item(item_id) if item_id else None
+        if not item:
+            return None, None
+        partner = self.partner(partner_id) if partner_id else None
+        candidates = self.applicable_tariffs(partner, item, on_date)
+        if not candidates:
+            return None, None
+        base = parse_number(base_price if base_price is not None
+                            else item.get("sale_price_ht"))
+        priced = []
+        for tariff in candidates:
+            price = tariff.get("prices", {}).get(str(item_id).upper())
+            if price is None:
+                continue
+            priced.append((self.tariff_net_price(tariff, price), tariff))
+        if not priced:
+            return None, None
+        best_price_setting = bool(_sales_settings(self.settings).get(
+            "use_best_price_list", False))
+        if best_price_setting:
+            return min(priced, key=lambda pair: pair[0])
+        return priced[0][0], priced[0][1]
+
     def _line_from(self, item_id="", qty=1.0, pu=None, discount=None, vat=None,
-                   caption=None, partner_id=None, flow="sale"):
+                   caption=None, partner_id=None, flow="sale", on_date=None):
         it = self.item(item_id) if item_id else None
         qty = parse_number(qty, 1.0)
         # Article lié au client : le prix négocié (s'il existe) remplace le
@@ -10544,6 +11114,13 @@ class Dossier:
                 pu = link.get("price")
             else:
                 pu = it.get("sale_price_ht", 0) if it else 0
+                # Tarif daté et ciblé (PriceListHelper) : le prix du tarif
+                # remplace le prix de la fiche article quand il s'applique.
+                if it and flow == "sale":
+                    tariff_price, _tariff = self.resolve_tariff_price(
+                        partner_id, item_id, on_date, pu)
+                    if tariff_price is not None:
+                        pu = tariff_price
         if discount is None:
             discount = link.get("discount", 0) if link else 0
         pu = parse_number(pu)
@@ -10582,7 +11159,8 @@ class Dossier:
             return None
         line = self._line_from(item_id, qty, pu, discount, vat, caption,
                                partner_id=doc.get("partner_id"),
-                               flow=doc.get("flow", "sale"))
+                               flow=doc.get("flow", "sale"),
+                               on_date=doc.get("date"))
         if doc.get("analytical_section_id"):
             line["analytical_section_id"] = doc.get("analytical_section_id", "")
         line["analytical_allocations"] = (

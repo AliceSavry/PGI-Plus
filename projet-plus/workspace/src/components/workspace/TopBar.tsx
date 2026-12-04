@@ -35,6 +35,7 @@ export function TopBar({
     openPalette,
     notify,
     newTask,
+    openTeam,
   } = useWorkspace();
   const [projectMenu, setProjectMenu] = useState(false);
   const tabstripRef = useRef<HTMLDivElement | null>(null);
@@ -71,7 +72,8 @@ export function TopBar({
   const ends = data.tasks.map((task) => task.end).filter(Boolean).sort();
   const firstDate = starts[0];
   const lastDate = ends[ends.length - 1];
-  const people = new Set(data.tasks.map((task) => task.assignee)).size;
+  const people = data.members.length;
+  const lead = data.members.find((member) => member.id === data.leadId) ?? data.members[0];
 
   return (
     <>
@@ -126,6 +128,16 @@ export function TopBar({
                       type="button"
                       onClick={() => {
                         setProjectMenu(false);
+                        openTeam();
+                      }}
+                    >
+                      <WIcon name="users" size={15} />
+                      Responsables &amp; équipe
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProjectMenu(false);
                         onExport();
                       }}
                     >
@@ -166,14 +178,35 @@ export function TopBar({
                   Dates à définir
                 </span>
               )}
+              {lead && (
+                <button
+                  type="button"
+                  className="pp-doc-meta-item pp-doc-lead"
+                  onClick={openTeam}
+                  title="Personnaliser les responsables du projet"
+                >
+                  <span className="pp-doc-lead-avatar" style={{ background: lead.color }}>
+                    {lead.initials}
+                  </span>
+                  <span className="pp-doc-lead-copy">
+                    <strong>{lead.name}</strong>
+                    <small>{lead.role}</small>
+                  </span>
+                </button>
+              )}
               <span className="pp-doc-meta-item">
                 <WIcon name="checklist" size={14} />
                 {done}/{data.tasks.length} tâches terminées
               </span>
-              <span className="pp-doc-meta-item pp-doc-meta-optional">
+              <button
+                type="button"
+                className="pp-doc-meta-item pp-doc-people pp-doc-meta-optional"
+                onClick={openTeam}
+                title="Gérer l'équipe et les responsables"
+              >
                 <WIcon name="users" size={14} />
                 {people || 0} personne{people > 1 ? "s" : ""}
-              </span>
+              </button>
               <span className="pp-doc-description">{data.projectDescription}</span>
             </div>
           </div>

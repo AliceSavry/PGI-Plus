@@ -5,7 +5,6 @@ import { useWorkspace } from "../workspace-context";
 import { WIcon } from "../ws-icons";
 import {
   ATTACHMENT_KIND_META,
-  MEMBERS,
   PRIORITY_META,
   STATUS_META,
   TAG_COLORS,
@@ -35,7 +34,7 @@ export function KanbanView() {
 
   const filtered = useMemo(() => {
     let tasks = [...data.tasks];
-    if (mineOnly) tasks = tasks.filter((task) => task.assignee === MEMBERS[0].id);
+    if (mineOnly) tasks = tasks.filter((task) => task.assignee === data.leadId);
     if (priority !== "all") tasks = tasks.filter((task) => task.priority === priority);
     if (query.trim()) {
       const term = query.trim().toLowerCase();
@@ -43,7 +42,7 @@ export function KanbanView() {
         (task) =>
           task.title.toLowerCase().includes(term) ||
           task.tag.toLowerCase().includes(term) ||
-          memberById(task.assignee).name.toLowerCase().includes(term),
+          memberById(task.assignee, data.members).name.toLowerCase().includes(term),
       );
     }
     tasks.sort((a, b) => {
@@ -54,7 +53,7 @@ export function KanbanView() {
       return a.end.localeCompare(b.end);
     });
     return tasks;
-  }, [data.tasks, mineOnly, priority, query, sort]);
+  }, [data.tasks, data.members, data.leadId, mineOnly, priority, query, sort]);
 
   const submitDraft = (status: TaskStatus) => {
     if (!draft.trim()) {
@@ -309,8 +308,8 @@ function KanbanCard({
   onDragStart: (event: React.DragEvent) => void;
   onDragOver: (event: React.DragEvent) => void;
 }) {
-  const { openAttachment } = useWorkspace();
-  const member = memberById(task.assignee);
+  const { openAttachment, data } = useWorkspace();
+  const member = memberById(task.assignee, data.members);
   const tag = TAG_COLORS[task.tag] ?? { color: "#494744", soft: "#E8EDF3" };
   const priority = PRIORITY_META[task.priority];
   const status = STATUS_META[task.status];

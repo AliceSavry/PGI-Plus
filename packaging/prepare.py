@@ -45,8 +45,8 @@ def archive(entries):
     return result.getvalue()
 
 
-def make_mac_stage():
-    contents = BUILD / "Compta Plus.app" / "Contents"
+def make_mac_stage(name="Gestion Plus"):
+    contents = BUILD / f"{name}.app" / "Contents"
     (contents / "MacOS").mkdir(parents=True, exist_ok=True)
     resources = contents / "Resources"
     shutil.copytree(APP, resources / "application", dirs_exist_ok=True)
@@ -55,7 +55,7 @@ def make_mac_stage():
     shutil.copyfile(PACKAGING / "compta-plus-mac.sh", launcher)
     launcher.chmod(0o755)
     (contents / "Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleName": "Compta Plus", "CFBundleDisplayName": "Compta Plus",
+        "CFBundleName": name, "CFBundleDisplayName": name,
         "CFBundleExecutable": "ComptaPlus", "CFBundleIdentifier": "fr.comptaplus.app",
         "CFBundlePackageType": "APPL", "CFBundleShortVersionString": VERSION,
         "CFBundleVersion": VERSION, "CFBundleDevelopmentRegion": "fr",
@@ -85,7 +85,7 @@ def make_mac_stage():
                 path.chmod(0o755 if entry.mode & stat.S_IXUSR else 0o644)
 
 
-def prepare_windows():
+def prepare_windows(name="Gestion Plus", icon=None):
     stage = BUILD / "win-stage"
     python = stage / "Python"
     shutil.copytree(APP, stage / "Application", dirs_exist_ok=True)
@@ -123,15 +123,18 @@ def prepare_windows():
         return prefix + uuid.uuid5(uuid.NAMESPACE_URL, f"fr.comptaplus.app/{path}").hex
 
     wix = ET.Element(tag("Wix"))
-    product = add(wix, "Product", Id="*", Name="Compta Plus", Language="1036", Version=VERSION,
-                  Manufacturer="Compta Plus", UpgradeCode="{C7D75A51-AC7B-4A9D-A17F-1B4D3D640F15}")
+    product = add(wix, "Product", Id="*", Name=name, Language="1036", Version=VERSION,
+                  Manufacturer=name, UpgradeCode="{C7D75A51-AC7B-4A9D-A17F-1B4D3D640F15}")
     add(product, "Package", InstallerVersion="500", Compressed="yes", InstallScope="perUser",
-        Platform="x64", Description="Compta Plus – Gestion commerciale")
-    add(product, "MajorUpgrade", DowngradeErrorMessage="Une version plus récente de Compta Plus est déjà installée.")
+        Platform="x64", Description=f"{name} – Gestion commerciale")
+    add(product, "MajorUpgrade", DowngradeErrorMessage=f"Une version plus récente de {name} est déjà installée.")
     add(product, "MediaTemplate", EmbedCab="yes", CompressionLevel="high")
     add(product, "UIRef", Id="WixUI_Minimal")
     add(product, "WixVariable", Id="WixUILicenseRtf", Value=str(PACKAGING / "notice-windows.rtf"))
-    feature = add(product, "Feature", Id="ComptaPlus", Title="Compta Plus", Level="1")
+    feature = add(product, "Feature", Id="ComptaPlus", Title=name, Level="1")
+    if icon:
+        add(product, "Icon", Id="GestionPlusIcon", SourceFile=str(icon))
+        add(product, "Property", Id="ARPPRODUCTICON", Value="GestionPlusIcon")
     target = add(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     appdata = add(target, "Directory", Id="LocalAppDataFolder")
     install = add(appdata, "Directory", Id="INSTALLFOLDER", Name="Compta Plus")
@@ -162,9 +165,10 @@ def prepare_windows():
     add_tree(stage, install)
     menu = add(target, "Directory", Id="ProgramMenuFolder")
     shortcuts = add(menu, "Component", Id="MenuShortcut", Guid="{AE905023-236A-46B9-89B9-85F24C834F13}", Win64="yes")
-    add(shortcuts, "Shortcut", Id="StartMenuShortcut", Name="Compta Plus",
-        Description="Ouvrir Compta Plus", Target=f"[#{file_ids['Python/pythonw.exe']}]",
-        Arguments=f'-B "[#{file_ids["Application/main.py"]}]"', WorkingDirectory="INSTALLFOLDER")
+    add(shortcuts, "Shortcut", Id="StartMenuShortcut", Name=name,
+        Description=f"Ouvrir {name}", Target=f"[#{file_ids['Python/pythonw.exe']}]",
+        Arguments=f'-B "[#{file_ids["Application/main.py"]}]"', WorkingDirectory="INSTALLFOLDER",
+        **({"Icon": "GestionPlusIcon"} if icon else {}))
     add(shortcuts, "RegistryValue", Root="HKCU", Key="Software\\Compta Plus\\Installer",
         Name="StartMenuShortcut", Type="integer", Value="1", KeyPath="yes")
     add(feature, "ComponentRef", Id="MenuShortcut")
@@ -175,7 +179,7 @@ def prepare_windows():
 if __name__ == "__main__":
     import sys
 
-    actions = {"mac": make_mac_stage, "win": prepare_windows}
+    actions = {"mac": make_mac_stage, "win": lambda: prepare_windows(icon=PACKAGING / "gestion-plus.ico")}
     check_application()
     BUILD.mkdir(exist_ok=True)
     OUTPUT.mkdir(exist_ok=True)

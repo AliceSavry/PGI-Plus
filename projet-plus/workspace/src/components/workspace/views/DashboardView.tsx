@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useWorkspace } from "../workspace-context";
 import { WIcon } from "../ws-icons";
 import {
-  MEMBERS,
   PRIORITY_META,
   PROJECT_START,
   STATUS_META,
@@ -39,7 +38,8 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
 }
 
 export function DashboardView() {
-  const { data, openTask, newTask, setView, lastSaved } = useWorkspace();
+  const { data, openTask, newTask, setView, lastSaved, openTeam } =
+    useWorkspace();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const tasks = data.tasks;
@@ -73,7 +73,7 @@ export function DashboardView() {
     .filter((task) => task.status !== "done")
     .sort((a, b) => a.end.localeCompare(b.end))
     .slice(0, 5);
-  const workload = MEMBERS.map((member) => ({
+  const workload = data.members.map((member) => ({
     member,
     count: tasks.filter((task) => task.assignee === member.id && task.status !== "done").length,
     progress: tasks
@@ -391,7 +391,7 @@ export function DashboardView() {
               </li>
             ) : (
               upcoming.map((task) => {
-                const member = memberById(task.assignee);
+                const member = memberById(task.assignee, data.members);
                 return (
                   <li key={task.id}>
                     <button type="button" onClick={() => openTask(task.id)}>
@@ -418,16 +418,27 @@ export function DashboardView() {
           <div className="ws-card-head">
             <div>
               <h3>Charge de l&apos;équipe</h3>
-              <p className="ws-card-sub">Tâches ouvertes par personne</p>
+              <p className="ws-card-sub">
+                Tâches ouvertes par personne ·{" "}
+                {data.members.find((member) => member.id === data.leadId)?.name ?? "à définir"} pilote
+                le projet
+              </p>
             </div>
+            <button type="button" className="ws-link-btn" onClick={openTeam}>
+              <WIcon name="users" size={14} />
+              Gérer
+            </button>
           </div>
           <ul className="ws-workload">
-            {workload.slice(0, 5).map((item) => (
+            {workload.slice(0, 6).map((item) => (
               <li key={item.member.id}>
                 <span className="ws-avatar ws-avatar--sm" style={{ background: item.member.color }}>
                   {item.member.initials}
                 </span>
-                <span className="ws-workload-name">{item.member.name.split(" ")[0]}</span>
+                <span className="ws-workload-name">
+                  {item.member.name.split(" ")[0]}
+                  {item.member.id === data.leadId && <em className="ws-workload-lead">resp.</em>}
+                </span>
                 <span className="ws-workload-bar">
                   <span style={{ width: `${(item.count / maxLoad) * 100}%` }} />
                 </span>
@@ -459,7 +470,7 @@ export function DashboardView() {
             ) : (
               <>
                 {recent.map((task) => {
-                  const member = memberById(task.assignee);
+                  const member = memberById(task.assignee, data.members);
                   return (
                     <li key={task.id}>
                       <span className="ws-avatar ws-avatar--sm" style={{ background: member.color }}>
@@ -561,7 +572,7 @@ export function DashboardView() {
             <div className="ws-meeting-foot">
               <WIcon name="users" size={15} />
               {nextStep
-                ? `${memberById(nextStep.assignee).name} · ${STATUS_META[nextStep.status].label} · ${(nextStep.attachments ?? []).length} document${(nextStep.attachments ?? []).length > 1 ? "s" : ""}`
+                ? `${memberById(nextStep.assignee, data.members).name} · ${STATUS_META[nextStep.status].label} · ${(nextStep.attachments ?? []).length} document${(nextStep.attachments ?? []).length > 1 ? "s" : ""}`
                 : "L’équipe peut passer à la rétrospective."}
             </div>
           </article>

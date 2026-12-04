@@ -85,14 +85,15 @@ def windows():
     run(wix / "dark.exe", "-nologo", "-x", BUILD / "tcl-dark",
         BUILD / "python-official-tcltk.msi", "-o", BUILD / "tcltk.wxs")
     run(sys.executable, "-B", PACKAGING / "prepare.py", "win")
-    msi = OUTPUT / "ComptaPlus-Windows-x64.msi"
-    exe = OUTPUT / "ComptaPlus-Windows-Setup.exe"
+    msi = OUTPUT / "GestionPlus-Windows-x64.msi"
+    exe = OUTPUT / "GestionPlus-Windows-Setup.exe"
     installer = BUILD / "compta-plus.wixobj"
     bootstrapper = BUILD / "compta-plus-setup.wixobj"
     run(wix / "candle.exe", "-nologo", "-arch", "x64", "-o", installer, BUILD / "compta-plus.wxs")
     run(wix / "light.exe", "-nologo", "-ext", "WixUIExtension", "-cultures:fr-fr",
         "-out", msi, "-pdbout", BUILD / "compta-plus.wixpdb", installer)
     run(wix / "candle.exe", "-nologo", "-ext", "WixBalExtension", f"-dWindowsMsi={msi}",
+        f"-dSetupIcon={PACKAGING / 'gestion-plus.ico'}",
         f"-dSetupFrench={PACKAGING / 'compta-plus-setup-fr.wxl'}", f"-dProductVersion={VERSION}.0",
         "-out", bootstrapper, PACKAGING / "compta-plus-setup.wxs")
     run(wix / "light.exe", "-nologo", "-ext", "WixBalExtension", "-out", exe,
@@ -106,7 +107,7 @@ def windows():
 def mac():
     fetch(MAC)
     run(sys.executable, "-B", PACKAGING / "prepare.py", "mac")
-    app = BUILD / "Compta Plus.app"
+    app = BUILD / "Gestion Plus.app"
     contents = app / "Contents"
     icon_name = "GestionPlus.icns"
     icon_source = contents / "Resources/application/web/gestion-plus-icon.png"
@@ -128,19 +129,31 @@ def mac():
     component = BUILD / "compta-plus-component.pkg"
     volume = BUILD / "volume"
     volume.mkdir(exist_ok=True)
-    installer = volume / "Installer Compta Plus.pkg"
-    image = OUTPUT / "ComptaPlus-macOS.dmg"
-    run("pkgbuild", "--component", app, "--install-location", "/Applications", component)
-    run("productbuild", "--package", component, installer)
+    installer = volume / "Installer Gestion Plus.pkg"
+    image = OUTPUT / "GestionPlus-macOS.dmg"
+    with tempfile.TemporaryDirectory(dir=BUILD, prefix="gestion-package-") as directory:
+        stage = Path(directory)
+        payload = stage / "payload"
+        shutil.copytree(app, payload / app.name)
+        components = stage / "components.plist"
+        run("pkgbuild", "--analyze", "--root", payload, components)
+        component_info = plistlib.loads(components.read_bytes())
+        for bundle in component_info:
+            bundle["BundleIsRelocatable"] = False
+        components.write_bytes(plistlib.dumps(component_info))
+        run("pkgbuild", "--root", payload, "--component-plist", components,
+            "--identifier", info["CFBundleIdentifier"], "--version", VERSION,
+            "--install-location", "/Applications", "--scripts", PACKAGING / "mac-scripts", component)
+        run("productbuild", "--package", component, installer)
     with tempfile.TemporaryDirectory(dir=BUILD, prefix="gestion-pkg-") as directory:
         expanded = Path(directory) / "expanded"
         run("pkgutil", "--expand-full", installer, expanded)
-        packaged, = expanded.rglob("Compta Plus.app")
+        packaged, = expanded.rglob("Gestion Plus.app")
         packaged_info = plistlib.loads((packaged / "Contents/Info.plist").read_bytes())
         packaged_icon = packaged / "Contents/Resources" / icon_name
         if packaged_info.get("CFBundleIconFile") != icon_name or sha256(packaged_icon) != sha256(icon_file):
             raise RuntimeError("Icône manquante ou différente dans l’installateur macOS")
-    run("hdiutil", "create", "-ov", "-format", "UDZO", "-volname", "Compta Plus", "-srcfolder", volume, image)
+    run("hdiutil", "create", "-ov", "-format", "UDZO", "-volname", "Gestion Plus", "-srcfolder", volume, image)
     run("hdiutil", "verify", image)
 
 
@@ -148,7 +161,7 @@ def chromebook():
     fetch(CHROMEBOOK)
     run(sys.executable, "-B", PACKAGING / "make-chromebook.py")
     if os.name == "posix":
-        package = OUTPUT / "ComptaPlus-Chromebook-Autonome.deb"
+        package = OUTPUT / "GestionPlus-Chromebook-Autonome.deb"
         verification = BUILD / "chromebook-check"
         run("dpkg-deb", "--info", package)
         run("dpkg-deb", "--extract", package, verification)

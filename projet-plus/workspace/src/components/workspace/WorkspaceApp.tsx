@@ -5,12 +5,13 @@ import {
   createBlankState,
   createSeedState,
   normalizeWorkspaceState,
-  MEMBERS,
+  DEFAULT_MEMBERS,
   addDays,
   uid,
   type Attachment,
   type Client,
   type FormulaField,
+  type Member,
   type Page,
   type Product,
   type Quote,
@@ -38,6 +39,7 @@ import {
 } from "./workspace-context";
 import { AppChrome } from "./AppChrome";
 import { AppearanceDialog } from "./AppearanceDialog";
+import { TeamDialog } from "./TeamDialog";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { TaskModal } from "./TaskModal";
@@ -83,6 +85,9 @@ export function WorkspaceApp() {
   const [importOpen, setImportOpen] = useState(false);
   const [appearance, setAppearanceState] = useState<Appearance>(DEFAULT_APPEARANCE);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const lastLocalEdit = useRef(0);
+  const skipPush = useRef(false);
   const hydrated = useRef(false);
   const appearanceHydrated = useRef(false);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -192,11 +197,37 @@ export function WorkspaceApp() {
 
   const openAppearance = useCallback(() => setAppearanceOpen(true), []);
 
+  const openTeam = useCallback(() => setTeamOpen(true), []);
+
   const notify = useCallback((message: string) => {
     setToast({ id: Date.now(), message });
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  /* A single, undoable save for the whole team; a removed member's tasks go to
+     the project lead so no task is ever left without an owner. */
+  const applyTeam = useCallback(
+    (members: Member[], leadId: string) => {
+      setData((current) => {
+        const ids = new Set(members.map((member) => member.id));
+        const main =
+          members.find((member) => member.id === leadId) ??
+          members.find((member) => member.lead) ??
+          members[0];
+        return {
+          ...current,
+          members,
+          leadId: main?.id ?? current.leadId,
+          tasks: current.tasks.map((task) =>
+            ids.has(task.assignee) || !main ? task : { ...task, assignee: main.id },
+          ),
+        };
+      });
+      notify("Équipe et responsables enregistrés.");
+    },
+    [notify, setData],
+  );
 
   const setView = useCallback((next: ViewId) => {
     setViewState(next);
@@ -964,7 +995,10 @@ export function WorkspaceApp() {
         title: detail.title,
         status: detail.status,
         priority: "Moyenne",
-        assignee: MEMBERS[0].id,
+        assignee:
+          dataRef.current.members.find((member) => member.id === dataRef.current.leadId)?.id ??
+          dataRef.current.members[0]?.id ??
+          DEFAULT_MEMBERS[0].id,
         tag: "Produit",
         start: "2026-11-27",
         end: addDays("2026-11-27", 3),
@@ -991,6 +1025,7 @@ export function WorkspaceApp() {
     const onReset = () => resetWorkspace();
     const onImport = () => setImportOpen(true);
     const onAppearance = () => setAppearanceOpen(true);
+    const onTeam = () => setTeamOpen(true);
     window.addEventListener("pp:quick-add", onQuickAdd);
     window.addEventListener("pp:add-task", onAddTask);
     window.addEventListener("pp:rename", onRename);
@@ -998,6 +1033,7 @@ export function WorkspaceApp() {
     window.addEventListener("pp:reset", onReset);
     window.addEventListener("pp:import", onImport);
     window.addEventListener("pp:appearance", onAppearance);
+    window.addEventListener("pp:team", onTeam);
     return () => {
       window.removeEventListener("pp:quick-add", onQuickAdd);
       window.removeEventListener("pp:add-task", onAddTask);
@@ -1006,6 +1042,7 @@ export function WorkspaceApp() {
       window.removeEventListener("pp:reset", onReset);
       window.removeEventListener("pp:import", onImport);
       window.removeEventListener("pp:appearance", onAppearance);
+      window.removeEventListener("pp:team", onTeam);
     };
   }, [addTask, notify, resetWorkspace]);
 
@@ -1075,6 +1112,8 @@ export function WorkspaceApp() {
     appearance,
     setAppearance,
     openAppearance,
+    openTeam,
+    applyTeam,
     view,
     setView,
     updateTask,
@@ -1279,6 +1318,16 @@ export function WorkspaceApp() {
           onChange={setAppearance}
           onClose={() => setAppearanceOpen(false)}
         />
+
+        <TeamDialog
+          open={teamOpen}
+          members={data.members}
+          leadId={data.leadId}
+          tasks={data.tasks}
+          onClose={() => setTeamOpen(false)}
+          onApply={applyTeam}
+        />
+
 
         <div className="ws-help-wrap">
           {helpOpen && (

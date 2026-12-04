@@ -40,6 +40,7 @@ def main():
     object_file = work / "bundle.wixobj"
     run(wix / "candle.exe", "-nologo", "-ext", "WixBalExtension", "-out", object_file,
         f"-dWindowsMsi={installer}", f"-dProductVersion={version}.0",
+        f"-dSetupIcon={APP / 'build/icon.ico'}",
         f"-dSetupFrench={PACKAGING / 'projet-plus-setup-fr.wxl'}", PACKAGING / "projet-plus-setup.wxs")
     run(wix / "light.exe", "-nologo", "-ext", "WixBalExtension", "-out", bundle,
         "-pdbout", work / "bundle.wixpdb", object_file)

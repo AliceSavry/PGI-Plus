@@ -5,8 +5,8 @@ import { WIcon } from "./ws-icons";
 import { useWorkspace } from "./workspace-context";
 import {
   ATTACHMENT_KIND_META,
+  DEFAULT_MEMBERS,
   GRID_SHEETS,
-  MEMBERS,
   PRIORITY_META,
   QUOTE_STATUS_META,
   STATUS_META,
@@ -27,13 +27,13 @@ import {
 
 const TODAY = "2026-11-27";
 
-function emptyTask(status: TaskStatus): Task {
+function emptyTask(status: TaskStatus, assignee?: string): Task {
   return {
     id: uid("t"),
     title: "",
     status,
     priority: "Moyenne",
-    assignee: MEMBERS[0].id,
+    assignee: assignee ?? DEFAULT_MEMBERS[0].id,
     tag: "Produit",
     start: TODAY,
     end: addDays(TODAY, 3),
@@ -63,7 +63,9 @@ export function TaskModal({
   onSave: (task: Task, isNew: boolean) => void;
   onDelete: (id: string) => void;
 }) {
-  const [draft, setDraft] = useState<Task>(() => emptyTask(initialStatus ?? "todo"));
+  const [draft, setDraft] = useState<Task>(() =>
+    emptyTask(initialStatus ?? "todo", DEFAULT_MEMBERS[0].id),
+  );
   const [tab, setTab] = useState<"details" | "documents" | "deps" | "notes">("details");
   const [attachKind, setAttachKind] = useState<AttachmentKind>("doc");
   const [depQuery, setDepQuery] = useState("");
@@ -80,7 +82,7 @@ export function TaskModal({
             deps: [...task.deps],
             attachments: [...(task.attachments ?? [])],
           }
-        : emptyTask(initialStatus ?? "todo"),
+        : emptyTask(initialStatus ?? "todo", data.members[0]?.id),
     );
     setTab("details");
     setAttachKind("doc");
@@ -136,7 +138,7 @@ export function TaskModal({
       (item) =>
         item.title.toLowerCase().includes(term) ||
         item.tag.toLowerCase().includes(term) ||
-        memberById(item.assignee).name.toLowerCase().includes(term),
+        memberById(item.assignee, data.members).name.toLowerCase().includes(term),
     );
   }, [depQuery, depTasks]);
 
@@ -330,7 +332,7 @@ export function TaskModal({
               <label className="ws-form-field">
                 <span>Assigné à</span>
                 <select value={draft.assignee} onChange={(event) => set("assignee", event.target.value)}>
-                  {MEMBERS.map((member) => (
+                  {data.members.map((member) => (
                     <option value={member.id} key={member.id}>
                       {member.name}
                     </option>
@@ -692,7 +694,7 @@ export function TaskModal({
                     {filteredDeps.map((item) => {
                       const checked = draft.deps.includes(item.id);
                       const isBlocked = blocked.has(item.id);
-                      const member = memberById(item.assignee);
+                      const member = memberById(item.assignee, data.members);
                       return (
                         <label
                           className={`ws-dep-item${isBlocked ? " is-disabled" : ""}${checked ? " is-checked" : ""}`}

@@ -19,6 +19,9 @@ export interface Member {
   initials: string;
   role: string;
   color: string;
+  /** Les personnes responsables du projet portent ce repère. */
+  lead?: boolean;
+  email?: string;
 }
 
 /** A WordCraft page, a GridCraft sheet or a DeckCraft presentation attached to a step. */
@@ -168,16 +171,80 @@ export interface WorkspaceState {
   clients: Client[];
   products: Product[];
   quotes: Quote[];
+  /** L'équipe et les responsables, propres à chaque projet. */
+  members: Member[];
+  /** Le référent affiché en tête de projet (id d'un membre). */
+  leadId: string;
 }
 
-export const MEMBERS: Member[] = [
-  { id: "u1", name: "Camille Durand", initials: "CD", role: "Cheffe de projet", color: "#e7d3c2" },
-  { id: "u2", name: "Yanis Morel", initials: "YM", role: "Designer produit", color: "#cfe3d4" },
-  { id: "u3", name: "Léa Fontaine", initials: "LF", role: "Développeuse", color: "#d8d3f0" },
-  { id: "u4", name: "Maxime Roy", initials: "MR", role: "Développeur", color: "#f2d6c1" },
-  { id: "u5", name: "Sofia Benali", initials: "SB", role: "Marketing", color: "#f2d7e2" },
-  { id: "u6", name: "Noah Petit", initials: "NP", role: "Data", color: "#d5e2f2" },
+/** Palette des personnes : douce et lisible sur les surfaces claires. */
+export const MEMBER_COLORS = [
+  "#e7d3c2",
+  "#cfe3d4",
+  "#d8d3f0",
+  "#f2d6c1",
+  "#f2d7e2",
+  "#d5e2f2",
+  "#f4e6b8",
+  "#d9e4d0",
+  "#ead6ee",
+  "#cde7e4",
 ];
+
+export const DEFAULT_MEMBERS: Member[] = [
+  {
+    id: "u1",
+    name: "Camille Durand",
+    initials: "CD",
+    role: "Responsable de projet",
+    color: "#e7d3c2",
+    lead: true,
+    email: "camille.durand@exemple.fr",
+  },
+  {
+    id: "u2",
+    name: "Yanis Morel",
+    initials: "YM",
+    role: "Designer produit",
+    color: "#cfe3d4",
+    email: "yanis.morel@exemple.fr",
+  },
+  {
+    id: "u3",
+    name: "Léa Fontaine",
+    initials: "LF",
+    role: "Développeuse",
+    color: "#d8d3f0",
+    email: "lea.fontaine@exemple.fr",
+  },
+  {
+    id: "u4",
+    name: "Maxime Roy",
+    initials: "MR",
+    role: "Développeur",
+    color: "#f2d6c1",
+    email: "maxime.roy@exemple.fr",
+  },
+  {
+    id: "u5",
+    name: "Sofia Benali",
+    initials: "SB",
+    role: "Marketing",
+    color: "#f2d7e2",
+    email: "sofia.benali@exemple.fr",
+  },
+  {
+    id: "u6",
+    name: "Noah Petit",
+    initials: "NP",
+    role: "Data",
+    color: "#d5e2f2",
+    email: "noah.petit@exemple.fr",
+  },
+];
+
+/** @deprecated Kept for older saved snapshots; use the members of the project. */
+export const MEMBERS = DEFAULT_MEMBERS;
 
 export const STATUS_META: Record<
   TaskStatus,
@@ -942,6 +1009,8 @@ export function createSeedState(): WorkspaceState {
       ...quote,
       lines: quote.lines.map((line) => ({ ...line })),
     })),
+    members: DEFAULT_MEMBERS.map((member) => ({ ...member })),
+    leadId: DEFAULT_MEMBERS.find((member) => member.lead)?.id ?? DEFAULT_MEMBERS[0].id,
   };
 }
 
@@ -963,6 +1032,14 @@ export function createBlankState(projectName: string): WorkspaceState {
 <blockquote>Tout est enregistré automatiquement sur cet ordinateur. Aucun compte n'est nécessaire.</blockquote>`,
   };
   const decks = [createBlankDeck("Présentation de " + projectName)];
+  const firstMember: Member = {
+    id: "u1",
+    name: "Vous",
+    initials: "VO",
+    role: "Responsable de projet",
+    color: MEMBER_COLORS[0],
+    lead: true,
+  };
   return {
     projectName,
     projectDescription: "Décrivez l'objectif de votre projet en quelques mots.",
@@ -977,7 +1054,52 @@ export function createBlankState(projectName: string): WorkspaceState {
     clients: [],
     products: [],
     quotes: [],
+    members: [firstMember],
+    leadId: firstMember.id,
   };
+}
+
+export function memberInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+/** Reads a saved team, repairing anything an older file did not write. */
+function normalizeMembers(raw: unknown, fallback: Member[]): Member[] {
+  if (!Array.isArray(raw) || !raw.length) return fallback.map((member) => ({ ...member }));
+  const seen = new Set<string>();
+  const members = raw
+    .map((entry, index): Member | null => {
+      if (!entry || typeof entry !== "object") return null;
+      const item = entry as Partial<Member>;
+      const name = typeof item.name === "string" ? item.name.trim() : "";
+      if (!name) return null;
+      let id = typeof item.id === "string" && item.id ? item.id : `u${index + 1}`;
+      if (seen.has(id)) id = `${id}-${index}`;
+      seen.add(id);
+      return {
+        id,
+        name,
+        initials:
+          typeof item.initials === "string" && item.initials.trim()
+            ? item.initials.trim().slice(0, 3).toUpperCase()
+            : memberInitials(name),
+        role: typeof item.role === "string" && item.role.trim() ? item.role.trim() : "Membre de l'équipe",
+        color:
+          typeof item.color === "string" && /^#[0-9a-f]{6}$/i.test(item.color)
+            ? item.color
+            : MEMBER_COLORS[index % MEMBER_COLORS.length],
+        lead: Boolean(item.lead),
+        email: typeof item.email === "string" ? item.email : undefined,
+      } satisfies Member;
+    })
+    .filter((member): member is Member => member !== null);
+  return members.length ? members : fallback.map((member) => ({ ...member }));
 }
 
 /**
@@ -995,6 +1117,12 @@ export function normalizeWorkspaceState(raw: unknown): WorkspaceState {
     throw new Error("invalid");
   }
   const fallback = createSeedState();
+  const members = normalizeMembers(source.members, fallback.members);
+  const rawLead =
+    typeof source.leadId === "string" && members.some((member) => member.id === source.leadId)
+      ? source.leadId
+      : members.find((member) => member.lead)?.id ?? members[0].id;
+  const firstMemberId = members[0].id;
   const pages = source.pages.length ? source.pages : fallback.pages;
   const decks =
     normalizeDecks(source.decks) ?? [createBlankDeck(`Présentation de ${source.projectName}`)];
@@ -1021,6 +1149,9 @@ export function normalizeWorkspaceState(raw: unknown): WorkspaceState {
     projectDescription: source.projectDescription ?? fallback.projectDescription,
     tasks: source.tasks.map((task, index) => ({
       ...task,
+      assignee: members.some((member) => member.id === task.assignee)
+        ? task.assignee
+        : firstMemberId,
       deps: task.deps ?? [],
       attachments: Array.isArray(task.attachments) ? task.attachments : [],
       updatedAt: task.updatedAt ?? Date.now() - index * 1000 * 60 * 47,
@@ -1041,6 +1172,8 @@ export function normalizeWorkspaceState(raw: unknown): WorkspaceState {
     clients,
     products,
     quotes,
+    members,
+    leadId: rawLead,
   };
 }
 
@@ -1051,8 +1184,8 @@ export function uid(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function memberById(id: string): Member {
-  return MEMBERS.find((member) => member.id === id) ?? MEMBERS[0];
+export function memberById(id: string, members: Member[] = DEFAULT_MEMBERS): Member {
+  return members.find((member) => member.id === id) ?? members[0] ?? DEFAULT_MEMBERS[0];
 }
 
 export function parseISO(value: string): Date {

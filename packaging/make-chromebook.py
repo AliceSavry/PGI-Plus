@@ -8,7 +8,7 @@ from prepare import APP, BUILD, OUTPUT, PACKAGING, VERSION, archive, check_appli
 
 
 APP_PATH = "./usr/lib/compta-plus"
-LAUNCHER = "./usr/bin/compta-plus"
+LAUNCHER = "./usr/bin/gestion-plus"
 DESKTOP = "./usr/share/applications/fr.comptaplus.desktop"
 ARCHITECTURES = ("x86_64", "aarch64")
 
@@ -79,27 +79,29 @@ def write_deb(target, control, payload):
 
 def main():
     check_application()
-    desktop = ("[Desktop Entry]\nType=Application\nName=Compta Plus\n"
-               "Comment=Gestion commerciale\nExec=/usr/bin/compta-plus\n"
-               "Icon=accessories-calculator\nTerminal=false\nCategories=Office;Finance;\n")
+    desktop = ("[Desktop Entry]\nType=Application\nName=Gestion Plus\n"
+               "Comment=Gestion commerciale\nExec=/usr/bin/gestion-plus\n"
+               "Icon=fr.gestionplus\nTerminal=false\nCategories=Office;Finance;\n")
     control = (
         f"Package: compta-plus\nVersion: {VERSION}\nSection: office\nPriority: optional\n"
-        "Architecture: all\nMaintainer: Compta Plus <local@comptaplus.invalid>\n"
+        "Architecture: all\nMaintainer: Gestion Plus <local@gestionplus.invalid>\n"
         "Depends: libc6 (>= 2.17), libgcc-s1\n"
-        "Description: Application de gestion commerciale Compta Plus\n"
+        "Description: Application de gestion commerciale Gestion Plus\n"
         " Gestion des clients, devis, factures et stocks dans un dossier local.\n"
         " Python et Tcl/Tk sont inclus pour Chromebook 64 bits avec Linux.\n"
     ).encode("utf-8")
     control_archive = archive([("./control", control, 0o644)])
-    target = OUTPUT / "ComptaPlus-Chromebook-Autonome.deb"
+    target = OUTPUT / "GestionPlus-Chromebook-Autonome.deb"
     temp = BUILD / "compta-plus-chromebook.deb.tmp"
     with (BUILD / "compta-plus-chromebook-data.tar.gz").open("w+b") as stream:
         with tarfile.open(fileobj=stream, mode="w:gz", format=tarfile.PAX_FORMAT, compresslevel=6) as payload:
             for path in ("./usr", "./usr/bin", "./usr/lib", "./usr/share", "./usr/share/applications",
-                         APP_PATH, APP_PATH + "/runtime"):
+                         "./usr/share/pixmaps", APP_PATH, APP_PATH + "/runtime"):
                 add_entry(payload, path)
             add_entry(payload, LAUNCHER, (PACKAGING / "compta-plus-chromebook.sh").read_bytes(), 0o755)
             add_entry(payload, DESKTOP, desktop.encode("utf-8"))
+            add_entry(payload, "./usr/share/pixmaps/fr.gestionplus.png",
+                      (APP / "web/gestion-plus-icon.png").read_bytes())
             add_entry(payload, APP_PATH + "/release-version.txt", version_file())
             for path in sorted(APP.rglob("*")):
                 add_entry(payload, APP_PATH + "/" + path.relative_to(APP).as_posix(),

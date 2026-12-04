@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useWorkspace, type ViewId } from "./workspace-context";
 import { WIcon } from "./ws-icons";
-import { MEMBERS, STATUS_META } from "@/lib/workspace-data";
+import { STATUS_META } from "@/lib/workspace-data";
 
 const VIEW_LINKS: { id: ViewId; label: string; icon: string }[] = [
   { id: "kanban", label: "Tableau Kanban", icon: "board" },
@@ -19,6 +19,7 @@ const VIEW_LINKS: { id: ViewId; label: string; icon: string }[] = [
 export function Sidebar({ onClose }: { onClose?: () => void }) {
   const {
     data,
+    appearance,
     view,
     setView,
     addPage,
@@ -27,6 +28,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
     mineOnly,
     setMineOnly,
     notify,
+    openTeam,
     saveNow,
     decks,
     selectedDeckId,
@@ -36,13 +38,14 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pagesOpen, setPagesOpen] = useState(true);
 
-  const currentUser = MEMBERS[0];
+  const currentUser =
+    data.members.find((member) => member.id === data.leadId) ?? data.members[0];
 
   return (
     <aside className="ws-sidebar">
       <div className="ws-sidebar-top">
         <button type="button" className="ws-workspace" aria-label="Changer d'espace">
-          <span className="ws-workspace-mark">P</span>
+          <span className="ws-workspace-mark">P+</span>
           <span className="ws-workspace-text">
             <strong>Projet Plus</strong>
             <small>Espace local</small>
@@ -103,6 +106,18 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
             Toutes les tâches
             <span className="ws-nav-count">{data.tasks.length}</span>
           </button>
+          <button
+            type="button"
+            className="ws-nav-item"
+            onClick={() => {
+              openTeam();
+              onClose?.();
+            }}
+          >
+            <WIcon name="users" size={18} />
+            Équipe &amp; responsables
+            <span className="ws-nav-count">{data.members.length}</span>
+          </button>
         </nav>
 
         <div className="ws-sidebar-section">
@@ -126,7 +141,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
               onClose?.();
             }}
           >
-            <span className="ws-project-emoji">🚀</span>
+            <span className="ws-project-emoji">{appearance.icon}</span>
             <span className="ws-project-name">{data.projectName}</span>
           </button>
           <div className="ws-view-links">
@@ -255,13 +270,13 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
 
         <div className="ws-sidebar-section ws-sidebar-team">
           <div className="ws-sidebar-heading">
-            <span>Équipe</span>
-            <button type="button" aria-label="Inviter un membre" onClick={() => notify("Invitation envoyée (démo).")}>
+            <span>Équipe &amp; responsables</span>
+            <button type="button" aria-label="Gérer l'équipe" title="Gérer l'équipe" onClick={openTeam}>
               <WIcon name="userPlus" size={15} />
             </button>
           </div>
-          <div className="ws-team">
-            {MEMBERS.slice(0, 4).map((member) => (
+          <button type="button" className="ws-team" onClick={openTeam} title="Personnaliser les responsables">
+            {data.members.slice(0, 4).map((member) => (
               <span className="ws-team-member" key={member.id} title={`${member.name} · ${member.role}`}>
                 <span className="ws-avatar" style={{ background: member.color }}>
                   {member.initials}
@@ -269,8 +284,11 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                 {member.name.split(" ")[0]}
               </span>
             ))}
-            <span className="ws-team-more">+2</span>
-          </div>
+            {data.members.length > 4 && (
+              <span className="ws-team-more">+{data.members.length - 4}</span>
+            )}
+            <span className="ws-team-manage">Gérer</span>
+          </button>
         </div>
       </div>
 
@@ -296,6 +314,15 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                 }}
               >
                 Enregistrer maintenant
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  openTeam();
+                }}
+              >
+                Responsables &amp; équipe
               </button>
               <button
                 type="button"

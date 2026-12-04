@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+volume=${3%/}
+old="$volume/Applications/Compta Plus.app"
+new="$volume/Applications/Gestion Plus.app"
+legacy_id=fr.comptaplus.app
+
+if [ -d "$old" ] && [ ! -L "$old" ] && [ -d "$new" ] &&
+   [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$old/Contents/Info.plist" 2>/dev/null || true)" = "$legacy_id" ] &&
+   [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$new/Contents/Info.plist" 2>/dev/null || true)" = "$legacy_id" ]; then
+    backups="$volume/Library/Application Support/PGI Plus/Applications archivées"
+    /bin/mkdir -p "$backups"
+    backup=$(/usr/bin/mktemp -d "$backups/Gestion Plus.XXXXXXXX")
+    /bin/mv "$old" "$backup/"
+fi

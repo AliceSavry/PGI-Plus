@@ -36,6 +36,7 @@ from pathlib import Path
 import model
 import suite_plus
 import xlsx
+import client_import
 import assistant as assistant_api
 
 
@@ -1105,6 +1106,89 @@ def api_save_partner(dossier, payload):
             "partner": _partner_row(dossier, dossier.partner(new_id))}, None
 
 
+def api_import_partners_preview(dossier, payload):
+    """Aperçu d'un import de clients collé depuis Excel, Notion ou GridCraft."""
+    text = str(payload.get("text") or "")
+    if not text.strip():
+        return None, "Collez d'abord les lignes de votre liste de clients."
+    has_header = payload.get("has_header", True) not in (False, "0", "false", 0)
+    headers, rows, delimiter, notes = client_import.parse_text(
+        text, has_header=has_header)
+    if not rows:
+        return None, "Aucune ligne lisible dans le texte collé."
+    mapping = payload.get("mapping")
+    if isinstance(mapping, dict):
+        mapping = {int(key): str(value) for key, value in mapping.items()
+                   if str(value) in client_import.FIELD_KEYS}
+    else:
+        mapping = client_import.guess_mapping(headers)
+    options = {
+        "policy": payload.get("policy") or "skip",
+        "prospects": bool(payload.get("prospects")),
+        "private_individual": bool(payload.get("private_individual")),
+    }
+    preview = client_import.build_preview(dossier, headers, rows, mapping,
+                                          options)
+    entries = []
+    for entry in preview.get("entries") or []:
+        entries.append({
+            "row": entry.get("row"), "name": entry.get("name"),
+            "code": entry.get("code"), "action": entry.get("action"),
+            "duplicate_kind": entry.get("duplicate_kind") or "",
+            "duplicates": entry.get("duplicates") or [],
+            "warnings": entry.get("warnings") or [],
+            "errors": entry.get("errors") or [],
+        })
+    return {
+        "ok": True,
+        "headers": headers,
+        "delimiter": delimiter,
+        "mapping": {str(key): value for key, value in mapping.items()},
+        "sample": rows[:5],
+        "notes": notes,
+        "summary": preview.get("summary") or {},
+        "warnings": preview.get("warnings") or [],
+        "entries": entries,
+        "fields": [{"key": key, "label": client_import.FIELD_LABELS[key]}
+                   for key in client_import.FIELD_KEYS],
+        "policies": [{"key": key, "label": client_import.DUPLICATE_LABELS[key]}
+                     for key in client_import.DUPLICATE_POLICIES],
+        "fatal": preview.get("fatal") or "",
+    }, None
+
+
+def api_import_partners_apply(dossier, payload):
+    """Importe les clients après accord explicite de la personne."""
+    if not payload.get("confirmed"):
+        return None, "Cochez l'avertissement avant d'importer les fiches."
+    text = str(payload.get("text") or "")
+    if not text.strip():
+        return None, "La liste des clients est vide."
+    has_header = payload.get("has_header", True) not in (False, "0", "false", 0)
+    headers, rows, _delimiter, _notes = client_import.parse_text(
+        text, has_header=has_header)
+    mapping = payload.get("mapping")
+    if isinstance(mapping, dict):
+        mapping = {int(key): str(value) for key, value in mapping.items()
+                   if str(value) in client_import.FIELD_KEYS}
+    else:
+        mapping = client_import.guess_mapping(headers)
+    options = {
+        "policy": payload.get("policy") or "skip",
+        "prospects": bool(payload.get("prospects")),
+        "private_individual": bool(payload.get("private_individual")),
+    }
+    preview = client_import.build_preview(dossier, headers, rows, mapping,
+                                          options)
+    if preview.get("fatal"):
+        return None, "La correspondance des colonnes est incomplète."
+    result = client_import.apply_preview(dossier, preview)
+    result["message"] = (f"{result.get('created', 0)} fiche(s) créée(s), "
+                         f"{result.get('updated', 0)} mise(s) à jour, "
+                         f"{result.get('failed', 0)} échec(s).")
+    return {"ok": True, "result": result}, None
+
+
 def api_save_item(dossier, payload):
     item_id = payload.get("item_id") or None
     data = {k: v for k, v in payload.items() if k not in ("item_id",)}
@@ -1799,6 +1883,10 @@ class WebHandler(BaseHTTPRequestHandler):
                     ok, message = dossier.unlink_suite_dossier(link_id)
                     data = api_suite(dossier) if ok else None
                     error = None if ok else message
+                elif method == "POST" and path == "/api/partners/import/preview":
+                    data, error = api_import_partners_preview(dossier, payload)
+                elif method == "POST" and path == "/api/partners/import/apply":
+                    data, error = api_import_partners_apply(dossier, payload)
                 elif method == "POST" and path == "/api/partners":
                     data, error = api_save_partner(dossier, payload)
                 elif method == "POST" and path == "/api/colleagues":
@@ -2621,6 +2709,50 @@ def run_self_test(output_path):
              f"{status_private == 200} et relu {private_row.get('is_private_individual')} · "
              f"facture validée sans contrôle SIRET {status_validate == 200} / "
              f"réponse {body_validate.get('ok')} · champs navigateur {ui_fields}")
+
+        import_text = (
+            "Code;Nom;Adresse;Ville;E-mail;Téléphone;SIRET\n"
+            "WEBIMPORT1;Client Importé;1 rue du Web;Nantes;"
+            "importe@example.test;02 00 00 00 00;\n"
+            "WEBCLI1;Client Web;2 rue de la Paix;Paris;"
+            "client@example.test;01 00 00 00 00;\n"
+        )
+        status_prev, body_prev, _h, _b = _json_response(
+            base, "/api/partners/import/preview", "POST", {
+                "text": import_text, "has_header": True, "policy": "skip",
+            })
+        preview = body_prev if isinstance(body_prev, dict) else {}
+        preview_summary = preview.get("summary") or {}
+        status_denied, body_denied, _h, _b = _json_response(
+            base, "/api/partners/import/apply", "POST", {
+                "text": import_text, "has_header": True, "policy": "skip",
+            })
+        status_apply, body_apply, _h, _b = _json_response(
+            base, "/api/partners/import/apply", "POST", {
+                "text": import_text, "has_header": True, "policy": "skip",
+                "mapping": preview.get("mapping") or {}, "confirmed": True,
+            })
+        applied = body_apply.get("result") or {}
+        imported_partner = dossier.partner("WEBIMPORT1") or {}
+        import_ok = bool(
+            status_prev == 200
+            and preview_summary.get("new") == 1
+            and preview_summary.get("skipped") == 1
+            and preview_summary.get("duplicates") == 1
+            and preview.get("fields") and preview.get("policies")
+            and status_denied == 400
+            and status_apply == 200 and applied.get("created") == 1
+            and applied.get("skipped") == 1
+            and imported_partner.get("city") == "Nantes"
+            and "openClientImport" in js_text
+            and "partners/import/preview" in js_text)
+        step("partner-import", import_ok,
+             f"aperçu {preview_summary.get('new')} nouvelle(s) / "
+             f"{preview_summary.get('skipped')} ignorée(s) / "
+             f"{preview_summary.get('duplicates')} doublon(s) · refus sans "
+             f"confirmation {status_denied == 400} · import {applied.get('created')} "
+             f"création(s) et {applied.get('skipped')} doublon(s) ignoré(s) · "
+             f"fiche {imported_partner.get('id', '')} en {imported_partner.get('city', '')}")
     except Exception as exc:
         import traceback
         traceback.print_exc()

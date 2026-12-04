@@ -1,9 +1,11 @@
 import {
+  DEFAULT_MEMBERS,
   STATUS_META,
   daysBetween,
   formatEuro,
   memberById,
   type FormulaField,
+  type Member,
   type Task,
 } from "./workspace-data";
 
@@ -12,9 +14,10 @@ type Value = number | string | boolean | null;
 interface EvalContext {
   task: Task;
   tasks: Task[];
+  members: Member[];
 }
 
-function fieldValue(task: Task, name: string): Value {
+function fieldValue(task: Task, name: string, members: Member[]): Value {
   const key = name.trim().toLowerCase();
   switch (key) {
     case "nom":
@@ -30,7 +33,7 @@ function fieldValue(task: Task, name: string): Value {
     case "assigné":
     case "assigne":
     case "assigné à":
-      return memberById(task.assignee).name;
+      return memberById(task.assignee, members).name;
     case "tag":
     case "étiquette":
     case "etiquette":
@@ -176,7 +179,7 @@ class Parser {
     }
     if (token.type === "field") {
       this.next();
-      return fieldValue(this.ctx.task, token.value);
+      return fieldValue(this.ctx.task, token.value, this.ctx.members);
     }
     if (token.type === "identifier") {
       this.next();
@@ -195,7 +198,7 @@ class Parser {
         return this.call(name, args);
       }
       // Bare field names such as Budget or Avancement are accepted too.
-      const bare = fieldValue(this.ctx.task, token.value);
+      const bare = fieldValue(this.ctx.task, token.value, this.ctx.members);
       return bare !== null ? bare : token.value;
     }
     if (this.match("(")) {
@@ -253,7 +256,7 @@ function expandAggregates(expression: string, ctx: EvalContext): string {
     (_match, fnRaw: string, fieldName: string) => {
       const fn = fnRaw.toUpperCase();
       const raw = ctx.tasks
-        .map((task) => fieldValue(task, fieldName))
+        .map((task) => fieldValue(task, fieldName, ctx.members))
         .filter((value) => value !== null && value !== "");
       if (fn === "COUNT") return `(${raw.length})`;
       const values = raw
@@ -343,10 +346,15 @@ function tokenize(input: string): Token[] {
   return tokens;
 }
 
-export function evaluateFormula(expression: string, task: Task, tasks: Task[]): Value | string {
+export function evaluateFormula(
+  expression: string,
+  task: Task,
+  tasks: Task[],
+  members: Member[] = DEFAULT_MEMBERS,
+): Value | string {
   try {
-    const expanded = expandAggregates(expression, { task, tasks });
-    const parser = new Parser(tokenize(expanded), { task, tasks });
+    const expanded = expandAggregates(expression, { task, tasks, members });
+    const parser = new Parser(tokenize(expanded), { task, tasks, members });
     return parser.parse();
   } catch {
     return "#ERREUR";

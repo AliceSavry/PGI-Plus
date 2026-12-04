@@ -1,0 +1,551 @@
+/* ============================================================
+   Projet Plus — responsables & équipe
+   The team dialog is the personalisation surface for the people
+   who lead the project: names, roles, initials, colours and lead.
+   ============================================================ */
+
+.pp-team-dialog {
+  width: min(800px, 100%);
+  padding: 22px;
+}
+
+/* Lead and team chips in the project header. */
+.pp-doc-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 3px !important;
+  border: 1px solid var(--pp-line-soft);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.pp-doc-lead:hover,
+.pp-doc-people:hover {
+  border-color: rgba(238, 137, 100, 0.55);
+  background: rgba(255, 255, 255, 0.9);
+}
+.pp-doc-lead-avatar {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 8px;
+  font-weight: 700;
+  color: #3b3350;
+}
+.pp-doc-lead-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.pp-doc-lead-copy strong {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--pp-ink);
+}
+.pp-doc-lead-copy small {
+  font-size: 8.5px;
+  color: var(--pp-faint);
+  white-space: nowrap;
+}
+.pp-doc-people {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 7px !important;
+  background: transparent;
+}
+
+/* Keep the project menu above the view tabs on every width. */
+.pp-doc-head {
+  position: relative;
+  z-index: 25;
+}
+.pp-project-popover {
+  z-index: 90;
+}
+
+.install-guide {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  color: #a9591c;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.install-guide:hover {
+  color: #7f3f10;
+}
+
+@media (max-width: 1120px) {
+  .pp-doc-lead {
+    display: none !important;
+  }
+}
+.ws-team {
+  width: 100%;
+  text-align: left;
+  border-radius: 9px;
+  padding: 2px 0;
+}
+.ws-team:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+.ws-team-manage {
+  display: inline-flex;
+  align-items: center;
+  margin: 3px 9px 1px;
+  padding: 3px 7px;
+  align-self: flex-start;
+  border: 1px dashed var(--pp-line-strong);
+  border-radius: 6px;
+  color: var(--pp-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.ws-team:hover .ws-team-manage {
+  color: #a9591c;
+  border-color: rgba(238, 137, 100, 0.55);
+  background: rgba(255, 255, 255, 0.7);
+}
+.ws-workload-lead {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(238, 137, 100, 0.16);
+  color: #a9591c;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+.pp-team-sub {
+  max-width: 66ch;
+  margin-top: 6px;
+  color: var(--pp-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.pp-team-summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 16px;
+  padding: 11px 13px;
+  border: 1px solid var(--pp-line);
+  border-radius: 14px;
+  background: linear-gradient(120deg, rgba(255, 239, 230, 0.72), rgba(243, 236, 255, 0.68));
+}
+.pp-team-summary-mark {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: #b56a4c;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(181, 106, 76, 0.18);
+}
+.pp-team-summary > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.pp-team-summary strong {
+  font-size: 12.5px;
+  color: var(--pp-ink-strong);
+}
+.pp-team-summary small {
+  font-size: 11px;
+  color: var(--pp-muted);
+}
+.pp-team-add {
+  margin-left: auto;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 0 12px;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pp-ink);
+}
+.pp-team-add:hover {
+  border-color: var(--pp-orange);
+  color: #a9591c;
+  background: #fff;
+}
+
+.pp-team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 14px;
+  max-height: min(46vh, 430px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pp-team-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 12px;
+  border: 1px solid var(--pp-line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.62);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.pp-team-row:hover {
+  background: rgba(255, 255, 255, 0.84);
+}
+.pp-team-row.is-lead {
+  border-color: rgba(238, 137, 100, 0.62);
+  background: linear-gradient(100deg, rgba(255, 240, 232, 0.92), rgba(255, 255, 255, 0.7) 55%);
+  box-shadow: inset 3px 0 0 var(--pp-orange);
+}
+
+.pp-team-avatar {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(43, 36, 74, 0.06);
+  color: #3b3350;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.pp-team-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pp-team-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  min-width: 0;
+}
+.pp-team-line--lower {
+  align-items: center;
+}
+.pp-team-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.pp-team-field > span {
+  padding-left: 2px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--pp-faint);
+}
+.pp-team-field input {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--pp-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--pp-ink);
+  font-size: 12.5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pp-team-field input::placeholder {
+  color: var(--pp-faint);
+}
+.pp-team-field input:focus {
+  outline: none;
+  border-color: rgba(238, 137, 100, 0.8);
+  box-shadow: 0 0 0 3px rgba(238, 137, 100, 0.14);
+  background: #fff;
+}
+.pp-team-field--name {
+  flex: 1.15;
+}
+.pp-team-field--initials {
+  flex: 0 0 62px;
+}
+.pp-team-field--initials input {
+  text-align: center;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+.pp-team-field--role {
+  flex: 1;
+}
+.pp-team-field--email {
+  flex: 1;
+}
+
+.pp-team-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 1px;
+}
+.pp-team-color {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid rgba(43, 36, 74, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.pp-team-color:hover {
+  transform: scale(1.14);
+}
+.pp-team-color.is-active {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px rgba(238, 137, 100, 0.85);
+}
+
+.pp-team-side {
+  width: 128px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+.pp-team-check {
+  display: block;
+  cursor: pointer;
+}
+.pp-team-check input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pp-team-check > span {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  border: 1px solid var(--pp-line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--pp-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.pp-team-check.is-on > span {
+  color: #a9591c;
+  border-color: rgba(238, 137, 100, 0.45);
+  background: rgba(255, 233, 223, 0.9);
+}
+.pp-team-main {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px dashed var(--pp-line-strong);
+  border-radius: 7px;
+  color: var(--pp-muted);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pp-team-main:hover {
+  color: var(--pp-ink);
+  border-color: var(--pp-line-strong);
+  background: rgba(255, 255, 255, 0.7);
+}
+.pp-team-main.is-active {
+  color: #833f13;
+  border-style: solid;
+  border-color: rgba(238, 137, 100, 0.65);
+  background: #fff3ec;
+}
+.pp-team-count {
+  text-align: center;
+  font-size: 9.5px;
+  color: var(--pp-faint);
+}
+.pp-team-remove {
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--pp-faint);
+}
+.pp-team-remove:hover {
+  color: var(--pp-red);
+  background: var(--pp-red-soft);
+}
+
+.pp-team-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--pp-muted);
+  font-size: 11.5px;
+}
+.pp-team-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.pp-team-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--pp-line-soft);
+}
+.pp-team-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--pp-faint);
+  font-size: 10.5px;
+}
+
+/* ------------------------------------------------------------
+   Small screens: the row stacks, the fields keep two by two.
+   ------------------------------------------------------------ */
+@media (max-width: 900px) {
+  .pp-team-dialog {
+    padding: 18px;
+  }
+}
+@media (max-width: 700px) {
+  .pp-dialog-scrim.team-scrim {
+    padding: 10px;
+    align-items: flex-end;
+  }
+  .pp-team-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 20px);
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .pp-team-dialog h2 {
+    font-size: 18px;
+    line-height: 1.25;
+  }
+  .pp-team-sub {
+    font-size: 11.5px;
+  }
+  .pp-team-summary {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px;
+  }
+  .pp-team-add {
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+  .pp-team-list {
+    max-height: none;
+    overflow: visible;
+  }
+  .pp-team-row {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px;
+  }
+  .pp-team-avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 11px;
+  }
+  .pp-team-fields {
+    flex: 1;
+    width: calc(100% - 42px);
+  }
+  .pp-team-line {
+    flex-wrap: wrap;
+  }
+  .pp-team-field--name {
+    flex: 1 1 calc(100% - 70px);
+  }
+  .pp-team-field--initials {
+    flex: 0 1 58px;
+  }
+  .pp-team-field--role,
+  .pp-team-field--email {
+    flex: 1 1 100%;
+  }
+  .pp-team-side {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-left: 40px;
+  }
+  .pp-team-check {
+    flex: 0 1 auto;
+  }
+  .pp-team-check > span {
+    width: auto;
+    padding: 0 8px;
+  }
+  .pp-team-main {
+    width: auto;
+    padding: 0 8px;
+  }
+  .pp-team-count {
+    margin-left: auto;
+  }
+  .pp-team-actions {
+    flex-wrap: wrap;
+    position: sticky;
+    bottom: -16px;
+    z-index: 2;
+    margin: 14px -16px -16px;
+    padding: 12px 16px 16px;
+    background: #fff;
+    border-top: 1px solid var(--pp-line);
+    box-shadow: 0 -12px 24px -18px rgba(47, 34, 88, 0.45);
+  }
+  .pp-team-hint {
+    display: none;
+  }
+  .pp-team-hint {
+    flex: 1 1 100%;
+    margin-bottom: 2px;
+  }
+  .pp-team-actions .ws-btn {
+    flex: 1;
+    justify-content: center;
+  }
+}

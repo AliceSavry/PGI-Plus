@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useWorkspace } from "../workspace-context";
 import { WIcon } from "../ws-icons";
-import { formatLong, memberById } from "@/lib/workspace-data";
+import { formatLong } from "@/lib/workspace-data";
 import { DiagramDialog, type DiagramValue } from "../DiagramDialog";
 import { buildDiagramFigure, decodeDiagramLabels } from "@/lib/diagrams";
 import { DOCUMENT_TEMPLATES, type DocumentTemplate } from "@/lib/doc-templates";
@@ -157,6 +157,7 @@ export function DocsView() {
     openPage,
   } = useWorkspace();
   const page = data.pages.find((item) => item.id === data.selectedPageId) ?? data.pages[0];
+  const author = data.members.find((member) => member.id === data.leadId) ?? data.members[0];
   const editorRef = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -1332,10 +1333,10 @@ export function DocsView() {
                 />
               </div>
               <div className="wc-doc-meta">
-                <span className="ws-avatar ws-avatar--xs" style={{ background: memberById("u1").color }}>
-                  CD
+                <span className="ws-avatar ws-avatar--xs" style={{ background: author?.color }}>
+                  {author?.initials ?? "PP"}
                 </span>
-                <span>Camille Durand</span>
+                <span>{author?.name ?? "Équipe projet"}</span>
                 <span>·</span>
                 <span>{formatLong(new Date(page.updatedAt).toISOString().slice(0, 10))}</span>
                 <span>·</span>
@@ -1495,7 +1496,7 @@ export function DocsView() {
               Retour au document
             </button>
             <div className="wc-backstage-brand">
-              <span className="pp-brand-logo">P</span>
+              <span className="pp-brand-logo">P+</span>
               <div>
                 <strong>Projet Plus</strong>
                 <small>Documents</small>

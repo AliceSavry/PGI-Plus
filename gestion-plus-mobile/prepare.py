@@ -6,7 +6,7 @@ here = Path(__file__).resolve().parent
 source = here.parent / "application"
 destination = here / "src" / "gestionplus" / "core"
 modules = (
-    "assistant.py", "calendar_sync.py", "deckcraft.py", "doc_design.py", "ebp_compat.py",
+    "assistant.py", "calendar_sync.py", "client_import.py", "deckcraft.py", "doc_design.py", "ebp_compat.py",
     "gridcraft.py", "model.py", "pdp.py", "qualite.py", "suite_plus.py",
     "webapp.py", "wordcraft.py", "xlsx.py",
 )

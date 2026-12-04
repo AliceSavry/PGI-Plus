@@ -51,7 +51,7 @@ SOFTWARES = [
      "color": "#5FB99E"},
     {"key": "risk", "label": "Risk Plus", "family": "Risques, conformité et audits",
      "color": "#C39B62"},
-    {"key": "paie", "label": "Paie Plus", "family": "Paie et ressources humaines",
+    {"key": "paie", "label": "RH Plus", "family": "Ressources humaines",
      "color": "#9B8AE0"},
     {"key": "crm", "label": "CRM Plus", "family": "Relation client",
      "color": "#A79AE8"},

@@ -3722,7 +3722,7 @@ td {{ padding:8px; border-bottom:1px solid var(--line); vertical-align:top; }}
 .footer {{ color:var(--muted); font-size:10px; border-top:1px solid var(--line); padding-top:12px; margin-top:28px; }}
 @media print {{ body {{ background:white; }} .page {{ max-width:none; }} }}
 </style></head><body><div class="page">
-<div class="top"><div class="logo">RP</div><div><h1>Risk Plus</h1><p>Rapport de diagnostic qualité &amp; risques</p></div></div>
+<div class="top"><div class="logo">R+</div><div><h1>Risk Plus</h1><p>Rapport de diagnostic qualité &amp; risques</p></div></div>
 <div class="main">
 <h2>{esc(entreprise)}</h2><p class="sub">{esc(activite)} · {esc(scope_summary(state))} · {esc(date)}</p>
 <div class="cards">
@@ -3829,7 +3829,7 @@ li {{ margin-bottom:4px; }}
 .footer {{ color:var(--muted); font-size:10px; border-top:1px solid var(--line); padding-top:12px; margin-top:26px; }}
 @media print {{ body {{ background:white; }} .page {{ max-width:none; }} }}
 </style></head><body><div class="page">
-<div class="top"><div class="logo">RP</div><div><h1>Risk Plus</h1><p>Documents internes · suivi des objectifs et de la qualité</p></div></div>
+<div class="top"><div class="logo">R+</div><div><h1>Risk Plus</h1><p>Documents internes · suivi des objectifs et de la qualité</p></div></div>
 <div class="main">
 <h2>{esc(entity)}</h2><p class="sub">{esc(label)} · {esc(dossier.get('diagnostic_date', ''))} · {esc(scope_summary(state))}</p>
 <div class="cards">
@@ -3959,7 +3959,7 @@ td {{ padding:7px; border-bottom:1px solid var(--line); vertical-align:top; }}
 .footer {{ color:var(--muted); font-size:10px; border-top:1px solid var(--line); padding-top:12px; margin-top:26px; }}
 @media print {{ body {{ background:white; }} .page {{ max-width:none; }} h3 {{ page-break-after:avoid; }} table {{ page-break-inside:auto; }} tr {{ page-break-inside:avoid; }} }}
 </style></head><body><div class="page">
-<div class="top"><div class="logo">RP</div><div><h1>Risk Plus</h1><p>Document unique d'évaluation des risques professionnels</p></div></div>
+<div class="top"><div class="logo">R+</div><div><h1>Risk Plus</h1><p>Document unique d'évaluation des risques professionnels</p></div></div>
 <div class="main">
 <h2>{esc(dossier)}</h2><p class="sub">{esc(state['meta'].get('activite',''))} · {esc(state['meta'].get('site',''))} · Effectif {duerp['effectif']} · {esc(state['meta'].get('date',''))}</p>
 <div class="cards">

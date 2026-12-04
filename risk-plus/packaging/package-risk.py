@@ -34,7 +34,7 @@ def windows():
             archive.extractall(target)
     run(wix / "dark.exe", "-nologo", "-x", BUILD / "tcl-dark",
         runtimes.BUILD / "python-official-tcltk.msi", "-o", BUILD / "tcltk.wxs")
-    prepare.prepare_windows()
+    prepare.prepare_windows(name="Risk Plus")
 
     product = BUILD / "risk-plus.wxs"
     adapt_wix(BUILD / "compta-plus.wxs", product)
@@ -42,7 +42,7 @@ def windows():
     adapt_wix(SHARED / "compta-plus-setup.wxs", setup)
     french = BUILD / "risk-plus-setup-fr.wxl"
     french.write_text((SHARED / "compta-plus-setup-fr.wxl").read_text(encoding="utf-8")
-                      .replace("Compta Plus", "Risk Plus"), encoding="utf-8")
+                      .replace("Gestion Plus", "Risk Plus").replace("Compta Plus", "Risk Plus"), encoding="utf-8")
     msi = DIST / "RiskPlus-Windows-x64.msi"
     exe = DIST / "RiskPlus-Windows-Setup.exe"
     installer_obj = BUILD / "risk-plus.wixobj"
@@ -51,6 +51,7 @@ def windows():
     run(wix / "light.exe", "-nologo", "-ext", "WixUIExtension", "-cultures:fr-fr",
         "-out", msi, "-pdbout", BUILD / "risk-plus.wixpdb", installer_obj)
     run(wix / "candle.exe", "-nologo", "-ext", "WixBalExtension", f"-dWindowsMsi={msi}",
+        f"-dSetupIcon={DESKTOP / 'assets/riskplus.ico'}",
         f"-dSetupFrench={french}", f"-dProductVersion={VERSION}.0", "-out", bootstrapper_obj, setup)
     run(wix / "light.exe", "-nologo", "-ext", "WixBalExtension", "-out", exe,
         "-pdbout", BUILD / "risk-plus-setup.wixpdb", bootstrapper_obj)
@@ -70,13 +71,13 @@ def adapt_wix(template, target):
             if attr in ("UpgradeCode", "Guid"):
                 node.set(attr, "{" + str(uuid.uuid5(uuid.NAMESPACE_URL, f"{APP_ID}/{value}")) + "}")
             elif attr not in ("Source", "SourceFile", "LocalizationFile"):
-                node.set(attr, value.replace("Gestion commerciale", "Qualité et risques")
+                node.set(attr, value.replace("Gestion commerciale", "Qualité et risques").replace("Gestion Plus", "Risk Plus")
                          .replace("Compta Plus", "Risk Plus").replace("ComptaPlus", "RiskPlus"))
     product = tree.getroot().find(f"{{{ns}}}Product")
     if product is not None:
         notice = BUILD / "notice-windows.rtf"
         notice.write_text((SHARED / "notice-windows.rtf").read_text(encoding="ascii")
-                          .replace("Compta Plus", "Risk Plus")
+                          .replace("Gestion Plus", "Risk Plus").replace("Compta Plus", "Risk Plus")
                           .replace("gestion commerciale", "gestion de la qualite et des risques"),
                           encoding="ascii")
         product.find(f"{{{ns}}}WixVariable").set("Value", str(notice))
@@ -91,9 +92,8 @@ def stage_mac():
     runtimes.fetch(runtimes.MAC)
     for name in runtimes.MAC:
         shutil.copyfile(runtimes.BUILD / name, BUILD / name)
-    prepare.make_mac_stage()
+    prepare.make_mac_stage(name="Risk Plus")
     app = BUILD / "Risk Plus.app"
-    (BUILD / "Compta Plus.app").replace(app)
     contents = app / "Contents"
     (contents / "MacOS/ComptaPlus").rename(contents / "MacOS/RiskPlus")
     info_path = contents / "Info.plist"
@@ -147,7 +147,7 @@ def chromebook():
         "Description: Diagnostic qualité, analyse des risques et DUERP\n"
     )
     launcher = (SHARED / "compta-plus-chromebook.sh").read_text(encoding="utf-8")
-    launcher = launcher.replace("Compta Plus", "Risk Plus").replace("compta-plus", "risk-plus")
+    launcher = launcher.replace("Gestion Plus", "Risk Plus").replace("compta-plus", "risk-plus")
     with (BUILD / "chromebook-data.tar.gz").open("w+b") as stream:
         with tarfile.open(fileobj=stream, mode="w:gz", format=tarfile.PAX_FORMAT, compresslevel=6) as payload:
             for path in ("./usr", "./usr/bin", "./usr/lib", "./usr/share", "./usr/share/applications",

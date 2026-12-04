@@ -73,10 +73,10 @@ jobs:
             exit 0
           fi
           assets=(
-            ComptaPlus-Windows-Setup.exe
-            ComptaPlus-Windows-x64.msi
-            ComptaPlus-macOS.dmg
-            ComptaPlus-Chromebook-Autonome.deb
+            GestionPlus-Windows-Setup.exe
+            GestionPlus-Windows-x64.msi
+            GestionPlus-macOS.dmg
+            GestionPlus-Chromebook-Autonome.deb
           )
           sha256sum "${assets[@]}" > SHA256SUMS.txt
           cat > notes.md <<'END'

@@ -5,6 +5,7 @@ import type {
   Attachment,
   Client,
   FormulaField,
+  Member,
   Page,
   Product,
   Quote,
@@ -128,6 +129,9 @@ export interface WorkspaceContextValue {
   updateQuote: (id: string, patch: Partial<Quote>) => void;
   deleteQuote: (id: string) => void;
   updateQuoteLine: (quoteId: string, lineId: string, patch: Partial<QuoteLine>) => void;
+  /* Équipe et responsables du projet */
+  openTeam: () => void;
+  applyTeam: (members: Member[], leadId: string) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);

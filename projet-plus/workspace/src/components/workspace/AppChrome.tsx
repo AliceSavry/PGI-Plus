@@ -304,7 +304,7 @@ export function AppChrome({
             <WIcon name="panelLeft" size={17} />
           </button>
           <div className="pp-brand" title="Projet Plus — application locale">
-            <span className="pp-brand-logo">P</span>
+            <span className="pp-brand-logo">P+</span>
             <span className="pp-brand-text">
               <strong>Projet Plus</strong>
               <small>Gestion de projet</small>
@@ -422,7 +422,7 @@ export function AppChrome({
           <div className="pp-mobile-sheet" role="dialog" aria-label="Menu de l'application">
             <div className="pp-mobile-sheet-head">
               <span>
-                <span className="pp-brand-logo pp-brand-logo--sm">P</span>
+                <span className="pp-brand-logo pp-brand-logo--sm">P+</span>
                 Projet Plus
               </span>
               <button type="button" className="pp-titlebar-icon" aria-label="Fermer" onClick={closeMenus}>
@@ -664,7 +664,7 @@ export function AppChrome({
           <div className="pp-dialog pp-about-dialog">
             <div className="pp-dialog-head">
               <div className="pp-about-brand">
-                <span className="pp-brand-logo pp-brand-logo--lg">P</span>
+                <span className="pp-brand-logo pp-brand-logo--lg">P+</span>
                 <div>
                   <h2 id="pp-about-title">Projet Plus</h2>
                   <p className="pp-dialog-eyebrow">Application de bureau</p>

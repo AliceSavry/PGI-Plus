@@ -14,7 +14,6 @@ import { useWorkspace } from "../workspace-context";
 import { WIcon } from "../ws-icons";
 import { requestText } from "@/lib/request-text";
 import {
-  MEMBERS,
   PRIORITY_META,
   STATUS_META,
   TAGS,
@@ -384,7 +383,7 @@ export function TableView() {
 
   const rows = useMemo(() => {
     let tasks = [...data.tasks];
-    if (mineOnly) tasks = tasks.filter((task) => task.assignee === MEMBERS[0].id);
+    if (mineOnly) tasks = tasks.filter((task) => task.assignee === data.leadId);
     if (statusFilter !== "all") tasks = tasks.filter((task) => task.status === statusFilter);
     if (search.trim()) {
       const term = search.trim().toLowerCase();
@@ -392,7 +391,7 @@ export function TableView() {
         (task) =>
           task.title.toLowerCase().includes(term) ||
           task.tag.toLowerCase().includes(term) ||
-          memberById(task.assignee).name.toLowerCase().includes(term) ||
+          memberById(task.assignee, data.members).name.toLowerCase().includes(term) ||
           task.notes.toLowerCase().includes(term),
       );
     }
@@ -401,14 +400,14 @@ export function TableView() {
       if (sortKey === "title") result = a.title.localeCompare(b.title);
       else if (sortKey === "status") result = STATUS_META[a.status].order - STATUS_META[b.status].order;
       else if (sortKey === "priority") result = PRIORITY_META[a.priority].rank - PRIORITY_META[b.priority].rank;
-      else if (sortKey === "assignee") result = memberById(a.assignee).name.localeCompare(memberById(b.assignee).name);
+      else if (sortKey === "assignee") result = memberById(a.assignee, data.members).name.localeCompare(memberById(b.assignee, data.members).name);
       else if (sortKey === "progress") result = a.progress - b.progress;
       else if (sortKey === "budget") result = a.budget - b.budget;
       else result = String(a[sortKey]).localeCompare(String(b[sortKey]));
       return sortDir === "asc" ? result : -result;
     });
     return tasks;
-  }, [data.tasks, mineOnly, statusFilter, search, sortKey, sortDir]);
+  }, [data.tasks, data.members, data.leadId, mineOnly, statusFilter, search, sortKey, sortDir]);
 
   const allColumns: ColumnDef[] = useMemo(
     () => [
@@ -599,7 +598,7 @@ export function TableView() {
       widths: [180, 170, 90, 100, 100, 140, 120],
       formats: ["text", "text", "number", "number", "number", "currency", "percent"],
       note: "Charge et avancement par personne.",
-      rows: MEMBERS.map((member) => {
+      rows: data.members.map((member) => {
         const tasks = rows.filter((task) => task.assignee === member.id);
         const budgetTotal = tasks.reduce((sum, task) => sum + task.budget, 0);
         const progress = tasks.length
@@ -617,7 +616,7 @@ export function TableView() {
       }),
       totals: [
         "Total",
-        "6 personnes",
+        `${data.members.length} personne${data.members.length > 1 ? "s" : ""}`,
         rows.length,
         rows.filter((task) => task.status === "doing").length,
         rows.filter((task) => task.status === "done").length,
@@ -627,13 +626,13 @@ export function TableView() {
     };
 
     return [summary, budget, team];
-  }, [rows, avgProgress, totalBudget]);
+  }, [rows, avgProgress, totalBudget, data.members]);
 
   const activeSheet = computedSheets.find((item) => item.id === sheetId);
 
   const taskCellValue = (task: Task, column: ColumnDef): { display: string; raw: string; editable: boolean } => {
     if (column.kind === "formula") {
-      const value = evaluateFormula(column.formula.expression, task, data.tasks);
+      const value = evaluateFormula(column.formula.expression, task, data.tasks, data.members);
       return {
         display: showFormulas
           ? `=${column.formula.expression}`
@@ -648,7 +647,7 @@ export function TableView() {
       case "priority":
         return { display: task.priority, raw: task.priority, editable: false };
       case "assignee":
-        return { display: memberById(task.assignee).name, raw: memberById(task.assignee).name, editable: false };
+        return { display: memberById(task.assignee, data.members).name, raw: memberById(task.assignee, data.members).name, editable: false };
       case "progress":
         return { display: `${task.progress} %`, raw: String(task.progress), editable: true };
       case "budget":
@@ -689,7 +688,7 @@ export function TableView() {
         else if (column?.kind === "formula" && column.formula.format === "currency")
           value = formatEuro(
             rows.reduce((sum, task) => {
-              const result = evaluateFormula(column.formula.expression, task, data.tasks);
+              const result = evaluateFormula(column.formula.expression, task, data.tasks, data.members);
               return sum + (typeof result === "number" ? result : 0);
             }, 0),
           );
@@ -757,7 +756,7 @@ export function TableView() {
       return;
     }
     if (field === "assignee") {
-      const match = MEMBERS.find((member) => member.name.toLowerCase() === value.toLowerCase());
+      const match = data.members.find((member) => member.name.toLowerCase() === value.toLowerCase());
       if (match) updateTask(task.id, { assignee: match.id });
       return;
     }
@@ -871,7 +870,7 @@ export function TableView() {
       title: "Nouvelle tâche",
       status: statusFilter === "all" ? "backlog" : (statusFilter as TaskStatus),
       priority: "Moyenne",
-      assignee: MEMBERS[0].id,
+      assignee: data.leadId ?? data.members[0]?.id ?? "u1",
       tag: "Produit",
       start,
       end: addDays(start, 3),
@@ -924,14 +923,14 @@ export function TableView() {
       task.title,
       STATUS_META[task.status].label,
       task.priority,
-      memberById(task.assignee).name,
+      memberById(task.assignee, data.members).name,
       task.start,
       task.end,
       `${task.progress} %`,
       String(task.budget),
       task.tag,
       task.notes,
-      ...data.formulas.map((formula) => formatFormulaValue(evaluateFormula(formula.expression, task, data.tasks), formula)),
+      ...data.formulas.map((formula) => formatFormulaValue(evaluateFormula(formula.expression, task, data.tasks, data.members), formula)),
     ]);
     const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
     const csv = [headers, ...lines].map((line) => line.map(escape).join(";")).join("\r\n");
@@ -1031,7 +1030,7 @@ export function TableView() {
 
   const previewValue =
     data.tasks.length > 0
-      ? formatFormulaValue(evaluateFormula(expression || "0", data.tasks[0], data.tasks), {
+      ? formatFormulaValue(evaluateFormula(expression || "0", data.tasks[0], data.tasks, data.members), {
           id: "preview",
           name,
           expression,
@@ -1045,7 +1044,7 @@ export function TableView() {
       notify("Donnez un nom à la colonne.");
       return;
     }
-    const value = evaluateFormula(expression, data.tasks[0], data.tasks);
+    const value = evaluateFormula(expression, data.tasks[0], data.tasks, data.members);
     if (value === "#ERREUR") {
       notify("La formule contient une erreur. Vérifiez les champs et les parenthèses.");
       return;
@@ -1086,7 +1085,7 @@ export function TableView() {
         rows.forEach((task) => values.push(task[column.field] as number));
       } else if (column?.kind === "formula" && column.formula.format !== "text") {
         rows.forEach((task) => {
-          const value = evaluateFormula(column.formula.expression, task, data.tasks);
+          const value = evaluateFormula(column.formula.expression, task, data.tasks, data.members);
           if (typeof value === "number") values.push(value);
         });
       }
@@ -1733,7 +1732,7 @@ export function TableView() {
                                 onFocus={() => setActive({ row: rowIndex + 1, col: colIndex })}
                                 onChange={(event) => updateTask(task.id, { assignee: event.target.value })}
                               >
-                                {MEMBERS.map((member) => (
+                                {data.members.map((member) => (
                                   <option value={member.id} key={member.id}>
                                     {member.name}
                                   </option>
@@ -1841,7 +1840,7 @@ export function TableView() {
                       } else if (column.formula.format === "currency") {
                         value = formatEuro(
                           rows.reduce((sum, task) => {
-                            const result = evaluateFormula(column.formula.expression, task, data.tasks);
+                            const result = evaluateFormula(column.formula.expression, task, data.tasks, data.members);
                             return sum + (typeof result === "number" ? result : 0);
                           }, 0),
                         );

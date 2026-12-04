@@ -315,7 +315,7 @@ export function GanttView() {
             <span className="ws-gantt-count">{blockedTasks.length} en attente</span>
           </div>
           {tasks.map((task) => {
-            const member = memberById(task.assignee);
+            const member = memberById(task.assignee, data.members);
             const status = STATUS_META[task.status];
             const blocked = blockedTasks.some((item) => item.id === task.id);
             return (

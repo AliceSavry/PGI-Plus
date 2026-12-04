@@ -109,7 +109,7 @@
     const current = d ? d.name + " · " + (d.diagnostic_label || "Diagnostic") : "Aucun dossier";
     return '<header class="topbar">' +
       '<button class="icon-btn menu-btn" data-action="toggle-sidebar" aria-label="Ouvrir la navigation">' + icon("menu", 19) + "</button>" +
-      '<div class="brand"><div class="brand-mark">RP</div><div><div class="brand-title">Risk Plus</div><div class="brand-sub">QUALITÉ &amp; RISQUES</div></div></div>' +
+      '<div class="brand"><div class="brand-mark">R+</div><div><div class="brand-title">Risk Plus</div><div class="brand-sub">QUALITÉ &amp; RISQUES</div></div></div>' +
       '<div class="top-sep"></div>' +
       '<div class="top-nav"><button class="icon-btn" data-action="nav" data-page="dashboard" title="Tableau de bord">' + icon("grid", 17) + '</button><button class="icon-btn" data-action="nav" data-page="dossiers" title="Dossiers et entités">' + icon("folder", 17) + "</button></div>" +
       '<div class="top-dossier" title="' + esc(current) + '">' + icon("file", 15) + '<span class="td-name">' + esc(d ? d.name : "Aucun dossier") + '</span><span class="td-dot">·</span><span class="td-date">' + esc(d ? d.diagnostic_label : "") + "</span></div>" +
@@ -163,7 +163,7 @@
     const installed = window.RiskPlusAndroid || navigator.standalone || matchMedia("(display-mode: standalone)").matches;
     html += '<div class="sidebar-foot"><div class="local-card"><div class="local-title"><span class="local-dot"></span>Données locales</div><div class="local-sub">Sauvegarde automatique sur cet appareil</div><button class="local-btn" data-action="export-json">Enregistrer une copie</button><button class="local-btn" style="margin-top:5px" data-action="nav" data-page="dossiers">Nouveau diagnostic daté</button>';
     if (!installed) html += '<button class="local-btn" style="margin-top:5px" data-action="install-app">Installer Risk Plus</button>';
-    html += '</div><div class="version">Risk Plus 2.0.4</div></div></aside>';
+    html += '</div><div class="version">Risk Plus 2.0.5</div></div></aside>';
     return html;
   }
   function searchResults(view) {

@@ -1,7 +1,7 @@
 # Suite Plus — contrat des dossiers liés
 
 Ce document décrit le petit format JSON qui relie le même dossier d'entreprise
-entre Gestion Plus, Compta Plus, Projet Plus, Risk Plus, Paie Plus, CRM Plus et
+entre Gestion Plus, Compta Plus, Projet Plus, Risk Plus, RH Plus, CRM Plus et
 les logiciels qui arriveront. Aucun serveur, aucune base de données et aucune
 dépendance à Gestion Plus ne sont nécessaires : trois fichiers JSON suffisent.
 

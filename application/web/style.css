@@ -451,9 +451,11 @@ body.nav-resizing { cursor: col-resize; user-select: none; }
 .modal-body { padding: 18px 20px; max-height: 72vh; overflow-y: auto; }
 .modal-foot {
   display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  flex-wrap: wrap;
   padding: 12px 20px; border-top: 1px solid var(--line); background: #fbfdff;
 }
 .modal-foot .left { margin-right: auto; }
+.modal-foot .checkline.left { max-width: 52%; }
 .modal-error { margin: 0 0 12px; padding: 9px 11px; background: var(--red-soft); color: #923127; border-radius: 6px; font-size: 11.5px; }
 .modal-note { margin: 0 0 12px; padding: 9px 11px; background: var(--amber-soft); color: #7d5518; border-radius: 6px; font-size: 11.5px; }
 

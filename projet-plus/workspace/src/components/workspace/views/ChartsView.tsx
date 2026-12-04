@@ -4,7 +4,6 @@ import { useMemo, useRef, useState } from "react";
 import { useWorkspace } from "../workspace-context";
 import { WIcon } from "../ws-icons";
 import {
-  MEMBERS,
   STATUS_META,
   formatEuro,
   memberById,
@@ -52,7 +51,7 @@ export function ChartsView() {
         color = STATUS_META[task.status].color;
       } else if (dimension === "assignee") {
         key = task.assignee;
-        label = memberById(task.assignee).name.split(" ")[0];
+        label = memberById(task.assignee, data.members).name.split(" ")[0];
         color = "#2F6FED";
       } else {
         key = task.tag;
@@ -86,7 +85,7 @@ export function ChartsView() {
       }
       return a.label.localeCompare(b.label, "fr");
     });
-  }, [data.tasks, dimension, measure]);
+  }, [data.tasks, data.members, dimension, measure]);
 
   const total = grouped.reduce((sum, item) => sum + item.value, 0);
   const max = Math.max(...grouped.map((item) => item.value), 1);
@@ -424,7 +423,7 @@ export function ChartsView() {
             </div>
             <div className="ws-chart-kpi">
               <span>Personnes impliquées</span>
-              <strong>{MEMBERS.length}</strong>
+              <strong>{data.members.length}</strong>
             </div>
           </div>
         </div>

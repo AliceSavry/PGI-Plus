@@ -22,6 +22,12 @@ async function refreshGestionPlusVersion() {
       time.dateTime = new Date(published).toISOString();
       time.textContent = date;
     }
+    for (const link of document.querySelectorAll('[data-gestion-asset]')) {
+      const suffix = link.dataset.gestionAsset;
+      const asset = release.assets?.find(({ name }) =>
+        [suffix, `GestionPlus-${suffix}`, `ComptaPlus-${suffix}`].includes(name));
+      if (asset?.browser_download_url) link.href = asset.browser_download_url;
+    }
   } catch {
     // Conserver les informations inscrites dans la page si GitHub est indisponible.
   }

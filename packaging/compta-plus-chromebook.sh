@@ -4,7 +4,7 @@ set -eu
 case "$(uname -m)" in
     x86_64) arch=x86_64 ;;
     aarch64|arm64) arch=aarch64 ;;
-    *) printf '%s\n' 'Compta Plus requiert un Chromebook 64 bits Intel, AMD ou ARM.' >&2; exit 1 ;;
+    *) printf '%s\n' 'Gestion Plus requiert un Chromebook 64 bits Intel, AMD ou ARM.' >&2; exit 1 ;;
 esac
 
 app=/usr/lib/compta-plus

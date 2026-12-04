@@ -4835,6 +4835,97 @@ def run_self_test(path):
                 db_ok = (len(db_book.get("sheet_order") or []) >= 10
                          and len(gc.dataset("articles", grid_dossier)["rows"])
                          == len(grid_dossier.items))
+                # Saisie réelle dans une base : ouvrir la base, taper une
+                # valeur et vérifier qu'elle est écrite (le chemin clavier
+                # passait par une fonction appelée avec un argument manquant
+                # et la grille semblait en lecture seule).
+                grid_dossier.data.setdefault("gridcraft_docs", []).insert(0, db_book)
+                app.open_screen("gridcraft", {"book_id": db_book.get("id")})
+                root.update()
+                base_sheet = gc.sheet(db_book, app._gc_state.get("sheet") or "")
+                app._gc_select(2, 1)
+                app._gc_typed(type("_K", (), {"char": "9", "state": 0})())
+                edit_open = app._gc_edit is not None
+                if edit_open:
+                    app._gc_edit.delete(0, "end")
+                    app._gc_edit.insert(0, "BASE-EDITEE")
+                    app._gc_commit_edit(0, 0)
+                base_edit_ok = bool(edit_open and base_sheet is not None
+                                    and gc.get_raw(base_sheet, "A2") == "BASE-EDITEE")
+                grid_dossier.data["gridcraft_docs"].remove(db_book)
+                app.open_screen("gridcraft", {"book_id": book.get("id")})
+                root.update()
+                # 19 a) L'aller-retour que demandait la personne : un classeur
+                # exporté depuis Tableur doit se réimporter tout seul dans la
+                # base clients, et le bouton « Mettre à jour la base » doit
+                # écrire les cellules modifiées dans le dossier.
+                import client_import as ci
+                auto_path = os.path.join(
+                    tempfile.gettempdir(), "selftest-gridcraft-import.xlsx")
+                gc.export_database(auto_path, grid_dossier)
+                auto_data = ci.read_table(auto_path, auto_sheet=True)
+                auto_map = ci.guess_mapping(auto_data.get("headers") or [])
+                auto_preview = ci.build_preview(
+                    dossier, auto_data.get("headers") or [],
+                    auto_data.get("rows") or [], auto_map, {"policy": "update"})
+                auto_ok = bool(
+                    auto_data.get("sheet_name") == "Clients"
+                    and "name" in auto_map.values()
+                    and not auto_preview.get("fatal")
+                    and auto_preview["summary"].get("updates", 0) >= 1)
+                try:
+                    os.remove(auto_path)
+                except OSError:
+                    pass
+                edit_headers = ["Code", "Nom", "Ville", "Statut", "Remise %",
+                                "Encours autorisé"]
+                edit_rows = [["CLI-EDITE", "Client base éditable", "Lyon",
+                              "Actif", "12", "1500"]]
+                edit_preview = ci.build_preview(
+                    grid_dossier, edit_headers, edit_rows,
+                    ci.guess_mapping(edit_headers), {"policy": "update"})
+                edit_result = ci.apply_preview(grid_dossier, edit_preview)
+                edit_book = gc.workbook_from_datasets(grid_dossier, ["customers"])
+                grid_dossier.data.setdefault("gridcraft_docs", []).insert(0, edit_book)
+                app.open_screen("gridcraft", {"book_id": edit_book.get("id")})
+                root.update()
+                edit_sheet = gc.sheet(edit_book, app._gc_state.get("sheet") or "")
+                edit_headers2, edit_rows2 = app._gc_table_from_sheet(
+                    edit_book, edit_sheet)
+                city_col = (edit_headers2.index("Ville") + 1
+                            if "Ville" in edit_headers2 else 11)
+                code_col = edit_headers2.index("Code") + 1 if "Code" in edit_headers2 else 1
+                edit_row = None
+                for index, row in enumerate(edit_rows2, start=2):
+                    if str(row[code_col - 1]) == "CLI-EDITE":
+                        edit_row = index
+                        break
+                edit_open2 = False
+                if edit_row:
+                    app._gc_select(edit_row, city_col)
+                    app._gc_start_edit("Marseille")
+                    edit_open2 = app._gc_edit is not None
+                    app._gc_commit_edit(0, 0)
+                    root.update()
+                button_ok = bool(app._gc_can_update_clients(edit_book))
+                preview2, preview_error = app._gc_client_preview(
+                    edit_book, edit_sheet)
+                push_result = (app._gc_apply_client_preview(edit_book, preview2)
+                               if preview2 is not None else {})
+                edited_partner = grid_dossier.partner("CLI-EDITE") or {}
+                grid_push_ok = bool(
+                    edit_result.get("created") == 1 and edit_open2
+                    and button_ok and not preview_error
+                    and push_result.get("updated", 0) >= 1
+                    and edited_partner.get("city") == "Marseille")
+                # La fiche de contrôle ne doit pas fausser les étapes suivantes.
+                grid_dossier.data["gridcraft_docs"] = [
+                    item for item in grid_dossier.data.get("gridcraft_docs", [])
+                    if item.get("id") != edit_book.get("id")]
+                grid_dossier.partners[:] = [
+                    item for item in grid_dossier.partners
+                    if item.get("id") != "CLI-EDITE"]
+                grid_dossier.save()
                 base = os.path.join(model.data_dir(), "_selftest_gridcraft")
                 os.makedirs(base, exist_ok=True)
                 book_path = os.path.join(base, "controle.xlsx")
@@ -4864,7 +4955,8 @@ def run_self_test(path):
                            and abs(float(list_cells.get("D3", 0) or 0) - 0.2) < 0.001)
                 passed = bool(ui_ok and formula_ok and money_ok and translation_ok
                               and db_ok and book_ok and cached_ok and db_sheet_ok
-                              and db_values_ok and list_ok and link_ok and unlink_ok)
+                              and db_values_ok and list_ok and link_ok and unlink_ok
+                              and base_edit_ok and auto_ok and grid_push_ok)
                 steps.append({
                     "step": "gridcraft", "passed": passed,
                     "detail": (f"écran {ui_ok} · formules {formula_ok} (G5=60, G6=OK) · "
@@ -4873,7 +4965,10 @@ def run_self_test(path):
                                f"tables ({db_ok}) · .xlsx campagne {book_ok}, cache {cached_ok} · "
                                f"bases {len(db_names)} feuilles {db_sheet_ok}/{db_values_ok} · "
                                f"liste montants/dates/pourcentages {list_ok} · client lié "
-                               f"{link_ok}, lien retiré {unlink_ok}.")})
+                               f"{link_ok}, lien retiré {unlink_ok} · saisie dans une base "
+                               f"{base_edit_ok} · export réimporté (feuille Clients) "
+                               f"{auto_ok} · bouton base clients {button_ok}, cellule "
+                               f"modifiée {edit_open2}, dossier mis à jour {grid_push_ok}.")})
             except Exception as exc:
                 steps.append({"step": "gridcraft", "passed": False,
                               "detail": f"studio Tableur impossible : {exc}"})
