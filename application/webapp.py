@@ -34,6 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import model
+import suite_plus
 import xlsx
 
 
@@ -595,6 +596,34 @@ def api_bootstrap(dossier):
         "today": model.today().isoformat(),
     }
     return data
+
+
+def api_suite(dossier):
+    """État complet de la Suite Plus pour le navigateur."""
+    code = dossier.suite_code()
+    # La carte du dossier courant est la première chose qu'un autre logiciel
+    # lit pour retrouver le code commun. Elle est idempotente et sans effet
+    # pour un dossier de démonstration.
+    try:
+        dossier.ensure_suite_marker()
+    except OSError:
+        pass
+    rows = dossier.suite_link_rows()
+    return {
+        "ok": True,
+        "code": code,
+        "company": dossier.company.get("name", ""),
+        "dossier_path": dossier.path,
+        "marker_path": suite_plus.marker_path(dossier.path),
+        "softwares": dossier.suite_software_options(),
+        "links": rows,
+        "counts": {
+            "links": len(rows),
+            "linked": sum(1 for row in rows if row["status"] == "linked"),
+            "missing": sum(1 for row in rows if row["status"] == "missing"),
+            "partners": len(dossier.partners),
+        },
+    }
 
 
 def api_partners(dossier, query):
@@ -1289,6 +1318,21 @@ def api_export_xlsx(dossier, query):
     nécessaire : app/xlsx.py écrit le classeur avec la bibliothèque standard.
     """
     table = (query.get("table") or "partners").strip()
+    if table == "all":
+        # Toutes les bases du dossier, avec une feuille par table.
+        import gridcraft as gc
+        fd, temp_path = tempfile.mkstemp(suffix=".xlsx", prefix="compta-")
+        os.close(fd)
+        try:
+            gc.export_database(temp_path, dossier)
+            with open(temp_path, "rb") as fh:
+                body = fh.read()
+        finally:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+        return body, "bases-gestion-plus"
     headers = []
     rows = []
     name = "Export"
@@ -1486,7 +1530,8 @@ class WebHandler(BaseHTTPRequestHandler):
         except OSError:
             self._error(404, "Fichier introuvable.")
             return
-        cache = "no-store" if safe == "index.html" else "public, max-age=300"
+        cache = ("no-store" if safe in ("index.html", "app.js", "style.css")
+                 else "public, max-age=300")
         self._send(200, body, ctype, {"Cache-Control": cache})
 
     # -- GET --------------------------------------------------------------
@@ -1515,6 +1560,8 @@ class WebHandler(BaseHTTPRequestHandler):
                     self._json(200, {"ok": True, "data": _lookups(dossier)})
                 elif path == "/api/options":
                     self._json(200, {"ok": True, "data": {"lists": _option_lists(dossier)}})
+                elif path == "/api/suite":
+                    self._json(200, {"ok": True, "data": api_suite(dossier)})
                 elif path == "/api/partners":
                     self._json(200, {"ok": True, "data": api_partners(dossier, query)})
                 elif path == "/api/colleagues":
@@ -1677,7 +1724,45 @@ class WebHandler(BaseHTTPRequestHandler):
             path = parsed.path
             dossier = self.server.dossier
             with self.server.lock:
-                if method == "POST" and path == "/api/partners":
+                if method == "POST" and path == "/api/suite/code":
+                    ok, message = dossier.set_suite_code(
+                        payload.get("code"), cascade=payload.get("cascade", True))
+                    data = api_suite(dossier) if ok else None
+                    error = None if ok else message
+                elif method == "POST" and path == "/api/suite/links":
+                    ok, message, link = dossier.link_suite_dossier(
+                        payload.get("software", "other"),
+                        payload.get("path", ""),
+                        label=payload.get("label", ""),
+                        custom_software=payload.get("custom_software", ""),
+                        share_partners=payload.get("share_partners", True),
+                        adopt_code=bool(payload.get("adopt_code")))
+                    if not ok and isinstance(link, dict) and link.get("code_conflict"):
+                        self._json(409, {
+                            "ok": False, "error": message,
+                            "code_conflict": link.get("code_conflict"),
+                            "label": link.get("label", ""),
+                        })
+                        return
+                    data = api_suite(dossier) if ok else None
+                    error = None if ok else message
+                elif method == "POST" and path == "/api/suite/sync":
+                    ok, message, _done = dossier.sync_all_suite_links()
+                    data = api_suite(dossier) if ok else None
+                    error = None if ok else message
+                elif method == "POST" and path.startswith("/api/suite/links/") \
+                        and path.endswith("/sync"):
+                    link_id = urllib.parse.unquote(
+                        path[len("/api/suite/links/"):-len("/sync")])
+                    ok, message, _link = dossier.sync_suite_link(link_id)
+                    data = api_suite(dossier) if ok else None
+                    error = None if ok else message
+                elif method == "DELETE" and path.startswith("/api/suite/links/"):
+                    link_id = urllib.parse.unquote(path[len("/api/suite/links/"):])
+                    ok, message = dossier.unlink_suite_dossier(link_id)
+                    data = api_suite(dossier) if ok else None
+                    error = None if ok else message
+                elif method == "POST" and path == "/api/partners":
                     data, error = api_save_partner(dossier, payload)
                 elif method == "POST" and path == "/api/colleagues":
                     data, error = api_save_colleague(dossier, payload)
@@ -2222,7 +2307,7 @@ def run_self_test(output_path):
              f"FEC {len(body)} octets \u00b7 {headers.get('X-Fec-Rows', '?')} ligne(s)")
 
         # Export Excel : articles, documents et planification, en vrai .xlsx.
-        excel_tables = ("items", "documents", "planning")
+        excel_tables = ("items", "documents", "planning", "commitments", "all")
         excel_ok = True
         excel_parts = []
         for table in excel_tables:
@@ -2298,6 +2383,49 @@ def run_self_test(output_path):
              f"ajout {status_add}, renommage {status_ren}, fiche {status_used} · "
              f"suppression utilisée refusée {status_delete == 400} · "
              f"rôle relu {created_colleague.get('role', '')}")
+        # Suite Plus : lier un dossier Projet Plus depuis le navigateur,
+        # écrire la carte commune, reprendre ses tiers puis délier.
+        suite_root = os.path.join(ROOT, "_selftest_tmp", "web-suite")
+        shutil.rmtree(suite_root, ignore_errors=True)
+        os.makedirs(suite_root, exist_ok=True)
+        projet_dir = os.path.join(suite_root, "Projet Plus")
+        os.makedirs(projet_dir, exist_ok=True)
+        with open(os.path.join(projet_dir, "dossier.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"app": "Projet Plus",
+                       "settings": {"company": {"name": "Atelier web"}},
+                       "partners": [{"id": "PRJ-WEB", "name": "Client Projet Web",
+                                     "kind": "customer", "city": "Rennes"}],
+                       "projects": [{"id": "P1"}, {"id": "P2"}]}, fh)
+        status_suite, body_suite, _, _ = _json_response(base, "/api/suite")
+        suite_data = body_suite.get("data") or {}
+        suite_code = suite_data.get("code") or ""
+        status_link_suite, body_link_suite, _, _ = _json_response(
+            base, "/api/suite/links", "POST",
+            {"software": "projet", "path": projet_dir, "label": "Projet navigateur"})
+        suite_links = body_link_suite.get("links") or []
+        link_row = next((row for row in suite_links
+                         if row.get("label") == "Projet navigateur"), {})
+        marker = suite_plus.read_marker(projet_dir) or {}
+        imported = any(p.get("name") == "Client Projet Web"
+                       for p in dossier.partners)
+        status_sync_suite, body_sync_suite, _, _ = _json_response(
+            base, f"/api/suite/links/{urllib.parse.quote(link_row.get('id', ''))}/sync",
+            "POST", {})
+        status_unlink_suite, body_unlink_suite, _, _ = _json_response(
+            base, f"/api/suite/links/{urllib.parse.quote(link_row.get('id', ''))}",
+            "DELETE")
+        unlinked = not any(row.get("id") == link_row.get("id")
+                           for row in ((body_unlink_suite.get("links")) or []))
+        step("suite-links",
+             status_suite == 200 and bool(suite_code) and status_link_suite == 200
+             and marker.get("code") == suite_code and imported
+             and status_sync_suite == 200 and status_unlink_suite == 200 and unlinked,
+             f"code {suite_code} · lien Projet Plus {status_link_suite} · carte "
+             f"{marker.get('code', '')} · tiers repris {imported} · synchro "
+             f"{status_sync_suite} · déliaison {status_unlink_suite == 200} "
+             f"({unlinked})")
+        shutil.rmtree(suite_root, ignore_errors=True)
         # CGV : lecture, enregistrement et export Word.
         status_cgv, body_cgv, _, _ = _json_response(base, "/api/cgv")
         cgv_data = body_cgv.get("data") or {}

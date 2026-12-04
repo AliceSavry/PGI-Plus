@@ -113,7 +113,10 @@
     let payload = {};
     try { payload = await response.json(); } catch (e) { payload = {}; }
     if (!response.ok || payload.ok === false) {
-      throw new Error(payload.error || `Erreur ${response.status}`);
+      const error = new Error(payload.error || `Erreur ${response.status}`);
+      error.payload = payload;
+      error.status = response.status;
+      throw error;
     }
     return payload;
   }
@@ -335,6 +338,7 @@
   function renderCurrent() {
     const view = state.view;
     if (view === "dashboard") return renderDashboard();
+    if (view === "suite") return renderSuite();
     if (view === "clients") return renderPartners("customer");
     if (view === "suppliers") return renderPartners("supplier");
     if (view === "colleagues") return renderColleagues();
@@ -650,6 +654,334 @@
       <div class="kpi-foot">${foot}</div>
       <svg class="kpi-spark" viewBox="0 0 80 30"><path d="M2 23 L14 18 L24 21 L34 12 L44 15 L55 9 L66 12 L78 5" fill="none" stroke="#ef8b2c" stroke-width="1.6"/></svg>
     </div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Suite Plus : dossiers liés entre logiciels                          */
+  /* ------------------------------------------------------------------ */
+  function suiteConfirm(title, message, confirmLabel) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        closeModal();
+        resolve(value);
+      };
+      modal({
+        title,
+        body: `<p style="white-space:pre-line;line-height:1.55">${esc(message)}</p>`,
+        footer: `<button class="secondary-button" data-cancel>Annuler</button>
+                 <button class="primary-button" data-confirm>${esc(confirmLabel)}</button>`,
+        onClose: () => finish(false),
+      });
+      $("[data-confirm]").addEventListener("click", () => finish(true));
+      $("[data-cancel]").addEventListener("click", () => finish(false));
+    });
+  }
+
+  async function suiteSyncAll() {
+    try {
+      const payload = await api("/api/suite/sync", { method: "POST", body: {} });
+      toast("Dossiers synchronisés.");
+      return payload;
+    } catch (error) {
+      toast(error.message, "error");
+      return null;
+    }
+  }
+
+  function openSuiteLinkModal(softwares, code) {
+    const priority = ["projet", "risk", "compta", "paie", "crm", "other", "gestion"];
+    const softwareOptions = (softwares || []).map(row => ({
+      value: row.key, label: `${row.label} — ${row.family}`,
+    })).sort((a, b) => priority.indexOf(a.value) - priority.indexOf(b.value));
+    modal({
+      title: "Lier un dossier de la suite",
+      subtitle: "Le même dossier d'entreprise, reconnu par les autres logiciels.",
+      body: `<div class="status-banner info" style="margin-bottom:12px">
+               Gestion Plus écrit une carte de dossier commune à côté du dossier choisi,
+               puis partage les fiches clients et fournisseurs.
+             </div>
+             <div class="form-grid two">
+               <div class="field span2"><label>Logiciel</label>
+                 <select id="suite-software">${options(softwareOptions)}</select></div>
+               <div class="field span2" id="suite-custom-field" style="display:none">
+                 <label>Nom du logiciel (si absent de la liste)</label>
+                 <input id="suite-custom" placeholder="Ex. Projet Plus, Risk Plus…">
+               </div>
+               <div class="field span2"><label>Dossier de l'autre logiciel (fichier ou répertoire)</label>
+                 <input id="suite-path" placeholder="C:\\...\\dossier.json ou C:\\...\\Projet Plus">
+                 <span class="hint">Chemin du dossier sur cet ordinateur, ou dossier partagé.</span></div>
+               <div class="field span2"><label>Nom affiché dans Gestion Plus</label>
+                 <input id="suite-label" placeholder="Laissez vide pour reprendre le nom du dossier"></div>
+               <div class="field span2"><label class="checkline">
+                 <input type="checkbox" id="suite-share" checked>
+                 Partager les fiches clients et fournisseurs</label></div>
+             </div>
+             <div class="notice" id="suite-link-note" style="margin-top:10px">
+               Le code commun du dossier est ${esc(code)} : il sera repris dans la carte du dossier choisi.
+             </div>`,
+      footer: `<button class="secondary-button" data-cancel>Annuler</button>
+               <button class="primary-button" id="suite-link-submit">Lier ce dossier</button>`,
+      wide: true,
+    });
+    const select = $("#suite-software");
+    const customField = $("#suite-custom-field");
+    const custom = $("#suite-custom");
+    const path = $("#suite-path");
+    const label = $("#suite-label");
+    const share = $("#suite-share");
+    const note = $("#suite-link-note");
+    const submit = $("#suite-link-submit");
+    const refresh = () => {
+      customField.style.display = select.value === "other" ? "" : "none";
+      const text = path.value.trim();
+      note.textContent = text
+        ? "Vérification du dossier choisi au moment de la liaison."
+        : `Le code commun du dossier est ${code} : il sera repris dans la carte du dossier choisi.`;
+    };
+    select.addEventListener("change", refresh);
+    path.addEventListener("input", refresh);
+    refresh();
+    $("[data-cancel]").addEventListener("click", closeModal);
+    submit.addEventListener("click", async () => {
+      const body = {
+        software: select.value,
+        custom_software: custom.value.trim(),
+        path: path.value.trim(),
+        label: label.value.trim(),
+        share_partners: share.checked,
+      };
+      if (!body.path) {
+        formError("Choisissez le dossier de l'autre logiciel.");
+        return;
+      }
+      if (body.software === "other" && !body.custom_software) {
+        formError("Indiquez le nom du logiciel à relier.");
+        return;
+      }
+      submit.disabled = true;
+      submit.textContent = "Liaison…";
+      try {
+        await api("/api/suite/links", { method: "POST", body });
+        closeModal();
+        toast("Dossier lié et carte commune écrite.");
+        navigate("suite");
+      } catch (error) {
+        const payload = error.payload || {};
+        if (payload.code_conflict) {
+          const adopt = await suiteConfirm(
+            "Code commun différent",
+            `Le dossier choisi porte déjà le code ${payload.code_conflict}.\n\n`
+            + "Adopter ce code pour les deux dossiers ? Les cartes des autres "
+            + "dossiers liés seront mises à jour, sans toucher aux données.",
+            "Adopter ce code");
+          if (adopt) {
+            try {
+              await api("/api/suite/links", {
+                method: "POST", body: { ...body, adopt_code: true },
+              });
+              closeModal();
+              toast("Dossier lié avec le code commun existant.");
+              navigate("suite");
+            } catch (retryError) {
+              formError(retryError.message);
+            }
+          }
+        } else {
+          formError(error.message);
+        }
+      } finally {
+        if (submit) {
+          submit.disabled = false;
+          submit.textContent = "Lier ce dossier";
+        }
+      }
+    });
+  }
+
+  function openSuiteCodeModal(current) {
+    modal({
+      title: "Code du dossier commun",
+      subtitle: "Ce code identifie le même dossier dans tous les logiciels de la suite.",
+      body: `<div class="form-grid one">
+               <div class="field"><label>Code commun</label>
+                 <input id="suite-new-code" value="${esc(current)}">
+                 <span class="hint">3 à 40 lettres, chiffres ou tirets.</span></div>
+             </div>
+             <div class="notice" style="margin-top:10px">
+               Les cartes des dossiers liés recevront le nouveau code. Les données
+               de chaque logiciel ne sont pas modifiées.
+             </div>`,
+      footer: `<button class="secondary-button" data-cancel>Annuler</button>
+               <button class="primary-button" id="suite-code-save">Enregistrer le code</button>`,
+    });
+    $("[data-cancel]").addEventListener("click", closeModal);
+    $("#suite-code-save").addEventListener("click", async () => {
+      const code = $("#suite-new-code").value.trim().toUpperCase();
+      try {
+        await api("/api/suite/code", { method: "POST", body: { code, cascade: true } });
+        closeModal();
+        toast(`Code ${code} enregistré.`);
+        navigate("suite");
+      } catch (error) {
+        formError(error.message);
+      }
+    });
+  }
+
+  async function renderSuite() {
+    setLoading(true);
+    try {
+      const payload = await api("/api/suite");
+      const data = payload.data || {};
+      const code = data.code || "";
+      const links = data.links || [];
+      const counts = data.counts || {};
+      const statusBadge = (row) => {
+        if (row.status === "linked") return `<span class="badge green">Lié</span>`;
+        if (row.status === "missing") return `<span class="badge red">Introuvable</span>`;
+        if (row.status === "other_code") return `<span class="badge amber">Autre code</span>`;
+        return `<span class="badge blue">Carte à créer</span>`;
+      };
+      const contentText = (row) => {
+        const bits = [];
+        if (row.projects) bits.push(`${row.projects} projet(s)`);
+        if (row.risks) bits.push(`${row.risks} risque(s)`);
+        if (row.partners) bits.push(`${row.partners} tiers`);
+        if (row.documents) bits.push(`${row.documents} pièce(s)`);
+        return bits.join(" · ") || "—";
+      };
+      const rowsHtml = links.map(row => `<tr>
+        <td class="main-cell">${esc(row.software_label)}</td>
+        <td>${esc(row.label)}</td>
+        <td>${esc(row.company || "—")}</td>
+        <td>${esc(contentText(row))}</td>
+        <td class="small muted" title="${esc(row.path)}"
+            style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(row.path)}</td>
+        <td>${statusBadge(row)}</td>
+        <td class="small muted">${esc(row.last_sync_text)}</td>
+        <td style="white-space:nowrap">
+          <button class="link-button" data-suite-sync="${esc(row.id)}">Synchroniser</button>
+          <button class="link-button" data-suite-unlink="${esc(row.id)}"
+                  data-suite-label="${esc(row.label)}">Délier</button>
+        </td>
+      </tr>`).join("") || `<tr><td colspan="8" class="empty">
+        Aucun dossier lié pour le moment. Commencez par « Lier un dossier ».</td></tr>`;
+
+      setCrumbs(`Accueil <span class="muted">/</span> <strong>Suite Plus · Dossiers liés</strong>`);
+      $("#view").innerHTML = `
+        <div class="page-head">
+          <div class="page-title">
+            <h1>Suite Plus · Dossiers liés</h1>
+            <p>Un seul dossier d'entreprise, reconnu par Gestion Plus, Projet Plus, Risk Plus et les logiciels suivants.</p>
+          </div>
+          <div class="page-actions">
+            <button class="secondary-button" id="suite-sync-all">Synchroniser tout</button>
+            <button class="primary-button" id="suite-add">+ Lier un dossier</button>
+          </div>
+        </div>
+
+        <section class="card" style="margin-bottom:12px">
+          <div class="card-body" style="padding-top:14px;display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
+            <div style="flex:1 1 360px;min-width:260px">
+              <div class="small muted" style="letter-spacing:.06em;font-weight:700">CODE COMMUN DU DOSSIER</div>
+              <div id="suite-code" style="font-family:ui-monospace,Consolas,monospace;font-size:24px;font-weight:700;color:var(--navy);margin:4px 0 3px">${esc(code)}</div>
+              <div class="small muted" style="max-width:640px;line-height:1.5">
+                Ce code est écrit dans la carte de chaque dossier lié. Un logiciel futur
+                peut le lire sans dépendre de Gestion Plus.
+              </div>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap">
+              <button class="secondary-button" id="suite-copy">Copier</button>
+              <button class="secondary-button" id="suite-change-code">Changer…</button>
+            </div>
+          </div>
+          <div class="card-body" style="display:flex;gap:22px;flex-wrap:wrap;padding-top:0">
+            <div><div class="small muted">Dossiers liés</div><b style="font-size:18px">${esc(counts.links || 0)}</b></div>
+            <div><div class="small muted">Prêts</div><b style="font-size:18px;color:var(--green)">${esc(counts.linked || 0)}</b></div>
+            <div><div class="small muted">À rebrancher</div><b style="font-size:18px;color:${counts.missing ? "var(--red)" : "var(--muted)"}">${esc(counts.missing || 0)}</b></div>
+            <div><div class="small muted">Tiers du dossier</div><b style="font-size:18px">${esc(counts.partners || 0)}</b></div>
+          </div>
+        </section>
+
+        <section class="card" style="margin-bottom:12px">
+          <div class="card-head">
+            <div><h2>Dossiers des autres logiciels</h2>
+            <p>Chaque lien écrit une carte commune et partage les fiches clients et fournisseurs.</p></div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr>
+                <th>Logiciel</th><th>Dossier</th><th>Entreprise</th><th>Contenu</th>
+                <th>Fichier / répertoire</th><th>État</th><th>Dernière synchro</th><th></th>
+              </tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-body" style="padding-top:14px">
+            <div class="small" style="line-height:1.6;color:#6f7f93">
+              <b>Comment cela marche.</b> Chaque dossier dépose à côté de lui une carte
+              « dossier-suite.json » (ou « &lt;nom&gt;.suite.json ») avec le code commun.
+              Les fiches clients et fournisseurs sont partagées dans
+              « partage-gestion.json ». Les autres logiciels lisent ces fichiers JSON ;
+              un logiciel à venir n'a qu'à écrire sa propre carte et son propre partage.
+            </div>
+          </div>
+        </section>`;
+
+      $("#suite-add").addEventListener("click", () => openSuiteLinkModal(data.softwares || [], code));
+      $("#suite-copy").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(code);
+          toast(`Code ${code} copié.`);
+        } catch (error) {
+          toast(`Code du dossier : ${code}`);
+        }
+      });
+      $("#suite-change-code").addEventListener("click", () => openSuiteCodeModal(code));
+      $("#suite-sync-all").addEventListener("click", async () => {
+        const result = await suiteSyncAll();
+        if (result) navigate("suite");
+      });
+      $$("#view [data-suite-sync]").forEach(button => {
+        button.addEventListener("click", async () => {
+          try {
+            await api(`/api/suite/links/${encodeURIComponent(button.dataset.suiteSync)}/sync`,
+                      { method: "POST", body: {} });
+            toast("Dossier synchronisé.");
+            navigate("suite");
+          } catch (error) {
+            toast(error.message, "error");
+          }
+        });
+      });
+      $$("#view [data-suite-unlink]").forEach(button => {
+        button.addEventListener("click", async () => {
+          const ok = await suiteConfirm(
+            "Délier ce dossier",
+            `Délier « ${button.dataset.suiteLabel} » ?\n\n`
+            + "Le dossier et sa carte restent intacts sur le disque ; seul le lien "
+            + "disparaît de Gestion Plus.",
+            "Délier");
+          if (!ok) return;
+          try {
+            await api(`/api/suite/links/${encodeURIComponent(button.dataset.suiteUnlink)}`,
+                      { method: "DELETE" });
+            toast("Dossier délié.");
+            navigate("suite");
+          } catch (error) {
+            toast(error.message, "error");
+          }
+        });
+      });
+    } catch (error) {
+      $("#view").innerHTML = `<div class="empty"><strong>Dossiers liés indisponibles</strong>${esc(error.message)}</div>`;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -2422,6 +2754,7 @@
               <div class="card-body">
                 <div class="data-actions">
                   <button class="secondary-button" id="settings-backup">Créer une sauvegarde locale</button>
+                  <button class="secondary-button" id="csv-all">Exporter toutes les bases (Excel)</button>
                   <a class="secondary-button" href="/api/export/json">Télécharger le dossier JSON</a>
                   <button class="secondary-button" id="csv-partners">Exporter les tiers (Excel)</button>
                   <button class="secondary-button" id="csv-items">Exporter les articles (Excel)</button>
@@ -2459,6 +2792,7 @@
         $("#csv-items").addEventListener("click", () => { window.location.href = "/api/export/xlsx?table=items"; });
         $("#csv-docs").addEventListener("click", () => { window.location.href = "/api/export/xlsx?table=documents"; });
         $("#csv-commitments").addEventListener("click", () => { window.location.href = "/api/export/xlsx?table=commitments"; });
+        $("#csv-all").addEventListener("click", () => { window.location.href = "/api/export/xlsx?table=all"; });
         $("#fec-export").addEventListener("click", () => {
           const start = $("#fec-start").value;
           const end = $("#fec-end").value;

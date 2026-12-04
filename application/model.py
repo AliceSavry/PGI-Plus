@@ -17,6 +17,7 @@ import math
 import mimetypes
 import os
 import random
+import re
 import shutil
 import ssl
 import tempfile
@@ -28,6 +29,7 @@ from calendar import monthrange
 from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP
 
 import calendar_sync
+import suite_plus
 
 APP_NAME = "Gestion Plus"
 DATA_VERSION = 1
@@ -1961,8 +1963,69 @@ def data_path() -> str:
 # ---------------------------------------------------------------------------
 # Registre des dossiers (ecran d'ouverture, deconnexion)
 # ---------------------------------------------------------------------------
+class DossierGuardError(Exception):
+    """Refus d'une operation destructive demandee sur un dossier (pare-feu)."""
+
+
 def dossiers_registry_path() -> str:
     return os.path.join(data_dir(), "dossiers.json")
+
+
+def dossier_trash_dir() -> str:
+    """Corbeille des dossiers : un fichier deplace ici reste recuperable."""
+    return os.path.join(data_dir(), "_corbeille")
+
+
+def dossier_trash_index_path() -> str:
+    return os.path.join(dossier_trash_dir(), "index.json")
+
+
+def _read_registry():
+    try:
+        with open(dossiers_registry_path(), "r", encoding="utf-8") as fh:
+            saved = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    if isinstance(saved, dict):
+        saved = saved.get("dossiers", [])
+    rows = []
+    for item in saved or []:
+        if isinstance(item, dict) and _text(item.get("path")):
+            rows.append(dict(item))
+    return rows
+
+
+def _write_registry(entries):
+    try:
+        os.makedirs(data_dir(), exist_ok=True)
+        tmp = dossiers_registry_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"version": 1, "dossiers": entries}, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, dossiers_registry_path())
+    except OSError:
+        pass
+
+
+def _read_trash_index():
+    try:
+        with open(dossier_trash_index_path(), "r", encoding="utf-8") as fh:
+            saved = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    rows = saved.get("dossiers", []) if isinstance(saved, dict) else []
+    return [dict(row) for row in rows or [] if isinstance(row, dict)]
+
+
+def _write_trash_index(rows):
+    try:
+        os.makedirs(dossier_trash_dir(), exist_ok=True)
+        tmp = dossier_trash_index_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"version": 1, "dossiers": rows}, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, dossier_trash_index_path())
+        return True
+    except OSError:
+        return False
 
 
 def _read_dossier_header(path):
@@ -1994,19 +2057,20 @@ def _read_dossier_header(path):
 
 
 def known_dossiers():
-    """Liste les dossiers connus, registre + fichiers du dossier de donnees."""
+    """Liste les dossiers connus, registre + fichiers du dossier de donnees.
+
+    Un dossier « retire » (hidden) reste sur le disque mais n'apparait plus :
+    c'est le pare-feu qui evite qu'un fichier du dossier de donnees revienne
+    sans arret dans la liste. Un fichier deplace a la corbeille n'est plus la.
+    """
     entries = {}
-    registry = dossiers_registry_path()
-    try:
-        with open(registry, "r", encoding="utf-8") as fh:
-            saved = json.load(fh)
-        if isinstance(saved, dict):
-            saved = saved.get("dossiers", [])
-        for item in saved or []:
-            if isinstance(item, dict) and _text(item.get("path")):
-                entries[os.path.abspath(item["path"])] = dict(item)
-    except (OSError, ValueError):
-        pass
+    hidden = set()
+    for item in _read_registry():
+        path = os.path.abspath(item["path"])
+        if item.get("hidden"):
+            hidden.add(path)
+            continue
+        entries[path] = dict(item)
     # Le dossier principal et tous les dossiers JSON du dossier de donnees.
     candidates = {os.path.abspath(data_path())}
     try:
@@ -2016,66 +2080,296 @@ def known_dossiers():
     except OSError:
         pass
     for path in candidates:
+        if path in hidden:
+            continue
         if os.path.isfile(path):
             entries.setdefault(os.path.abspath(path), {"path": os.path.abspath(path)})
     result = []
     for path, entry in entries.items():
-        if not os.path.isfile(path):
-            continue
-        header = _read_dossier_header(path) or {}
+        header = _read_dossier_header(path)
         merged = dict(entry)
-        merged.update({k: v for k, v in header.items() if v not in (None, "")})
+        if header:
+            merged.update({k: v for k, v in header.items() if v not in (None, "")})
+        else:
+            # Entree du registre dont le fichier a ete deplace ou efface a la
+            # main : on la garde visible pour que la personne puisse la retirer.
+            merged.setdefault("company", _text(entry.get("company")) or "Dossier introuvable")
+            merged["missing"] = True
         merged["path"] = os.path.abspath(path)
         merged["is_default"] = os.path.abspath(path) == os.path.abspath(data_path())
-        merged["exists"] = True
+        merged["exists"] = os.path.isfile(path)
+        if not merged["exists"]:
+            merged["missing"] = True
         result.append(merged)
-    result.sort(key=lambda e: e.get("last_opened") or e.get("modified") or "", reverse=True)
+
+    def order(item):
+        if item.get("exists"):
+            return (0, str(item.get("last_opened") or item.get("modified") or ""))
+        return (1, str(item.get("company") or ""))
+
+    result.sort(key=order)
     return result
 
 
 def register_dossier(path, company="", action="open"):
     path = os.path.abspath(path)
-    entries = []
-    try:
-        with open(dossiers_registry_path(), "r", encoding="utf-8") as fh:
-            saved = json.load(fh)
-        entries = saved.get("dossiers", []) if isinstance(saved, dict) else []
-    except (OSError, ValueError):
-        entries = []
+    entries = _read_registry()
     existing = next((e for e in entries if os.path.abspath(e.get("path", "")) == path), None)
     stamp = dt.datetime.now().isoformat(timespec="seconds")
     if existing is None:
         existing = {"path": path, "created": stamp}
         entries.append(existing)
+    # Rouvrir un dossier retire le fait reapparaitre : c'est un geste explicite.
+    existing.pop("hidden", None)
     if company:
         existing["company"] = company
     if action == "open":
         existing["last_opened"] = stamp
     else:
         existing.setdefault("last_opened", stamp)
-    try:
-        with open(dossiers_registry_path(), "w", encoding="utf-8") as fh:
-            json.dump({"version": 1, "dossiers": entries}, fh, ensure_ascii=False, indent=1)
-    except OSError:
-        pass
+    _write_registry(entries)
     return existing
 
 
 def forget_dossier(path):
+    """Retire un dossier de la liste sans toucher au fichier (reversible)."""
+    return set_dossier_hidden(path, True)
+
+
+def delete_dossier(path, delete_from_computer=True, permanently=False, reason=""):
+    """Supprime un dossier de la liste, et si demande, de l'ordinateur.
+
+    Sans ``delete_from_computer``, seul le fichier est retire de la liste : il
+    reste intact a son emplacement. Avec, il part dans la corbeille de Gestion
+    Plus (restaurable depuis l'ecran d'accueil) ; ``permanently`` l'efface
+    ensuite de la corbeille, donc de l'ordinateur. Le retour dit exactement ce
+    qui a ete fait, pour que l'ecran puisse l'annoncer sans supposer.
+    """
     path = os.path.abspath(path)
-    entries = []
+    company = dossier_display_name(path)
+    result = {
+        "path": path,
+        "company": company,
+        "removed_from_list": False,
+        "deleted_from_computer": False,
+        "permanently": False,
+        "trash_path": "",
+    }
+    if not delete_from_computer:
+        set_dossier_hidden(path, True)
+        result["removed_from_list"] = True
+        return result
+    row = trash_dossier(path, reason=reason)
+    result.update({
+        "company": _text(row.get("company")) or company,
+        "removed_from_list": True,
+        "deleted_from_computer": True,
+        "trash_path": row.get("trash_path") or "",
+    })
+    if permanently:
+        purge_dossier(result["trash_path"])
+        result["permanently"] = True
+    return result
+
+
+def set_dossier_hidden(path, hidden=True):
+    path = os.path.abspath(path)
+    entries = _read_registry()
+    existing = next((e for e in entries if os.path.abspath(e.get("path", "")) == path), None)
+    if existing is None:
+        existing = {"path": path, "created": dt.datetime.now().isoformat(timespec="seconds")}
+        entries.append(existing)
+    if hidden:
+        existing["hidden"] = True
+    else:
+        existing.pop("hidden", None)
+    _write_registry(entries)
+    return existing
+
+
+def drop_dossier_entry(path):
+    """Oublie completement une entree du registre (nettoyage, tests)."""
+    path = os.path.abspath(path)
+    entries = [e for e in _read_registry()
+               if os.path.abspath(e.get("path", "")) != path]
+    _write_registry(entries)
+
+
+def dossier_display_name(path):
+    header = _read_dossier_header(path) or {}
+    return (_text(header.get("company"))
+            or _text(os.path.splitext(os.path.basename(str(path or "")))[0])
+            or "Dossier")
+
+
+def _atomic_write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def rename_dossier(path, name):
+    """Renomme la societe du dossier (le nom figure sur les documents)."""
+    path = os.path.abspath(path)
+    name = _text(name).strip()
+    if not name:
+        raise DossierGuardError("Le nom du dossier ne peut pas etre vide.")
+    if len(name) > 120:
+        raise DossierGuardError("Le nom du dossier est trop long (120 caracteres au maximum).")
+    if not os.path.isfile(path) or _read_dossier_header(path) is None:
+        raise DossierGuardError("Ce dossier est introuvable ou n'est pas un dossier Gestion Plus valide.")
     try:
-        with open(dossiers_registry_path(), "r", encoding="utf-8") as fh:
-            saved = json.load(fh)
-        entries = saved.get("dossiers", []) if isinstance(saved, dict) else []
-    except (OSError, ValueError):
-        entries = []
-    entries = [e for e in entries if os.path.abspath(e.get("path", "")) != path]
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        settings = data.setdefault("settings", {})
+        company = settings.setdefault("company", {})
+        company["name"] = name
+        _atomic_write_json(path, data)
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        raise DossierGuardError(f"Le dossier n'a pas pu etre renomme : {exc}")
+    entries = _read_registry()
+    existing = next((e for e in entries if os.path.abspath(e.get("path", "")) == path), None)
+    if existing is not None:
+        existing["company"] = name
+        _write_registry(entries)
+    return name
+
+
+def trashed_dossiers():
+    """Dossiers presents dans la corbeille, du plus recent au plus ancien."""
+    result = []
+    for row in _read_trash_index():
+        path = row.get("trash_path")
+        if not path or not os.path.isfile(path):
+            continue
+        merged = dict(row)
+        merged["trash_path"] = os.path.abspath(path)
+        try:
+            merged["size"] = os.path.getsize(path)
+        except OSError:
+            pass
+        result.append(merged)
+    result.sort(key=lambda r: str(r.get("deleted_at") or ""), reverse=True)
+    return result
+
+
+def trash_dossier(path, reason=""):
+    """Deplace un dossier dans la corbeille (aucune suppression definitive).
+
+    Pare-feux : le fichier doit exister, etre un dossier Gestion Plus valide,
+    ne pas deja etre dans la corbeille. Le fichier est deplace, pas efface :
+    il reste restaurable depuis la corbeille de l'ecran d'accueil.
+    """
+    path = os.path.abspath(path)
+    trash = os.path.abspath(dossier_trash_dir())
+    parent = os.path.abspath(os.path.dirname(path))
+    if not path.lower().endswith(".json"):
+        raise DossierGuardError("Seul un fichier de dossier Gestion Plus (.json) peut etre mis a la corbeille.")
+    if parent == trash or parent.startswith(trash + os.sep):
+        raise DossierGuardError("Ce dossier est deja dans la corbeille.")
+    if not os.path.isfile(path):
+        raise DossierGuardError("Ce dossier n'existe plus sur le disque.")
+    header = _read_dossier_header(path)
+    if header is None:
+        raise DossierGuardError(
+            "Ce fichier n'est pas un dossier Gestion Plus valide : suppression refusee.")
+    company = _text(header.get("company")) or dossier_display_name(path)
     try:
-        with open(dossiers_registry_path(), "w", encoding="utf-8") as fh:
-            json.dump({"version": 1, "dossiers": entries}, fh, ensure_ascii=False, indent=1)
-    except OSError:
-        pass
+        os.makedirs(trash, exist_ok=True)
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        safe = "".join(c for c in company if c.isalnum() or c in "-_ ").strip().replace(" ", "-")
+        safe = safe[:60] or "dossier"
+        dest = os.path.join(trash, f"{safe}-{stamp}.json")
+        index = 2
+        while os.path.exists(dest):
+            dest = os.path.join(trash, f"{safe}-{stamp}-{index}.json")
+            index += 1
+        shutil.move(path, dest)
+    except OSError as exc:
+        raise DossierGuardError(f"Le dossier n'a pas pu etre deplace dans la corbeille : {exc}")
+    entries = [e for e in _read_registry()
+               if os.path.abspath(e.get("path", "")) != path]
+    _write_registry(entries)
+    row = {
+        "id": uuid.uuid4().hex,
+        "original_path": path,
+        "trash_path": os.path.abspath(dest),
+        "company": company,
+        "deleted_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "documents": int(header.get("documents") or 0),
+        "partners": int(header.get("partners") or 0),
+        "reason": _text(reason),
+    }
+    rows = _read_trash_index()
+    rows.append(row)
+    if not _write_trash_index(rows):
+        # Sans index la corbeille serait invisible : on remet le fichier en place.
+        try:
+            shutil.move(dest, path)
+        except OSError:
+            pass
+        raise DossierGuardError(
+            "La corbeille de Gestion Plus n'a pas pu etre mise a jour : suppression annulee.")
+    return row
+
+
+def restore_dossier(trash_path):
+    """Remet un dossier de la corbeille a son emplacement d'origine."""
+    trash_path = os.path.abspath(trash_path)
+    rows = _read_trash_index()
+    row = next((r for r in rows
+                if os.path.abspath(str(r.get("trash_path") or "")) == trash_path), None)
+    if row is None:
+        raise DossierGuardError("Ce dossier n'est pas (ou plus) dans la corbeille.")
+    if not os.path.isfile(trash_path):
+        raise DossierGuardError("Le fichier de la corbeille est introuvable.")
+    dest = os.path.abspath(str(row.get("original_path") or ""))
+    if not dest:
+        raise DossierGuardError("L'emplacement d'origine de ce dossier est inconnu.")
+    try:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if os.path.exists(dest):
+            base, ext = os.path.splitext(dest)
+            stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            dest = f"{base}-restaure-{stamp}{ext}"
+        shutil.move(trash_path, dest)
+    except OSError as exc:
+        raise DossierGuardError(f"Le dossier n'a pas pu etre restaure : {exc}")
+    rows = [r for r in rows
+            if os.path.abspath(str(r.get("trash_path") or "")) != trash_path]
+    _write_trash_index(rows)
+    register_dossier(dest, company=str(row.get("company") or ""), action="create")
+    return dest
+
+
+def purge_dossier(trash_path):
+    """Efface definitivement un dossier DEJA dans la corbeille."""
+    trash_path = os.path.abspath(trash_path)
+    trash = os.path.abspath(dossier_trash_dir())
+    parent = os.path.abspath(os.path.dirname(trash_path))
+    if not (parent == trash or parent.startswith(trash + os.sep)):
+        raise DossierGuardError(
+            "Seul un dossier deja place dans la corbeille peut etre efface definitivement.")
+    if not os.path.isfile(trash_path):
+        raise DossierGuardError("Ce dossier n'est plus dans la corbeille.")
+    rows = _read_trash_index()
+    row = next((r for r in rows
+                if os.path.abspath(str(r.get("trash_path") or "")) == trash_path), None)
+    try:
+        os.remove(trash_path)
+    except OSError as exc:
+        raise DossierGuardError(f"Le dossier n'a pas pu etre efface : {exc}")
+    rows = [r for r in rows
+            if os.path.abspath(str(r.get("trash_path") or "")) != trash_path]
+    _write_trash_index(rows)
+    original = os.path.abspath(str((row or {}).get("original_path") or ""))
+    if original and not os.path.isfile(original):
+        entries = [e for e in _read_registry()
+                   if os.path.abspath(str(e.get("path") or "")) != original]
+        _write_registry(entries)
+    return True
+
 
 
 def next_dossier_path(name):
@@ -4231,6 +4525,9 @@ class Dossier:
             "gridcraft_meta": {"version": 1},
             "deckcraft_decks": [],
             "deckcraft_meta": {"version": 1},
+            # Suite Plus : identité commune du dossier et liens vers les
+            # dossiers des autres logiciels (Projet Plus, Risk Plus, etc.).
+            "suite": {"code": "", "linked": [], "custom_softwares": []},
             "events": [],
             "counters": {},
         }
@@ -4325,6 +4622,17 @@ class Dossier:
         self.data.setdefault("wordcraft_meta", {"version": 1})
         self.data.setdefault("gridcraft_meta", {"version": 1})
         self.data.setdefault("deckcraft_meta", {"version": 1})
+        # Suite Plus : un dossier antérieur n'a pas encore de code commun ni
+        # de liens. On initialise sans inventer de code : il sera créé à la
+        # première ouverture de l'écran ou au premier lien.
+        suite = self.data.setdefault("suite", {})
+        if not isinstance(suite, dict):
+            suite = self.data["suite"] = {}
+        suite.setdefault("code", "")
+        if not isinstance(suite.get("linked"), list):
+            suite["linked"] = []
+        if not isinstance(suite.get("custom_softwares"), list):
+            suite["custom_softwares"] = []
         # Référentiel des familles d'articles : les dossiers antérieurs n'en
         # avaient pas. On crée les familles standard puis on reprend chaque nom
         # déjà présent sur un article, sans jamais changer son classement.
@@ -4429,6 +4737,13 @@ class Dossier:
                 line.setdefault("analytical_section_id", "")
                 line.setdefault("purchase_nature", "")
                 line.setdefault("purchase_account", "")
+                # Éco-contribution : les pièces déjà enregistrées gardent leur
+                # montant d'en-tête (import EBP, dossiers antérieurs). Seules
+                # les pièces créées après cette version le recalculent des
+                # lignes, ce qui évite tout double comptage à la relecture.
+                line.setdefault("ecotax_unit", 0.0)
+                line.setdefault("ecotax_ht", 0.0)
+            doc.setdefault("ecotax_from_lines", False)
             doc.setdefault("deposit_config", default_deposit_config())
             if not isinstance(doc.get("deposit_config"), dict):
                 doc["deposit_config"] = default_deposit_config()
@@ -6892,6 +7207,34 @@ class Dossier:
         return number
 
     # -- totaux ------------------------------------------------------------
+    def _line_ecotax_amount(self, doc, line, qty):
+        """Éco-contribution d'une ligne : unité de l'article x quantité.
+
+        Règles lues dans l'IL de l'original (EBP.Invoicing.Module 24.1) :
+        - TradeDocumentLineEntityBase.SetEcotaxIdFromItem 0x0601230A copie
+          l'éco-contribution unitaire de l'article sur la ligne ;
+        - l'éco-contribution n'est pas facturée sur un acompte
+          (TradeDocumentEntityBase.UpdateEcotaxesOnLines 0x06011FBD s'arrête
+          sur IDepositDocument) ni pour une territorialité Export (2),
+          Union européenne (3) ou Monaco (CanInvoiceEcotax 0x0601230F) ;
+        - une ligne dont l'article n'a pas d'éco-contribution est mise à zéro
+          (SetAllEcotaxesFromItem 0x0601230B).
+        """
+        if not doc:
+            return 0.0
+        if int(doc.get("type", 0) or 0) in (10, 11):
+            return 0.0
+        partner = self.partner(doc.get("partner_id"))
+        if not partner:
+            return 0.0
+        if _text(partner.get("territoriality")) in (
+                "Union européenne", "Export", "Monaco"):
+            return 0.0
+        unit = round_amount(line.get("ecotax_unit"))
+        if not unit:
+            return 0.0
+        return round_amount(unit * parse_number(qty))
+
     def recalc(self, doc):
         """Recalcule les totaux selon les règles relevées dans l'original.
 
@@ -6989,7 +7332,17 @@ class Dossier:
         finance_after_footer_raw = 0.0
 
         shipping = round_amount(doc.get("shipping_ht"))
-        ecotax = round_amount(doc.get("ecotax_ht"))
+        # Éco-contribution : deux régimes cohabitent.
+        # - pièces créées par cette version : la ligne porte l'unité reprise de
+        #   l'article et le montant est unité x quantité, agrégé par taux de TVA
+        #   (TradeDocumentEntityBase.SetEcotaxAmountsByVatRate 0x06012089) ;
+        # - pièces antérieures ou importées : le montant d'en-tête déjà
+        #   enregistré est seul utilisé, sans recalcul (drapeau à faux).
+        use_ecotax_lines = bool(doc.get("ecotax_from_lines"))
+        ecotax_in_total = bool(
+            self.settings.get("vat", {}).get("include_ecotax_in_total", True))
+        manual_ecotax = round_amount(doc.get("ecotax_ht"))
+        line_ecotax_raw = 0.0
 
         # 4) TVA par taux sur des bases non arrondies ; le taux est une
         #    donnée du dossier (Tax/Vat), jamais une constante du programme.
@@ -7055,6 +7408,15 @@ class Dossier:
             group["footer_discount_raw"] += info["amount"] - net_raw
             group["line_discount_raw"] += line.get("line_discount_amount", 0.0)
             group["financial_raw"] += line_finance
+            # Éco-contribution de la ligne : unité x quantité, jamais remisée,
+            # portée dans le groupe de TVA de son propre taux.
+            line_ecotax = (self._line_ecotax_amount(doc, line, info["qty"])
+                           if use_ecotax_lines else 0.0)
+            line["ecotax_ht"] = line_ecotax
+            line_ecotax_raw += line_ecotax
+            if line_ecotax and ecotax_in_total:
+                group["base_raw"] += line_ecotax
+                group["base_before_raw"] += line_ecotax
 
         ship_rate = parse_number(doc.get("shipping_vat_rate",
                                          self.settings["sales"].get("shipping_vat_rate", 20)))
@@ -7067,7 +7429,16 @@ class Dossier:
             })
             vat_groups[key]["base_raw"] += shipping
             vat_groups[key]["base_before_raw"] += shipping
-        if ecotax:
+        if use_ecotax_lines:
+            ecotax = round_amount(line_ecotax_raw)
+            # Le champ d'en-tête reste le montant de la pièce, comme
+            # SaleDocument.EcotaxAmountVatExcluded ; il suit les lignes.
+            doc["ecotax_ht"] = ecotax
+        else:
+            ecotax = manual_ecotax
+        # Éco-contribution d'en-tête (pièce importée) : un seul taux, comme
+        # avant. Les pièces calculées ligne à ligne passent par leur groupe.
+        if ecotax and not use_ecotax_lines and ecotax_in_total:
             eco_rate = parse_number(doc.get("ecotax_vat_rate", 20.0))
             key = f"{eco_rate:.1f}"
             vat_groups.setdefault(key, {
@@ -7091,7 +7462,8 @@ class Dossier:
             group.pop("base_before_raw", None)
         vat = round_amount(sum(g["vat"] for g in vat_groups.values()))
         financial_discount = round_amount(max(0.0, finance_after_footer_raw * financial_rate / 100.0))
-        amount_ht = round_amount(net_after_footer_raw + shipping + ecotax)
+        amount_ht = round_amount(
+            net_after_footer_raw + shipping + (ecotax if ecotax_in_total else 0.0))
         amount_ttc = round_amount(amount_ht + vat)
         line_discount_total = round_amount(max(0.0, gross_base_raw - subtotal_raw))
         total_discount = round_amount(line_discount_total + footer_discount)
@@ -8326,7 +8698,12 @@ class Dossier:
         """
         address = str(url or "").strip()
         if address.lower().startswith("webcal://"):
-            address = "https://" + address[9:]
+            rest = address[9:]
+            host = rest.split("/", 1)[0].split(":", 1)[0].strip("[]").lower()
+            # L'abonnement local de Gestion Plus est servi en HTTP ; les
+            # agendas publiés (Google, iCloud, Outlook) restent en HTTPS.
+            scheme = "http" if host in ("127.0.0.1", "localhost", "::1") else "https"
+            address = scheme + "://" + rest
         if not address.lower().startswith(("http://", "https://")):
             return {"events": 0, "updated": 0, "created": 0, "unchanged": 0,
                     "skipped": 0, "locked": 0, "notes": [],
@@ -8365,15 +8742,22 @@ class Dossier:
             raise ValueError("Choisissez un dossier de synchronisation.")
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, calendar_sync.CALENDAR_FILE)
+        legacy = os.path.join(folder, calendar_sync.LEGACY_CALENDAR_FILE)
         report = {"events": 0, "updated": 0, "created": 0, "unchanged": 0,
                   "skipped": 0, "locked": 0, "errors": [], "notes": [],
                   "calendar_name": "", "read_existing": False}
-        if os.path.exists(path):
-            report = self.planning_import_file(path)
+        # Un dossier synchronisé avec l'ancien nom « compta-plus » est repris
+        # une fois : on lit l'ancien fichier, puis on écrit le nouveau nom.
+        source = path if os.path.exists(path) else (
+            legacy if os.path.exists(legacy) else None)
+        if source is not None:
+            report = self.planning_import_file(source)
             report["read_existing"] = True
+            if source != path:
+                report["migrated_from"] = os.path.basename(source)
             try:
-                shutil.copy2(path, path + ".bak")
-                report["backup"] = path + ".bak"
+                shutil.copy2(source, source + ".bak")
+                report["backup"] = source + ".bak"
             except OSError:
                 pass
         ics = self.planning_export_ics()
@@ -8393,6 +8777,14 @@ class Dossier:
             raise
         report["path"] = path
         report["written"] = True
+        # Un abonnement encore branché sur l'ancien nom continue de recevoir
+        # les mêmes créneaux ; le nouveau fichier reste la référence.
+        if os.path.exists(legacy) and not os.path.islink(legacy):
+            try:
+                shutil.copy2(path, legacy)
+                report["legacy_updated"] = True
+            except OSError:
+                pass
         info = dict(self.data.get("calendar_sync") or {})
         info.update({
             "folder": folder,
@@ -9459,6 +9851,13 @@ class Dossier:
                                         if partner and flow == "sale"
                                         and doc_type not in (9, 10, 11, 25, 26) else 0.0),
             "shipping_ht": 0.0, "shipping_vat_rate": 20.0, "ecotax_ht": 0.0,
+            # Une pièce créée ici calcule son éco-contribution depuis les
+            # lignes (voir Dossier._line_ecotax_amount). Les pièces reprises
+            # d'un dossier antérieur ou d'un import gardent le montant déjà
+            # porté par l'en-tête : _upgrade pose alors le drapeau à faux.
+            # Le jeu de démonstration est figé (montants d'en-tête) pour ne
+            # pas modifier rétroactivement ses totaux et ses échéances.
+            "ecotax_from_lines": not self._seeding,
             "notes": "", "reference": "", "origin_type": 0, "origin_number": "", "origin_id": "",
             "origin_chain": [],
             "analytical_section_id": "",
@@ -9612,6 +10011,14 @@ class Dossier:
                               if item_is_assembly(item) else 0.0)
         line["exclude_footer"] = bool(item.get("exclude_discount", False))
         line["exclude_finance"] = bool(item.get("exclude_financial", False))
+        # L'éco-contribution de la ligne suit sa fiche article tant qu'elle
+        # n'a pas été fixée à la main sur la pièce (même logique que le prix).
+        old_eco = round_amount(previous.get("ecotax"))
+        new_eco = round_amount(item.get("ecotax"))
+        current_eco = round_amount(line.get("ecotax_unit"))
+        if (force_prices or abs(current_eco - old_eco) < 0.000001
+                or abs(current_eco - new_eco) < 0.000001):
+            line["ecotax_unit"] = new_eco
 
     def _refresh_documents_from_partner(self, partner_id, previous=None):
         """Met à jour les pièces d'un tiers après l'enregistrement de sa fiche.
@@ -9783,6 +10190,11 @@ class Dossier:
             "exclude_finance": bool(it.get("exclude_financial", False)) if it else False,
             "cost": item_unit_cost(it) if it else 0.0,
             "labor_unit": round2(labor_unit), "labor_ht": 0.0,
+            # Éco-contribution : l'unité est reprise de la fiche article
+            # (TradeDocumentLineEntityBase.SetEcotaxIdFromItem, 0x0601230A)
+            # puis multipliée par la quantité à chaque recalcul.
+            "ecotax_unit": round_amount(it.get("ecotax")) if it else 0.0,
+            "ecotax_ht": 0.0,
             # Section analytique par défaut de l'article : elle est reprise
             # sur la ligne si le document n'impose pas sa propre section.
             "analytical_section_id": (it.get("analytical_section_id", "") if it else ""),
@@ -9844,6 +10256,10 @@ class Dossier:
                     if it and not values.get("caption"):
                         line["caption"] = it.get("caption", "")
                         line["unit"] = it.get("unit", "U")
+                    if it and values.get("item_id"):
+                        # Changer d'article recharge son éco-contribution
+                        # unitaire, comme l'original au chargement de l'article.
+                        line["ecotax_unit"] = round_amount(it.get("ecotax"))
                 break
         self.recalc(doc)
         self.save()
@@ -10783,6 +11199,10 @@ class Dossier:
             "discount_rate": src.get("discount_rate", 0), "financial_discount_rate": src.get("financial_discount_rate", 0),
             "shipping_ht": src.get("shipping_ht", 0), "shipping_vat_rate": src.get("shipping_vat_rate", 20),
             "ecotax_ht": src.get("ecotax_ht", 0), "notes": src.get("notes", ""), "reference": src.get("reference", ""),
+            # Une pièce engendrée suit le mode de calcul de sa pièce d'origine :
+            # une pièce historique (en-tête seul) ne se met pas à recalculer
+            # l'éco-contribution de ses lignes par surprise.
+            "ecotax_from_lines": bool(src.get("ecotax_from_lines")),
             "template": src.get("template", ""),
             "analytical_section_id": src.get("analytical_section_id", ""),
             "origin_type": typ, "origin_number": src.get("number", ""), "origin_id": src["id"],
@@ -11245,6 +11665,7 @@ class Dossier:
         doc["shipping_ht"] = round_amount(parse_number(parent.get("shipping_ht")) * frac)
         doc["shipping_vat_rate"] = parent.get("shipping_vat_rate", 20)
         doc["ecotax_ht"] = round_amount(parse_number(parent.get("ecotax_ht")) * frac)
+        doc["ecotax_from_lines"] = bool(parent.get("ecotax_from_lines"))
         due = parse_date(parent.get("due_date"))
         if not due:
             due = payment_term_due_date(day, payment_term_for_document(parent, partner))
@@ -11437,6 +11858,10 @@ class Dossier:
         credit["financial_discount_rate"] = 0
         credit["shipping_ht"] = 0
         credit["ecotax_ht"] = 0
+        # L'avoir reprend le mode de la facture : une facture récente (calcul
+        # par lignes) crédite l'éco-contribution, une facture historique garde
+        # son montant d'en-tête.
+        credit["ecotax_from_lines"] = bool(invoice.get("ecotax_from_lines"))
         credit["do_not_create_movement"] = False
         credit["credit_mode"] = mode
         credit["credit_reason"] = (reason or "").strip()
@@ -13931,6 +14356,344 @@ class Dossier:
         self.add_line_to_doc(did, "ART009", qty=1, save=False)
         self.recalc(self.doc(did))
         self.add_history(d, "Import OCR", "Document déposé dans le portail des dépenses")
+
+    # -- Suite Plus : dossiers liés entre les logiciels ---------------------
+    def suite_data(self):
+        """Bloc « suite » du dossier, toujours complet et réparable."""
+        suite = self.data.get("suite")
+        if not isinstance(suite, dict):
+            suite = {}
+            self.data["suite"] = suite
+        suite["code"] = suite_plus.normalise_code(suite.get("code"))
+        if not isinstance(suite.get("linked"), list):
+            suite["linked"] = []
+        if not isinstance(suite.get("custom_softwares"), list):
+            suite["custom_softwares"] = []
+        return suite
+
+    def suite_code(self):
+        """Code commun du dossier, créé une seule fois puis stable."""
+        suite = self.suite_data()
+        code = suite_plus.normalise_code(suite.get("code"))
+        if not code:
+            code = suite_plus.generate_code(self.company.get("name"))
+            suite["code"] = code
+            self.log("Code de dossier Suite Plus créé", code)
+            self.save()
+        else:
+            suite["code"] = code
+        return code
+
+    def suite_software_options(self):
+        """Les logiciels proposés : ceux de la suite, plus les noms libres."""
+        options = [dict(row) for row in suite_plus.SOFTWARES]
+        known = {row["key"] for row in options}
+        for index, name in enumerate(self.suite_data().get("custom_softwares") or []):
+            label = str(name or "").strip()
+            if not label:
+                continue
+            key = "custom-" + re.sub(r"[^a-z0-9]+", "-", suite_plus.ascii_text(label).lower()).strip("-")
+            if key in known:
+                continue
+            options.append({"key": key, "label": label, "family": "Logiciel de la suite",
+                            "color": "#847C9C", "custom": label})
+            known.add(key)
+        return options
+
+    def ensure_suite_marker(self):
+        """Écrit la carte commune à côté du dossier courant.
+
+        Un dossier de démonstration ou un test sans sauvegarde n'écrit rien :
+        la carte ne doit apparaître qu'à côté d'un vrai dossier.
+        """
+        if self.demo or not self.autosave:
+            return False, ""
+        code = self.suite_code()
+        payload = suite_plus.build_marker(
+            code, label=self.company.get("name"), company=self.company.get("name"),
+            software_name=APP_NAME, software_key="gestion", dossier_path=self.path)
+        try:
+            target = suite_plus.write_marker(self.path, payload)
+        except OSError:
+            return False, ""
+        return True, target
+
+    def set_suite_code(self, value, cascade=True):
+        """Change le code commun et met à jour les cartes des dossiers liés."""
+        code = suite_plus.normalise_code(value)
+        if not suite_plus.valid_code(code):
+            return False, ("Choisissez un code de 3 à 40 caractères : lettres, "
+                           "chiffres et tirets.")
+        suite = self.suite_data()
+        old = suite_plus.normalise_code(suite.get("code"))
+        if code == old:
+            return True, f"Le code du dossier reste {code}."
+        suite["code"] = code
+        updated = 0
+        for link in suite["linked"]:
+            if not isinstance(link, dict):
+                continue
+            link["code"] = code
+            try:
+                self._write_suite_marker(link, code)
+                updated += 1
+            except (OSError, TypeError):
+                pass
+        self.log("Code de dossier Suite Plus changé",
+                 f"{old or '(aucun)'} → {code} · {updated} carte(s) mise(s) à jour", code)
+        self.save()
+        try:
+            self.ensure_suite_marker()
+        except (OSError, TypeError):
+            pass
+        return True, (f"Code {code} enregistré"
+                      + (f" · {updated} dossier(s) lié(s) mis à jour." if updated else "."))
+
+    def _write_suite_marker(self, link, code):
+        """Met à jour la carte d'un dossier lié en gardant son identité."""
+        path = str(link.get("path") or "")
+        if not path or not os.path.exists(path):
+            raise OSError("Le dossier lié est introuvable.")
+        info = suite_plus.dossier_info(path)
+        old = info.get("marker") or {}
+        payload = suite_plus.build_marker(
+            code,
+            label=old.get("label") or self.company.get("name"),
+            company=old.get("company") or self.company.get("name"),
+            software_name=old.get("software") or suite_plus.software_label(
+                link.get("software"), link.get("custom", "")),
+            software_key=old.get("software_key") or link.get("software", ""),
+            dossier_path=path)
+        return suite_plus.write_marker(path, payload)
+
+    def suite_link(self, link_id):
+        for link in self.suite_data()["linked"]:
+            if isinstance(link, dict) and link.get("id") == link_id:
+                return link
+        return None
+
+    def link_suite_dossier(self, software_key, path, label="", custom_software="",
+                           share_partners=True, adopt_code=False):
+        """Lie le dossier courant à un dossier d'un autre logiciel de la suite."""
+        software_key = str(software_key or "other")
+        custom = str(custom_software or "").strip()
+        if software_key.startswith("custom-"):
+            custom = custom or suite_plus.software_label(software_key)
+            software_key = "other"
+        if not suite_plus.is_known_software(software_key):
+            software_key = "other"
+        if software_key == "other":
+            if not custom:
+                return False, "Indiquez le nom du logiciel à relier.", None
+            suite = self.suite_data()
+            known = {str(name).casefold() for name in suite.get("custom_softwares") or []}
+            if custom.casefold() not in known:
+                suite["custom_softwares"].append(custom)
+        path = str(path or "").strip().strip('"')
+        if not path:
+            return False, "Choisissez le dossier de l'autre logiciel.", None
+        path = os.path.abspath(os.path.expanduser(path))
+        if not os.path.exists(path):
+            return False, "Ce dossier est introuvable. Vérifiez le chemin choisi.", None
+        lower = path.replace("\\", "/").lower()
+        name = lower.rsplit("/", 1)[-1]
+        is_suite_file = (name.endswith(".suite.json")
+                         or name == "dossier-suite.json"
+                         or ".partage-" in name
+                         or (name.startswith("partage-") and name.endswith(".json")))
+        if is_suite_file:
+            return False, ("Ce fichier est une carte ou un partage de la suite, "
+                           "pas un dossier. Choisissez le dossier lui-même."), None
+        if suite_plus.same_path(path, self.path):
+            return False, "C'est le dossier Gestion Plus en cours : aucun lien nécessaire.", None
+        suite = self.suite_data()
+        for link in suite["linked"]:
+            if isinstance(link, dict) and suite_plus.same_path(link.get("path", ""), path):
+                return False, "Ce dossier est déjà lié.", link
+        info = suite_plus.dossier_info(path)
+        code = self.suite_code()
+        marker_code = (info.get("marker") or {}).get("code") or ""
+        marker_code = suite_plus.normalise_code(marker_code)
+        if marker_code and marker_code != code:
+            if not adopt_code:
+                return False, (
+                    f"Le dossier choisi porte déjà le code {marker_code}. "
+                    "Adoptez ce code commun pour relier les deux dossiers, ou "
+                    "choisissez un autre dossier."), {
+                        "code_conflict": marker_code, "path": path,
+                        "label": info.get("label") or os.path.basename(path)}
+            ok, message = self.set_suite_code(marker_code, cascade=True)
+            if not ok:
+                return False, message, None
+            code = marker_code
+        software_label = suite_plus.software_label(software_key, custom)
+        title = str(label or "").strip() or info.get("label") or software_label
+        link = {
+            "id": suite_plus.new_link_id(),
+            "software": software_key,
+            "software_label": software_label,
+            "custom": custom,
+            "label": title,
+            "company": info.get("company") or "",
+            "path": path,
+            "kind": "folder" if info.get("is_dir") else "file",
+            "code": code,
+            "share_partners": bool(share_partners),
+            "linked_at": suite_plus.now_text(),
+            "last_sync": "",
+            "last_status": "",
+            "imported": 0,
+            "shared": 0,
+            "marker_path": info.get("marker_path") or suite_plus.marker_path(path),
+        }
+        suite["linked"].append(link)
+        self.log("Dossier Suite Plus lié",
+                 f"{software_label} · {title} · {path}", link["id"])
+        try:
+            self.ensure_suite_marker()
+        except (OSError, TypeError):
+            pass
+        self.save()
+        ok, message, _ = self.sync_suite_link(link["id"])
+        return True, message, link
+
+    def suite_link_rows(self):
+        """Les liens avec leur état recalculé à l'instant."""
+        current = self.suite_code()
+        rows = []
+        for link in self.suite_data()["linked"]:
+            if not isinstance(link, dict):
+                continue
+            info = suite_plus.dossier_info(link.get("path", ""))
+            status, status_label = suite_plus.link_status(link, info, current)
+            rows.append({
+                "id": link.get("id", ""),
+                "software": link.get("software", "other"),
+                "software_label": suite_plus.software_label(
+                    link.get("software", "other"), link.get("custom", "")),
+                "software_family": suite_plus.software_family(
+                    link.get("software", "other"), link.get("custom", "")),
+                "label": link.get("label") or info.get("label") or "",
+                "company": info.get("company") or link.get("company") or "",
+                "path": link.get("path", ""),
+                "kind": "folder" if info.get("is_dir") else link.get("kind", "file"),
+                "code": current,
+                "marker_code": (info.get("marker") or {}).get("code", ""),
+                "status": status,
+                "status_label": status_label,
+                "exists": bool(info.get("exists")),
+                "partners": info.get("partners", 0),
+                "documents": info.get("documents", 0),
+                "projects": info.get("projects", 0),
+                "risks": info.get("risks", 0),
+                "share_partners": bool(link.get("share_partners", True)),
+                "last_sync": link.get("last_sync", ""),
+                "last_sync_text": suite_plus.format_datetime(link.get("last_sync", "")),
+                "imported": int(link.get("imported") or 0),
+                "shared": int(link.get("shared") or 0),
+                "linked_at": link.get("linked_at", ""),
+                "marker_path": info.get("marker_path") or suite_plus.marker_path(
+                    link.get("path", "")),
+            })
+        order = {row["key"]: index for index, row in enumerate(suite_plus.SOFTWARES)}
+        rows.sort(key=lambda row: (order.get(row["software"], 90),
+                                   str(row["label"]).casefold()))
+        return rows
+
+    def sync_suite_link(self, link_id):
+        """Écrit la carte et le partage, puis reprend les fiches absentes."""
+        link = self.suite_link(link_id)
+        if not link:
+            return False, "Ce dossier lié n'existe plus.", None
+        path = str(link.get("path") or "")
+        info = suite_plus.dossier_info(path)
+        if not info.get("exists"):
+            link["last_status"] = "missing"
+            link["last_sync"] = suite_plus.now_text()
+            self.save()
+            return False, (f"Le dossier {path} est introuvable. "
+                           "Rebranchez le disque ou déliez-le."), None
+        code = self.suite_code()
+        try:
+            self._write_suite_marker(link, code)
+        except OSError as exc:
+            link["last_status"] = "unreadable"
+            self.save()
+            return False, f"La carte du dossier n'a pas pu être écrite : {exc}", None
+        shared = 0
+        added = 0
+        skipped = 0
+        if link.get("share_partners", True):
+            shared_rows = suite_plus.shared_partners(self.partners)
+            try:
+                suite_plus.write_partage(
+                    path, suite_plus.build_partage(code, self.company.get("name"),
+                                                   self.partners),
+                    software_key="gestion")
+                shared = len(shared_rows)
+            except OSError:
+                shared = 0
+            incoming = []
+            for partage in suite_plus.read_other_partages(path, code, "gestion"):
+                incoming.extend(partage.get("partners") or [])
+            if not incoming:
+                incoming = suite_plus.read_partners_from_dossier(path)
+            additions, skipped = suite_plus.merge_partners(self.partners, incoming)
+            for row in additions:
+                row["id"] = suite_plus.unique_partner_id(
+                    self.partners, link.get("software", ""))
+                ok, _msg, _pid = self.save_partner(row)
+                if ok:
+                    added += 1
+        link["code"] = code
+        link["company"] = info.get("company") or link.get("company") or ""
+        link["last_sync"] = suite_plus.now_text()
+        link["last_status"] = "linked"
+        link["imported"] = added
+        link["shared"] = shared
+        self.log("Dossier Suite Plus synchronisé",
+                 f"{link.get('software_label', '')} · {link.get('label', '')} · "
+                 f"{added} fiche(s) reprise(s), {shared} partagée(s)", link.get("id", ""))
+        self.save()
+        parts = ["Dossier synchronisé"]
+        if added:
+            parts.append(f"{added} fiche(s) reprise(s)")
+        if shared:
+            parts.append(f"{shared} fiche(s) partagée(s)")
+        if skipped:
+            parts.append(f"{skipped} déjà présente(s)")
+        return True, " · ".join(parts) + ".", link
+
+    def sync_all_suite_links(self):
+        links = [link.get("id") for link in self.suite_data()["linked"]
+                 if isinstance(link, dict) and link.get("id")]
+        if not links:
+            return False, "Aucun dossier lié pour le moment.", 0
+        done = 0
+        added = 0
+        for link_id in links:
+            ok, _message, link = self.sync_suite_link(link_id)
+            if ok:
+                done += 1
+                added += int((link or {}).get("imported") or 0)
+        message = f"{done} dossier(s) synchronisé(s)"
+        if added:
+            message += f" · {added} fiche(s) reprise(s)"
+        return done == len(links), message + ".", done
+
+    def unlink_suite_dossier(self, link_id):
+        link = self.suite_link(link_id)
+        if not link:
+            return False, "Ce dossier lié n'existe plus."
+        self.suite_data()["linked"] = [
+            row for row in self.suite_data()["linked"]
+            if not (isinstance(row, dict) and row.get("id") == link_id)]
+        self.log("Dossier Suite Plus délié",
+                 f"{link.get('software_label', '')} · {link.get('label', '')}",
+                 link_id)
+        self.save()
+        return True, (f"{link.get('label') or 'Le dossier'} n'est plus lié. "
+                      "Sa carte et ses fichiers restent intacts sur le disque.")
 
 
 def create_demo(path=None):

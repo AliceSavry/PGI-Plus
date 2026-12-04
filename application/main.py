@@ -32,6 +32,7 @@ import calendar_sync
 import ebp_compat
 import model
 import pdp
+import suite_plus
 import doc_design
 from model import number_fr, parse_number, qty_text
 
@@ -2116,15 +2117,21 @@ def run_self_test(path):
             passed = bool(
                 abs(net_on - 1.23457) < 1e-9
                 and abs(net_off - high_price) < 1e-9
-                and abs(amount_on - 1234.570) < 1e-6
-                and abs(amount_off - 1234.565) < 1e-6
+                # ART001 porte une éco-contribution de 12,50 € l'unité, versée
+                # à part dans le total : on la retire pour ne mesurer que le
+                # prix net arrondi.
+                and abs(amount_on - parse_number(rounded.get("ecotax")) - 1234.570) < 1e-6
+                and abs(amount_off - parse_number(full.get("ecotax")) - 1234.565) < 1e-6
                 and transfer_defaults)
             steps.append({"step": "round-net-price", "passed": passed,
                           "detail": (f"prix {number_fr(high_price, 8)} × 1 000 : arrondi net "
-                                     f"{number_fr(net_on, 5)} → {model.money(amount_on)} ; "
+                                     f"{number_fr(net_on, 5)} → {model.money(amount_on - parse_number(rounded.get('ecotax')))} "
+                                     f"hors éco-contribution {model.money(parse_number(rounded.get('ecotax')))} ; "
                                      f"pleine précision {number_fr(net_off, 8)} → "
-                                     f"{model.money(amount_off)} ; transfert ouvert/fermé "
-                                     f"par défaut : {'non/non' if transfer_defaults else 'non conforme'}.")})
+                                     f"{model.money(amount_off - parse_number(full.get('ecotax')))} "
+                                     f"hors {model.money(parse_number(full.get('ecotax')))} ; "
+                                     f"transfert ouvert/fermé par défaut : "
+                                     f"{'non/non' if transfer_defaults else 'non conforme'}.")})
         except Exception as exc:
             steps.append({"step": "round-net-price", "passed": False,
                           "detail": f"arrondi du prix net impossible : {exc}"})
@@ -2198,7 +2205,7 @@ def run_self_test(path):
                      if os.path.abspath(d.get("path", "")) == os.path.abspath(blank_path)]
             blank.save()
             ok = bool(known and known[0].get("company") == "Dossier Test")
-            model.forget_dossier(blank_path)
+            model.drop_dossier_entry(blank_path)
             try:
                 os.remove(blank_path)
             except OSError:
@@ -2209,6 +2216,94 @@ def run_self_test(path):
         except Exception as exc:
             steps.append({"step": "dossier", "passed": False,
                           "detail": f"choix du dossier impossible : {exc}"})
+        # 11 bis) gestion des dossiers : renommer, retirer, corbeille et pare-feux
+        manage_path = None
+        try:
+            manage_path = model.next_dossier_path("Dossier test gestion")
+            model.Dossier.create_blank(manage_path, company={"name": "Dossier Test Gestion"})
+            model.register_dossier(manage_path, company="Dossier Test Gestion", action="create")
+
+            def listed(target):
+                path = os.path.abspath(target)
+                return next((d for d in model.known_dossiers()
+                             if os.path.abspath(d.get("path", "")) == path), None)
+
+            model.rename_dossier(manage_path, "Dossier Renomme")
+            rename_ok = (listed(manage_path) or {}).get("company") == "Dossier Renomme"
+            model.set_dossier_hidden(manage_path, True)
+            hidden_ok = listed(manage_path) is None
+            model.set_dossier_hidden(manage_path, False)
+            back_ok = listed(manage_path) is not None
+            trashed = model.trash_dossier(manage_path)
+            trash_ok = (not os.path.isfile(manage_path)
+                        and listed(manage_path) is None
+                        and any(t.get("trash_path") == trashed["trash_path"]
+                                for t in model.trashed_dossiers()))
+            guard_trash = False
+            try:
+                model.trash_dossier(model.dossiers_registry_path())
+            except model.DossierGuardError:
+                guard_trash = True
+            restored = model.restore_dossier(trashed["trash_path"])
+            restore_ok = (os.path.isfile(restored) and listed(restored) is not None
+                          and not any(t.get("trash_path") == trashed["trash_path"]
+                                      for t in model.trashed_dossiers()))
+            # Le choix demande par la personne : retirer de la liste sans
+            # toucher au fichier, ou le supprimer aussi de l'ordinateur.
+            removed = model.delete_dossier(restored, delete_from_computer=False)
+            keep_ok = (os.path.isfile(restored) and listed(restored) is None
+                       and removed.get("removed_from_list")
+                       and not removed.get("deleted_from_computer"))
+            model.set_dossier_hidden(restored, False)
+            choice = model.delete_dossier(restored, delete_from_computer=True)
+            computer_ok = (not os.path.isfile(restored) and listed(restored) is None
+                           and choice.get("deleted_from_computer")
+                           and any(t.get("trash_path") == choice.get("trash_path")
+                                   for t in model.trashed_dossiers()))
+            restored2 = model.restore_dossier(choice["trash_path"])
+            guard_purge = False
+            try:
+                model.purge_dossier(restored2)
+            except model.DossierGuardError:
+                guard_purge = True
+            final = model.delete_dossier(restored2, delete_from_computer=True,
+                                         permanently=True)
+            purge_ok = (not os.path.isfile(restored2) and listed(restored2) is None
+                        and final.get("permanently")
+                        and not any(t.get("trash_path") == final.get("trash_path")
+                                    for t in model.trashed_dossiers()))
+            ok = all((rename_ok, hidden_ok, back_ok, trash_ok, restore_ok,
+                      keep_ok, computer_ok, purge_ok, guard_trash, guard_purge))
+            steps.append({
+                "step": "dossier-management", "passed": ok,
+                "detail": (f"renommer {rename_ok} · retirer {hidden_ok} · remettre {back_ok} · "
+                           f"corbeille {trash_ok} · restaurer {restore_ok} · "
+                           f"garder le fichier {keep_ok} · supprimer de l'ordinateur "
+                           f"{computer_ok} · effacer définitivement {purge_ok} · "
+                           f"pare-feux {guard_trash}/{guard_purge}"),
+            })
+        except Exception as exc:
+            steps.append({"step": "dossier-management", "passed": False,
+                          "detail": f"gestion des dossiers impossible : {exc}"})
+        finally:
+            if manage_path:
+                try:
+                    model.drop_dossier_entry(manage_path)
+                except Exception:
+                    pass
+                try:
+                    if os.path.isfile(manage_path):
+                        os.remove(manage_path)
+                except OSError:
+                    pass
+                # Un echec en cours de route peut laisser une copie en corbeille.
+                try:
+                    for row in model.trashed_dossiers():
+                        if os.path.abspath(str(row.get("original_path") or "")) == \
+                                os.path.abspath(manage_path):
+                            model.purge_dossier(row.get("trash_path"))
+                except Exception:
+                    pass
         # 7) compatibilité avec une sauvegarde texte EBP
         try:
             compat = model.Dossier(demo=True, autosave=False)
@@ -2401,7 +2496,12 @@ def run_self_test(path):
             entries = dossier.analytical_entries(
                 dt.date(model.today().year - 1, 1, 1), model.today())
             hits = [e for e in entries if e.get("doc_id") == alloc_doc_id]
-            total = model.round_amount(sum(e.get("ht", 0) for e in hits))
+            # Le port et l'éco-contribution sont rattachés à la section du
+            # document, pas à la ventilation de la ligne : on ne mesure ici que
+            # les deux sections choisies pour la ligne.
+            total = model.round_amount(sum(
+                e.get("ht", 0) for e in hits
+                if e.get("section_id") in (section_id, other_section)))
             used_sections = {e.get("section_id") for e in hits}
             passed = bool(ok_axis and ok_sec and ok_alloc
                           and abs(total - amount) < 0.01
@@ -4648,7 +4748,7 @@ def run_self_test(path):
             sync_dir = os.path.join(model.data_dir(), "_selftest_calendar_sync")
             shutil.rmtree(sync_dir, ignore_errors=True)
             sync_report = dossier.planning_sync_folder(sync_dir)
-            sync_path = os.path.join(sync_dir, "compta-plus-planning.ics")
+            sync_path = os.path.join(sync_dir, calendar_sync.CALENDAR_FILE)
             sync_ok = bool(
                 sync_report.get("written") and os.path.exists(sync_path)
                 and "BEGIN:VCALENDAR" in open(sync_path, encoding="utf-8").read())
@@ -4667,6 +4767,10 @@ def run_self_test(path):
                 and synced_slot.get("start") == "15:00"
                 and synced_slot.get("end") == "16:00")
             dialog = app.open_calendar_sync_dialog()
+            root.update()
+            # Le test complet tourne racine retirée ; pour mesurer un vrai
+            # évènement de molette, la fenêtre doit être affichée un instant.
+            root.deiconify()
             root.update()
             actions = getattr(dialog, "_compta_calendar_actions", {})
             dialog_ok = bool(
@@ -4772,6 +4876,8 @@ def run_self_test(path):
             finally:
                 feed.stop()
             app._close_calendar_dialog(dialog)
+            root.withdraw()
+            root.update()
             previous_dossier = app.dossier
             app.dossier = dossier
             form = app.open_planning_slot_form(probe_id)
@@ -6367,6 +6473,173 @@ def run_self_test(path):
         steps.append({"step": "reminder-rule", "passed": False,
                       "detail": f"règle de relance impossible : {exc}"})
     try:
+        # Suite Plus : le même dossier relié à Projet Plus puis Risk Plus,
+        # avec carte commune, partage des tiers et changement de code.
+        root_dir = os.path.abspath(os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "_selftest_tmp", "suite-links"))
+        shutil.rmtree(root_dir, ignore_errors=True)
+        os.makedirs(root_dir, exist_ok=True)
+        linked = model.Dossier(path=os.path.join(root_dir, "gestion.json"),
+                               demo=True, autosave=False)
+        linked.partners.append({"id": "SUITE-C1", "name": "Client Suite",
+                                "kind": "customer", "city": "Nantes"})
+        code = linked.suite_code()
+        projet_dir = os.path.join(root_dir, "Projet Plus")
+        os.makedirs(projet_dir, exist_ok=True)
+        with open(os.path.join(projet_dir, "dossier.json"), "w", encoding="utf-8") as fh:
+            json.dump({"app": "Projet Plus",
+                       "settings": {"company": {"name": linked.company.get("name")}},
+                       "partners": [{"id": "PRJ-C1", "name": "Client Projet",
+                                     "kind": "customer", "city": "Rennes"}],
+                       "projects": [{"id": "P1"}, {"id": "P2"}]}, fh)
+        ok_projet, _msg_projet, _link_projet = linked.link_suite_dossier(
+            "projet", projet_dir, label="Projet 2027")
+        marker_projet = suite_plus.read_marker(projet_dir) or {}
+        risk_dir = os.path.join(root_dir, "Risk Plus")
+        os.makedirs(risk_dir, exist_ok=True)
+        with open(os.path.join(risk_dir, "partage-risk.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"format": suite_plus.PARTAGE_FORMAT, "version": 1,
+                       "code": code, "software": "Risk Plus",
+                       "partners": [{"id": "RSK-C1", "name": "Client Risque",
+                                     "kind": "customer"}]}, fh)
+        ok_risk, _msg_risk, link_risk = linked.link_suite_dossier("risk", risk_dir)
+        # Une carte n'est pas un dossier : la choisir comme cible doit être refusé.
+        ok_carte, _msg_carte, _ = linked.link_suite_dossier(
+            "projet", suite_plus.marker_path(projet_dir))
+        names = {p.get("name") for p in linked.partners}
+        rows = linked.suite_link_rows()
+        status_ok = bool(ok_projet and ok_risk and not ok_carte
+                         and marker_projet.get("code") == code
+                         and "Client Projet" in names and "Client Risque" in names
+                         and len(rows) == 2
+                         and all(row["status"] == "linked" for row in rows))
+        new_code = suite_plus.generate_code(linked.company.get("name"))
+        ok_code, _msg_code = linked.set_suite_code(new_code, cascade=True)
+        marker_after = suite_plus.read_marker(projet_dir) or {}
+        ok_unlink, _msg_unlink = linked.unlink_suite_dossier(link_risk["id"])
+        steps.append({
+            "step": "suite-links",
+            "passed": bool(status_ok and ok_code
+                           and marker_after.get("code") == new_code and ok_unlink
+                           and len(linked.suite_link_rows()) == 1),
+            "detail": (f"code {code} · Projet Plus lié {ok_projet} (2 projets, carte "
+                       f"{marker_projet.get('code', '')}) · Risk Plus lié {ok_risk} "
+                       f"({len(linked.partners)} tiers) · 2 liens prêts {status_ok} · "
+                       f"carte refusée comme dossier {not ok_carte} · "
+                       f"code changé {ok_code} et carte {marker_after.get('code', '')} · "
+                       f"déliaison {ok_unlink}."),
+        })
+        shutil.rmtree(root_dir, ignore_errors=True)
+    except Exception as exc:
+        steps.append({"step": "suite-links", "passed": False,
+                      "detail": f"dossiers de la suite impossibles : {exc}"})
+    try:
+        # Éco-contribution calculée des lignes, lue dans l'IL de l'original :
+        # unité de l'article x quantité, agrégée par taux de TVA, sans acompte
+        # ni export / Union européenne / Monaco, et jamais remisée.
+        eco = model.Dossier(demo=True, autosave=False)
+        eco_cust = eco.partner("CLI001")
+        eco_doc_id = eco.new_document(2, eco_cust["id"], save=False)
+        eco.add_line_to_doc(eco_doc_id, "ART001", qty=3, save=False)
+        eco_doc = eco.doc(eco_doc_id)
+        eco_tot = eco.recalc(eco_doc)
+        # ART001 : 349 € HT, éco-contribution 12,50 € l'unité, TVA 20 %.
+        eco_ok_france = (
+            abs(model.parse_number(eco_tot["ecotax"]) - 37.5) < 0.000001
+            and abs(model.parse_number(eco_tot["amount_ht"]) - 1084.5) < 0.000001
+            and abs(model.parse_number(eco_tot["vat"]) - 216.9) < 0.000001)
+        eco.update_line(eco_doc_id, eco_doc["lines"][0]["id"], {"qty": 2})
+        eco_ok_qty = abs(model.parse_number(
+            eco.doc(eco_doc_id)["totals"]["ecotax"]) - 25.0) < 0.000001
+        # Article sans éco-contribution : rien ne s'ajoute.
+        eco_plain_id = eco.new_document(2, eco_cust["id"], save=False)
+        eco.add_line_to_doc(eco_plain_id, "ART007", qty=4, save=False)
+        eco_ok_plain = abs(model.parse_number(
+            eco.doc(eco_plain_id)["totals"]["ecotax"])) < 0.000001
+        # Export : l'original ne facture pas l'éco-contribution.
+        eco.partners.append({"id": "ECO-EXP", "name": "Client Export",
+                             "kind": "customer", "territoriality": "Export"})
+        eco_exp_id = eco.new_document(2, "ECO-EXP", save=False)
+        eco.add_line_to_doc(eco_exp_id, "ART001", qty=1, save=False)
+        eco_ok_export = abs(model.parse_number(
+            eco.doc(eco_exp_id)["totals"]["ecotax"])) < 0.000001
+        # Acompte : UpdateEcotaxesOnLines s'arrête sur IDepositDocument.
+        eco_dep_id = eco.new_document(10, eco_cust["id"], save=False)
+        eco.add_line_to_doc(eco_dep_id, "ART001", qty=1, save=False)
+        eco_ok_deposit = abs(model.parse_number(
+            eco.doc(eco_dep_id)["totals"]["ecotax"])) < 0.000001
+        # Option « inclure au total TTC » décochée : calculée mais déjà
+        # comprise dans le prix, donc pas ajoutée aux totaux.
+        eco.settings["vat"]["include_ecotax_in_total"] = False
+        eco_opt_tot = eco.recalc(eco.doc(eco_doc_id))
+        eco_ok_option = (
+            abs(model.parse_number(eco_opt_tot["ecotax"]) - 25.0) < 0.000001
+            and abs(model.parse_number(eco_opt_tot["amount_ht"]) - 698.0) < 0.000001)
+        eco.settings["vat"]["include_ecotax_in_total"] = True
+        steps.append({
+            "step": "ecotax",
+            "passed": bool(eco_ok_france and eco_ok_qty and eco_ok_plain
+                           and eco_ok_export and eco_ok_deposit and eco_ok_option),
+            "detail": (
+                f"ART001 x3 : éco 37,50 €, HT 1 084,50 €, TVA 216,90 € {eco_ok_france} · "
+                f"quantité 2 -> 25,00 € {eco_ok_qty} · article sans éco {eco_ok_plain} · "
+                f"export 0 € {eco_ok_export} · acompte 0 € {eco_ok_deposit} · "
+                f"option hors total HT 698,00 € {eco_ok_option} "
+                f"(SetAllEcotaxesFromItem 0x0601230B, CanInvoiceEcotax 0x0601230F, "
+                f"SetEcotaxAmountsByVatRate 0x06012089)."),
+        })
+    except Exception as exc:
+        steps.append({"step": "ecotax", "passed": False,
+                      "detail": f"éco-contribution impossible : {exc}"})
+    try:
+        # Saisie des dates et des heures : les séparateurs s'ajoutent seuls.
+        import ui as ui_module
+        date_masks = (ui_module.format_date_mask("01022026") == "01/02/2026"
+                      and ui_module.format_date_mask("0102") == "01/02"
+                      and ui_module.format_time_mask("900", "90") == "09:00"
+                      and ui_module.format_time_mask("0900", "090") == "09:00"
+                      and ui_module.time_is_valid("9:30")
+                      and not ui_module.time_is_valid("24:00"))
+        steps.append({
+            "step": "date-time-mask", "passed": date_masks,
+            "detail": ("frappe 01022026 donne 01/02/2026, 900 donne 09:00, "
+                       "9h30 accepté, 24:00 refusé (les / et : s'ajoutent seuls)."),
+        })
+    except Exception as exc:
+        steps.append({"step": "date-time-mask", "passed": False,
+                      "detail": f"masque de saisie impossible : {exc}"})
+    window_root = None
+    try:
+        # Une fiche de saisie ne bloque plus l'application : elle reste
+        # ouverte et suit l'onglet d'où elle vient.
+        window_root = tk.Tk()
+        window_root.withdraw()
+        window_app = GestionPlusApp(window_root, dossier=model.Dossier(demo=True, autosave=False),
+                                    demo=True, screenshot_mode=True)
+        window_root.update()
+        form = window_app.open_partner_form(kind="customer")
+        window_root.update()
+        tracked = any(entry.get("win") is form for entry in window_app._open_forms)
+        non_modal = window_root.grab_current() is None
+        form.destroy()
+        window_root.update()
+        closed = not window_app._open_forms
+        steps.append({
+            "step": "entry-windows", "passed": bool(tracked and non_modal and closed),
+            "detail": (f"fiche suivie {tracked}, application non bloquée {non_modal}, "
+                       f"pastille retirée à la fermeture {closed}."),
+        })
+    except Exception as exc:
+        steps.append({"step": "entry-windows", "passed": False,
+                      "detail": f"fenêtre de saisie non modale impossible : {exc}"})
+    finally:
+        if window_root is not None:
+            try:
+                window_root.destroy()
+            except tk.TclError:
+                pass
+    try:
         app.dispose()
         root.update_idletasks()
     except Exception:
@@ -6500,7 +6773,7 @@ def main():
         return 0 if ok else 0
     root = tk.Tk()
     root.title("Gestion Plus — Gestion commerciale")
-    root.configure(bg="#EDF2F9")
+    root.configure(bg="#F4EFFA")
     root.geometry("1440x900")
     root.minsize(1024, 680)
     if screenshot:

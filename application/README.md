@@ -50,7 +50,7 @@ menu » ; il défile indépendamment et garde son réglage dans le navigateur. E
 permet de créer et modifier les fiches, de composer une pièce avec ses lignes,
 de la valider, de la transformer, de la livrer, d'imprimer le PDF, de saisir un
 règlement, de faire un inventaire et d'exporter le FEC, les CSV, le dossier JSON,
-les articles, les pièces et l'échéancier en **Excel (.xlsx)**, ou une sauvegarde
+les articles, les pièces, l'échéancier et toutes les bases en **Excel (.xlsx)**, ou une sauvegarde
 locale. Les **intervenants** y ont leur écran (liste et fiche), et l'écran
 **Paramètres → Options & listes** règle les mêmes valeurs que le bureau. Les
 listes de tiers, d'articles et de pièces y ont aussi le bouton **Filtres par
@@ -96,6 +96,21 @@ python webapp.py --self-test web_selftest.json
 - Coque OpenLine : barre supérieure, actions rapides « Damier », navigation
   accordéon, onglets de travail, bandeau d'actions, barre d'état, recherche
   globale et assistant en langage naturel local.
+- **Thème pastel « liquid glass »** : fonds lilas, pêche et menthe, en-tête
+  lavande avec filet dégradé, cartes en verre dépoli (reflet blanc, ombre
+  lavande et coins arrondis) et indicateurs colorés pastel. La version
+  navigateur reprend le même thème (flou d'arrière-plan compris).
+- **Fiches de saisie non bloquantes** : une fiche client, article, créneau ou
+  pièce s'ouvre sans bloquer l'application. Elle reste ouverte pendant que l'on
+  change d'onglet ou que l'on consulte une autre fiche ; une pastille
+  « ✎ N fiches ouvertes » dans la barre d'onglets permet de la ramener au
+  premier plan (ou de les fermer toutes). Enregistrer une fiche ouverte depuis
+  un autre onglet ne force plus le retour à la liste.
+- **Dates et heures sans séparateurs à chercher** : dans tous les champs de
+  date, les `/` s'ajoutent pendant la frappe (`01022026` devient `01/02/2026`)
+  et dans les champs d'heure le `:` s'ajoute seul (`900` ou `0900` devient
+  `09:00`). Les valeurs déjà saisies sont remises au format JJ/MM/AAAA et
+  HH:MM à la sortie du champ, et une heure impossible est signalée en rouge.
 - **Menu latéral ajustable (Mac et petits écrans)** : bouton de repli en rail
   d'icônes (62 px), poignée à glisser pour l'élargir de 190 à 380 px,
   double-clic pour revenir à 220 px, et **menu développé** avec recherche qui
@@ -103,6 +118,10 @@ python webapp.py --self-test web_selftest.json
   (le pas de défilement macOS est maintenant reconnu), avec une barre de
   défilement toujours visible. Largeur et repli sont mémorisés par dossier ;
   la version navigateur mémorise les mêmes réglages dans le navigateur.
+- **Suite Plus — dossiers liés** : le même dossier d'entreprise peut être
+  reconnu par Projet Plus, Risk Plus, Compta Plus et les logiciels suivants,
+  avec un code commun, une carte JSON déposée à côté de chaque dossier et un
+  partage facultatif des fiches clients/fournisseurs. Voir la section dédiée.
 - Tableau de bord : CA net HT, marge, encours, devis, graphique annuel, meilleurs
   clients, documents à traiter et alertes de stock.
 - **Planification** : agenda hebdomadaire et liste des créneaux réservés par
@@ -110,7 +129,9 @@ python webapp.py --self-test web_selftest.json
   sélection multiple des créneaux, **modification en masse** (statut, formateur,
   produit / service, client) et facturation en un geste, **facturation au
   mois ou sur une période à deux dates**, et échange avec les agendas externes
-  (iCalendar, Google Agenda, Outlook, Apple Calendrier, dossier partagé). Le
+  (iCalendar, Google Agenda, Outlook, Apple Calendrier, dossier partagé). Sur
+  Mac, un **abonnement Calendrier local** est proposé en un clic ; la fenêtre
+  Agenda accepte le trackpad et les sélecteurs de fichiers de macOS. Le
   champ Produit de la fiche créneau porte un **+** pour créer un article et un
   crayon pour modifier celui qui est sélectionné, sans quitter la
   planification. Le transfert en **contrat de sous-traitance** demande qui est
@@ -332,6 +353,15 @@ python webapp.py --self-test web_selftest.json
   commandes, BL, factures, acomptes et avoirs, lignes, remises, port,
   éco-contribution, ventilation TVA, échéances, validation scellée,
   transformation, livraison partielle, pointage et règlements.
+- **Éco-contribution automatique** : sur une pièce créée par cette version,
+  la ligne reprend l'éco-contribution unitaire de la fiche article et la
+  multiplie par la quantité ; le montant est versé dans le taux de TVA de la
+  ligne, jamais remisé, puis totalisé dans l'en-tête. Elle n'est pas facturée
+  sur un acompte, ni pour un client Export, Union européenne ou Monaco, et
+  l'option « Inclure l'éco-contribution au total TTC » décide si elle
+  s'ajoute aux totaux (règles lues dans l'IL : `SetAllEcotaxesFromItem`
+  0x0601230B, `CanInvoiceEcotax` 0x0601230F, `SetEcotaxAmountsByVatRate`
+  0x06012089 ; détail au §47 de `MECHANICS.md`).
 - **Pied de document détaillé** : le récapitulatif de la fiche nomme les
   remises de ligne, la remise de pied et l'escompte, puis liste la TVA taux par
   taux. L'onglet **Réductions & TVA** donne le détail ligne à ligne (base brute,
@@ -882,10 +912,12 @@ n'ayant pas d'unité de durée mensuelle. Un `VALARM` modifié dans l'agenda est
 relu à l'import et met à jour le rappel sans toucher aux créneaux facturés.
 
 Pour une synchronisation régulière sans connexion directe, le bouton
-**Synchroniser un dossier partagé** écrit `compta-plus-planning.ics` dans un
+**Synchroniser un dossier partagé** écrit `gestion-plus-planning.ics` dans un
 dossier Google Drive, OneDrive, Dropbox ou réseau, puis le relit et le réécrit.
 L'agenda externe s'abonne à ce fichier, et les modifications faites des deux
-côtés sont fusionnées à chaque synchronisation. Sur Mac, l'abonnement local
+côtés sont fusionnées à chaque synchronisation. Un dossier qui contient encore
+l'ancien `compta-plus-planning.ics` est repris sans erreur, puis réécrit sous le
+nom Gestion Plus. Sur Mac, l'abonnement local
 décrit plus haut évite même ce détour : Calendrier actualise l'adresse servie
 par Gestion Plus tant que l'application reste ouverte. Les exports et imports
 ne quittent pas l'ordinateur : aucune donnée n'est envoyée à un service en
@@ -903,6 +935,33 @@ Les données vivent dans le dossier portable, sans SQL Server : la planification
 s'ouvre donc sur Windows, macOS et Linux, et le dossier peut être copié ou
 sauvegardé avec le reste de l'application.
 
+## Suite Plus : dossiers liés entre logiciels
+
+Un même dossier d'entreprise peut être reconnu par **Gestion Plus**, **Compta
+Plus**, **Projet Plus**, **Risk Plus**, **Paie Plus**, **CRM Plus** et les
+logiciels qui arriveront ensuite. L'écran **Suite Plus → Dossiers liés**
+(bureau et navigateur) porte :
+
+- un **code commun** lisible (par exemple `ATELIERDEMO-4F2A`), créé une fois et
+  modifiable avec propagation aux dossiers déjà liés ;
+- la liste des dossiers des autres logiciels, avec la société, le contenu
+  reconnu (projets, risques, tiers, pièces), l'état et la dernière synchro ;
+- les actions **Lier un dossier**, **Synchroniser**, **Synchroniser tout**,
+  **Ouvrir l'emplacement** et **Délier**. Un dossier peut être un fichier JSON
+  ou un répertoire ; un chemin introuvable est signalé « Introuvable » sans
+  toucher aux données.
+
+Chaque dossier dépose à côté de lui une carte JSON qui ne dépend d'aucun
+serveur : `<dossier>.suite.json` pour un dossier-fichier, ou
+`dossier-suite.json` dans un dossier-répertoire. Elle contient le code commun,
+le nom de la société et le logiciel qui l'a écrite. Le partage facultatif des
+tiers écrit un fichier par logiciel (`<dossier>.partage-gestion.json` ou
+`partage-gestion.json`) ; Gestion Plus ne remplace jamais une fiche existante,
+il ajoute seulement les fiches absentes. Un logiciel futur n'a donc qu'à lire
+et écrire ces fichiers JSON pour rejoindre la suite, sans dépendre du code de
+Gestion Plus. Le format exact, avec des exemples prêts à lire, est décrit dans
+**`SUITE.md`**.
+
 ## Données et compatibilité EBP
 
 Le dossier de travail est un fichier JSON portable, créé au premier lancement
@@ -914,6 +973,18 @@ lancement, l'écran de choix des dossiers propose les dossiers déjà connus, la
 création d'un dossier vierge ou de démonstration et l'import d'une sauvegarde
 EBP ; le menu du dossier et le menu de l'utilisateur permettent de se
 déconnecter pour revenir à cet écran.
+
+Chaque carte de dossier propose **Ouvrir**, **Renommer**, **Retirer** et
+**Supprimer…**. *Retirer* enlève l'entrée de la liste sans toucher au fichier
+(elle ne revient plus au redémarrage). *Supprimer…* pose la question
+explicitement : **« Voulez-vous aussi supprimer ce dossier de l'ordinateur ? »**
+Le choix *Non, retirer seulement de la liste* ne touche pas au fichier ; le
+choix *Oui, supprimer aussi de l'ordinateur* demande de taper `SUPPRIMER` et
+déplace le dossier dans la **Corbeille** intégrée, d'où il peut être restauré.
+La case **Effacer aussi de la Corbeille** permet l'effacement définitif en une
+seule opération. Seul un dossier déjà dans la corbeille peut être effacé
+définitivement, après un avertissement ; un fichier qui n'est pas un dossier
+Gestion Plus valide est refusé.
 
 ### Reprendre une sauvegarde EBP
 
@@ -1154,20 +1225,25 @@ aucun code, aucune police et aucune ressource de Gridcraft n'est repris.
   (**Lier à un client ou un fournisseur…**). Le nom du tiers apparaît dans la
   bibliothèque, dans l'en-tête du classeur et dans la recherche ; le lien suit
   les copies et la sauvegarde du dossier, et peut être retiré.
-- **Base de données** : onze tables sont générées depuis le dossier (articles,
-  clients, fournisseurs, documents clients et achats, lignes de documents,
-  échéancier, règlements, stocks, familles). Elles peuvent devenir un classeur
-  Gridcraft éditable ou être exportées en une seule fois.
-- **Export Excel .xlsx** : chaque liste (articles, clients, fournisseurs,
-  documents clients et achats, échéancier, règlements, stocks) propose un
-  export Excel depuis son bouton **Exporter Excel** ; la **planification** a le
-  même export depuis l'agenda. Le fichier `.xlsx` s'ouvre dans Excel,
-  LibreOffice Calc et les suites compatibles, avec les montants, quantités,
-  dates et pourcentages en vraies valeurs numériques (totaux et filtres
-  utilisables). L'interface navigateur propose les mêmes exports Excel pour les
-  tiers, les articles, les documents et l'échéancier. L'ancien format binaire
-  `.xls` 97-2003 n'est pas produit : le `.xlsx` est le format Excel natif
-  recommandé, et les listes restent exportables en CSV.
+- **Base de données** : dix-huit tables sont générées depuis le dossier
+  (clients, fournisseurs, articles, familles, documents clients et achats,
+  lignes de documents, échéancier, règlements, remises, stocks, mouvements de
+  stock, inventaires, planification, intervenants, sections et axes
+  analytiques). Elles peuvent devenir un classeur Gridcraft éditable ou être
+  exportées en une seule fois.
+- **Données & exports** (entrée du même nom dans le menu, et bouton
+  **Exporter** de chaque liste) : une fenêtre coche les bases à emporter, puis
+  propose **Exporter en Excel** (un classeur `.xlsx`, une feuille par table) ou
+  **Ouvrir dans Gridcraft** (un classeur éditable relié au dossier,
+  actualisable depuis l'écran Gridcraft). L'export reprend **toutes les
+  colonnes des fiches**, pas seulement la vue ou le filtre affiché.
+- **Export Excel .xlsx** : le fichier s'ouvre dans Excel, LibreOffice Calc et
+  les suites compatibles, avec les montants, quantités, dates et pourcentages
+  en vraies valeurs numériques (totaux et filtres utilisables). L'interface
+  navigateur propose les mêmes exports Excel pour les tiers, les articles, les
+  documents, l'échéancier et **toutes les bases en une fois**. L'ancien format
+  binaire `.xls` 97-2003 n'est pas produit : le `.xlsx` est le format Excel
+  natif recommandé ; les exports CSV (sélection, planification, états, analytique) restent disponibles.
 - Aucune dépendance Python supplémentaire : l'écriture XLSX utilise seulement
   `zipfile` et le module XML de la bibliothèque standard (`app/xlsx.py`).
 

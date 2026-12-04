@@ -443,7 +443,7 @@ def restore_zip(path, progress=None):
             return dossier, summary
         except Exception:
             try:
-                model.forget_dossier(dossier_path)
+                model.drop_dossier_entry(dossier_path)
             except Exception:
                 pass
             try:

@@ -1968,18 +1968,160 @@ def dataset_families(dossier):
     return {"name": "Familles", "columns": columns, "rows": rows}
 
 
+def dataset_remittances(dossier):
+    columns = [
+        ("Référence", 24, FMT_TEXT), ("Date", 11, FMT_DATE),
+        ("Banque", 26, FMT_TEXT), ("Montant", 13, FMT_MONEY),
+        ("Règlements", 11, FMT_INT), ("Identifiants des règlements", 44, FMT_TEXT),
+    ]
+    rows = []
+    for remittance in dossier.data.get("remittances") or []:
+        rows.append([
+            _p(remittance, "reference"), _date(remittance.get("date")),
+            _p(remittance, "bank"), remittance.get("amount") or 0,
+            int(remittance.get("count") or 0),
+            ", ".join(remittance.get("settlement_ids") or []),
+        ])
+    return {"name": "Remises en banque", "columns": columns, "rows": rows}
+
+
+def dataset_stock_movements(dossier):
+    columns = [
+        ("Date", 11, FMT_DATE), ("Article", 34, FMT_TEXT), ("Type", 9, FMT_TEXT),
+        ("Quantité", 10, FMT_QTY), ("Dépôt", 18, FMT_TEXT),
+        ("Document", 16, FMT_TEXT), ("Origine", 12, FMT_TEXT),
+        ("Coût unitaire", 13, FMT_MONEY), ("Stock après", 11, FMT_QTY),
+    ]
+    rows = []
+    for movement in dossier.data.get("stock_movements") or []:
+        item = dossier.item(movement.get("item_id")) or {}
+        rows.append([
+            _date(movement.get("date")), _p(item, "caption"),
+            _p(movement, "type"), movement.get("qty") or 0,
+            _p(movement, "storehouse"), _p(movement, "document"),
+            _p(movement, "source"), movement.get("unit_cost") or 0,
+            movement.get("stock_after") or 0,
+        ])
+    return {"name": "Mouvements de stock", "columns": columns, "rows": rows}
+
+
+def dataset_inventories(dossier):
+    columns = [
+        ("Numéro", 14, FMT_TEXT), ("Date", 11, FMT_DATE), ("Type", 12, FMT_TEXT),
+        ("Dépôt", 18, FMT_TEXT), ("Lignes comptées", 14, FMT_INT),
+        ("Articles ajustés", 14, FMT_INT), ("Valeur", 13, FMT_MONEY),
+        ("Comptabilisé", 13, FMT_TEXT),
+    ]
+    rows = []
+    for inventory in dossier.inventories:
+        rows.append([
+            _p(inventory, "number"), _date(inventory.get("date")),
+            _p(inventory, "kind"), _p(inventory, "storehouse"),
+            len(inventory.get("lines") or []), int(inventory.get("changed") or 0),
+            inventory.get("value") or 0,
+            "Oui" if inventory.get("transferred_to_accounting") else "Non",
+        ])
+    return {"name": "Inventaires", "columns": columns, "rows": rows}
+
+
+def dataset_planning(dossier):
+    columns = [
+        ("Numéro", 14, FMT_TEXT), ("Date", 11, FMT_DATE), ("Début", 8, FMT_TEXT),
+        ("Fin", 8, FMT_TEXT), ("Durée (h)", 9, FMT_QTY), ("Client", 30, FMT_TEXT),
+        ("Produit / service", 30, FMT_TEXT), ("Intervenant", 18, FMT_TEXT),
+        ("Statut", 12, FMT_TEXT), ("Type", 14, FMT_TEXT), ("Mode", 12, FMT_TEXT),
+        ("Lieu", 24, FMT_TEXT), ("Quantité", 9, FMT_QTY), ("Prix HT", 11, FMT_MONEY),
+        ("Montant HT", 13, FMT_MONEY), ("À facturer", 11, FMT_TEXT),
+        ("Facture", 14, FMT_TEXT),
+    ]
+    rows = []
+    for slot in dossier.planning_slots:
+        client = dossier.partner(slot.get("client_id")) or {}
+        item = dossier.item(slot.get("item_id")) or {}
+        quantity = model.parse_number(slot.get("quantity"))
+        price = model.parse_number(slot.get("unit_price"))
+        rows.append([
+            _p(slot, "number"), _date(slot.get("date")), _p(slot, "start"),
+            _p(slot, "end"), dossier.planning_duration_hours(slot),
+            _p(client, "name"), _p(item, "caption"), _p(slot, "colleague"),
+            _p(slot, "status"), _p(slot, "event_type"), _p(slot, "mode"),
+            _p(slot, "location"), quantity, price, quantity * price,
+            "Oui" if slot.get("to_invoice", True) else "Non",
+            _p(slot, "invoice_number"),
+        ])
+    return {"name": "Planification", "columns": columns, "rows": rows}
+
+
+def dataset_colleagues(dossier):
+    columns = [
+        ("Code", 10, FMT_TEXT), ("Nom", 26, FMT_TEXT), ("Fonction", 18, FMT_TEXT),
+        ("Équipe", 16, FMT_TEXT), ("Email", 28, FMT_TEXT), ("Téléphone", 16, FMT_TEXT),
+        ("Mobile", 16, FMT_TEXT), ("Actif", 8, FMT_TEXT), ("Notes", 40, FMT_TEXT),
+    ]
+    rows = []
+    for colleague in dossier.colleagues:
+        rows.append([
+            _p(colleague, "id"), _p(colleague, "name"), _p(colleague, "role"),
+            _p(colleague, "team"), _p(colleague, "email"), _p(colleague, "phone"),
+            _p(colleague, "mobile"), "Oui" if colleague.get("active", True) else "Non",
+            _p(colleague, "notes"),
+        ])
+    return {"name": "Intervenants", "columns": columns, "rows": rows}
+
+
+def dataset_analytical_sections(dossier):
+    columns = [
+        ("Code", 12, FMT_TEXT), ("Libellé", 30, FMT_TEXT), ("Axe", 22, FMT_TEXT),
+        ("Section parente", 22, FMT_TEXT), ("Active", 8, FMT_TEXT),
+        ("Notes", 40, FMT_TEXT),
+    ]
+    axes = {axis.get("id"): axis for axis in dossier.analytical_axes}
+    sections = {section.get("id"): section for section in dossier.analytical_sections}
+    rows = []
+    for section in dossier.analytical_sections:
+        axis = axes.get(section.get("axis_id")) or {}
+        parent = sections.get(section.get("parent_id")) or {}
+        rows.append([
+            _p(section, "code"), _p(section, "label"),
+            _p(axis, "label") or _p(axis, "code"), _p(parent, "label"),
+            "Oui" if section.get("active", True) else "Non", _p(section, "notes"),
+        ])
+    return {"name": "Sections analytiques", "columns": columns, "rows": rows}
+
+
+def dataset_analytical_axes(dossier):
+    columns = [
+        ("Code", 12, FMT_TEXT), ("Libellé", 30, FMT_TEXT), ("Nature", 16, FMT_TEXT),
+        ("Active", 8, FMT_TEXT),
+    ]
+    rows = []
+    for axis in dossier.analytical_axes:
+        rows.append([
+            _p(axis, "code"), _p(axis, "label"), _p(axis, "kind"),
+            "Oui" if axis.get("active", True) else "Non",
+        ])
+    return {"name": "Axes analytiques", "columns": columns, "rows": rows}
+
+
 DATASETS = [
-    ("articles", "Articles", dataset_articles),
     ("customers", "Clients", dataset_customers),
     ("suppliers", "Fournisseurs", dataset_suppliers),
+    ("articles", "Articles", dataset_articles),
+    ("families", "Familles", dataset_families),
     ("sale_docs", "Documents de vente", dataset_sale_docs),
     ("sale_lines", "Lignes clients", dataset_sale_lines),
     ("purchase_docs", "Documents achats", dataset_purchase_docs),
     ("purchase_lines", "Lignes achats", dataset_purchase_lines),
     ("commitments", "Échéancier", dataset_commitments),
     ("settlements", "Règlements", dataset_settlements),
+    ("remittances", "Remises en banque", dataset_remittances),
     ("stock", "Stocks", dataset_stock),
-    ("families", "Familles", dataset_families),
+    ("stock_movements", "Mouvements de stock", dataset_stock_movements),
+    ("inventories", "Inventaires", dataset_inventories),
+    ("planning", "Planification", dataset_planning),
+    ("colleagues", "Intervenants", dataset_colleagues),
+    ("analytical", "Sections analytiques", dataset_analytical_sections),
+    ("analytical_axes", "Axes analytiques", dataset_analytical_axes),
 ]
 DATASET_BY_KEY = {key: (name, func) for key, name, func in DATASETS}
 
@@ -2018,6 +2160,11 @@ def summary_sheet(dossier):
         ("Documents achats", len([d for d in dossier.documents if d.get("flow") == "purchase"])),
         ("Échéances", len(dossier.data.get("commitments") or [])),
         ("Règlements", len(dossier.data.get("settlements") or [])),
+        ("Remises en banque", len(dossier.data.get("remittances") or [])),
+        ("Mouvements de stock", len(dossier.data.get("stock_movements") or [])),
+        ("Inventaires", len(dossier.inventories)),
+        ("Planification", len(dossier.planning_slots)),
+        ("Intervenants", len(dossier.colleagues)),
     ]
     rows = [
         ("Société", company.get("name", "")),

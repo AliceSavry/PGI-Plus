@@ -28,7 +28,8 @@ import urllib.parse
 TIMEZONE = "Europe/Paris"
 UID_DOMAIN = "comptaplus.local"
 PRODID = "-//Gestion Plus//Planification//FR"
-CALENDAR_FILE = "compta-plus-planning.ics"
+CALENDAR_FILE = "gestion-plus-planning.ics"
+LEGACY_CALENDAR_FILE = "compta-plus-planning.ics"
 GOOGLE_TEMPLATE = "https://calendar.google.com/calendar/render"
 
 _STATUS_TO_ICS = {
@@ -78,7 +79,11 @@ def utc_to_paris(value):
 
 
 def _local_stamp(day, clock):
-    return f"{day:%Y%m%d}T{str(clock).replace(':', '')}00"
+    minutes = _clock_minutes(clock)
+    if minutes is None:
+        minutes = 0
+    hour, minute = divmod(minutes, 60)
+    return f"{day:%Y%m%d}T{hour:02d}{minute:02d}00"
 
 
 def _utc_stamp(value):
@@ -93,7 +98,7 @@ def _clock_minutes(value):
         minute = int(parts[1]) if len(parts) > 1 else 0
     except (TypeError, ValueError):
         return None
-    if not 0 <= hour <= 24 or not 0 <= minute <= 59:
+    if not 0 <= hour < 24 or not 0 <= minute < 60:
         return None
     return hour * 60 + minute
 

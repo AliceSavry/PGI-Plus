@@ -27,6 +27,7 @@ import ebp_compat
 import ebp_full_backup
 import model
 import pdp
+import suite_plus
 import calendar_sync
 from model import (
     ALL_TYPES, CREDIT_TARGETS, DOC_STATE, DOCUMENT_TEMPLATES, ITEM_TYPES, PAYMENT_MODES, PAYMENT_TERMS,
@@ -48,31 +49,34 @@ from model import (
 # ---------------------------------------------------------------------------
 # palette et typographie
 # ---------------------------------------------------------------------------
-NAVY = "#0E1B2C"
-NAVY_2 = "#172C45"
-NAVY_3 = "#274763"
-ORANGE = "#F5821F"
-ORANGE_DARK = "#D96A0B"
-ORANGE_SOFT = "#FFF0E1"
-BG = "#EDF2F9"
-CARD = "#FCFDFF"
-CARD_ALT = "#F6F9FE"
-TEXT = "#182739"
-MUTED = "#6C7E93"
-BORDER = "#DFE7F2"
-BLUE = "#3B7BF0"
-BLUE_SOFT = "#EAF1FF"
-GREEN = "#17A673"
-GREEN_SOFT = "#E5F8F0"
-RED = "#D64B4B"
-RED_SOFT = "#FDECEE"
-PURPLE = "#7C6CF0"
-PURPLE_SOFT = "#F0EDFF"
-AMBER = "#B87916"
-AMBER_SOFT = "#FFF6DF"
-LAVENDER = "#8B7CF6"
-GLASS = "#F8FBFF"
-GLASS_BORDER = "#D8E3F2"
+# Palette pastel « liquid glass » : fonds lilas et pêche très clairs, cartes
+# translucides, accents corail et lavande. Les noms restent ceux de l'ancienne
+# palette pour que tous les écrans en héritent sans être réécrits.
+NAVY = "#6B639C"
+NAVY_2 = "#7C74B2"
+NAVY_3 = "#8D85C4"
+ORANGE = "#DF8770"
+ORANGE_DARK = "#C26A55"
+ORANGE_SOFT = "#FDEDE7"
+BG = "#F4EFFA"
+CARD = "#FFFEFF"
+CARD_ALT = "#F7F2FC"
+TEXT = "#3B3552"
+MUTED = "#847C9C"
+BORDER = "#E6DEF3"
+BLUE = "#7D9CE8"
+BLUE_SOFT = "#EDF1FD"
+GREEN = "#5FB99E"
+GREEN_SOFT = "#E6F6F1"
+RED = "#CE7B85"
+RED_SOFT = "#FBEDEF"
+PURPLE = "#9B8AE0"
+PURPLE_SOFT = "#F1EDFD"
+AMBER = "#C39B62"
+AMBER_SOFT = "#FAF2E3"
+LAVENDER = "#A79AE8"
+GLASS = "#FBF8FF"
+GLASS_BORDER = "#E7DFF4"
 WHITE = "#FFFFFF"
 FONT = "Segoe UI"
 
@@ -314,6 +318,16 @@ def draw_icon(canvas, name, cx, cy, size=18, color=WHITE, width=1.6):
         c.create_line(x0 + 1, cy, x1 - 1, cy, fill=color, width=width)
         c.create_line(x1 - 1, cy, x1 - 7, cy - 5, fill=color, width=width)
         c.create_line(x1 - 1, cy, x1 - 7, cy + 5, fill=color, width=width)
+    elif name == "link":
+        # Deux maillons entrecroisés : le dossier relié à un autre logiciel.
+        c.create_oval(x0 + 1, cy - s * 0.55, cx + s * 0.35, cy + s * 0.55,
+                      outline=color, width=width)
+        c.create_oval(cx - s * 0.35, cy - s * 0.55, x1 - 1, cy + s * 0.55,
+                      outline=color, width=width)
+        c.create_line(cx - s * 0.15, cy - s * 0.55, cx + s * 0.15, cy - s * 0.55,
+                      fill=color, width=width)
+        c.create_line(cx - s * 0.15, cy + s * 0.55, cx + s * 0.15, cy + s * 0.55,
+                      fill=color, width=width)
 
 
 def tooltip(widget, text):
@@ -430,6 +444,69 @@ def normalise_date_input(value):
         return None
     parsed = parse_date(text)
     return fr_date(parsed) if parsed else None
+
+
+def _mask_digits(value):
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
+def format_date_mask(value):
+    """Date en cours de frappe : les / s'ajoutent seuls (JJ/MM/AAAA).
+
+    La fonction ne garde que les chiffres saisis : « 01022026 » devient
+    « 01/02/2026 », « 0102 » devient « 01/02 ». Un effacement retire le
+    dernier chiffre, jamais le séparateur.
+    """
+    digits = _mask_digits(value)[:8]
+    if len(digits) <= 2:
+        return digits
+    if len(digits) <= 4:
+        return digits[:2] + "/" + digits[2:]
+    return digits[:2] + "/" + digits[2:4] + "/" + digits[4:]
+
+
+def format_time_mask(value, previous=None):
+    """Heure en cours de frappe : les : s'ajoutent seuls (HH:MM).
+
+    « 0900 » et « 900 » deviennent « 09:00 ». La conversion de trois chiffres
+    en H:MM n'a lieu qu'au moment où le troisième chiffre est ajouté, pour
+    qu'un effacement affiche « 09:0 » au lieu de réinterpréter la saisie.
+    """
+    digits = _mask_digits(value)[:4]
+    before = _mask_digits(previous)[:4] if previous is not None else None
+    if len(digits) <= 2:
+        return digits
+    if len(digits) == 3 and before is not None and len(before) == 2:
+        return "0" + digits[0] + ":" + digits[1:]
+    return digits[:2] + ":" + digits[2:]
+
+
+def time_is_valid(value):
+    text = str(value or "").strip().lower().replace("h", ":").replace(".", ":")
+    if not text:
+        return False
+    parts = text.split(":")
+    if len(parts) != 2:
+        return False
+    try:
+        hour, minute = int(parts[0]), int(parts[1])
+    except (TypeError, ValueError):
+        return False
+    return 0 <= hour <= 23 and 0 <= minute <= 59
+
+
+def is_time_field_label(label):
+    """Vrai si le libellé désigne une heure à saisir (HH:MM).
+
+    On ne retient que les débuts et fins de créneau : « Heures » (durée de
+    main-d'œuvre) ou « Nombre d'heures » restent des nombres ordinaires.
+    """
+    text = _plain_text(label)
+    if any(token in text for token in ("nombre", "duree", "taux", "heures par")):
+        return False
+    if "horaire" in text:
+        return True
+    return "heure" in text and ("debut" in text or "fin" in text)
 
 
 class DatePickerButton(tk.Canvas):
@@ -765,11 +842,12 @@ class GlassCard(tk.Frame):
     """Carte « verre dépoli » : fond arrondi, liseré clair et ombre douce.
 
     Tkinter ne sait pas flouter l'arrière-plan ; la carte imite donc le
-    liquid glass par un fond presque blanc, des coins arrondis et une ombre
-    interne très légère. Les enfants se posent dessus comme sur un Frame.
+    liquid glass par un voile blanc translucide, un reflet en haut, des coins
+    arrondis et une ombre lavande très légère. Les enfants se posent dessus
+    comme sur un Frame.
     """
 
-    def __init__(self, parent, bg=CARD, radius=16, shadow=True):
+    def __init__(self, parent, bg=CARD, radius=18, shadow=True):
         try:
             parent_bg = parent.cget("bg")
         except tk.TclError:
@@ -804,17 +882,28 @@ class GlassCard(tk.Frame):
                 return
             canvas.delete("all")
             canvas.configure(bg=self._glass_parent)
-            r = self._glass_radius
+            r = min(self._glass_radius, width // 2, height // 2)
             if self._glass_shadow:
+                # Deux voiles d'ombre lavande, du plus large au plus net.
                 canvas.create_polygon(
-                    _round_points(3, 5, width - 1, height - 1, r),
-                    smooth=True, fill=blend(self._glass_parent, "#9FB2C8", 0.20),
+                    _round_points(4, 7, width - 1, height - 1, r),
+                    smooth=True, fill=blend(self._glass_parent, "#B7A6D6", 0.22),
+                    outline="")
+                canvas.create_polygon(
+                    _round_points(2, 3, width - 3, height - 2, r),
+                    smooth=True, fill=blend(self._glass_parent, "#CDBEE4", 0.38),
                     outline="")
             canvas.create_polygon(
                 _round_points(1, 1, width - 3, height - 4, r),
-                smooth=True, fill=self._glass_fill, outline=BORDER)
-            canvas.create_line(r, 2, width - r - 2, 2,
-                               fill=blend(self._glass_fill, "#DCE8F7", 0.65))
+                smooth=True, fill=self._glass_fill, outline="#FFFFFF", width=1)
+            # Reflet de verre : un voile plus clair qui coiffe la carte.
+            sheen_h = min(26, max(10, height // 5))
+            canvas.create_polygon(
+                [1 + r, 1, width - 3 - r, 1, width - 3, 1, width - 3, 1 + r,
+                 width - 3, sheen_h, 1, sheen_h, 1, 1 + r],
+                smooth=False, fill=blend(self._glass_fill, "#FFFFFF", 0.55), outline="")
+            canvas.create_line(r, 2, width - r - 3, 2,
+                               fill=blend(self._glass_fill, "#FFFFFF", 0.90))
             canvas.lower()
         except tk.TclError:
             pass
@@ -953,12 +1042,12 @@ def card(parent, bg=CARD):
     return GlassCard(parent, bg=bg)
 
 
-def accent_bar(parent, height=4):
-    """Filet dégradé orange → lavande → bleu, signature « liquid glass »."""
+def accent_bar(parent, height=4, side="top"):
+    """Filet dégradé pêche → rose → lavande → bleu ciel, signature verre."""
     bar = tk.Canvas(parent, height=height, highlightthickness=0, bd=0,
                     bg=parent.cget("bg") if parent else BG)
-    bar.pack(fill="x", side="top")
-    colours = ["#F5821F", "#F09A55", "#B58BE8", "#7C8FF5", "#4AA8E8"]
+    bar.pack(fill="x", side=side)
+    colours = ["#F3A78F", "#EFA6C4", "#C3A9EC", "#A9B8EF", "#9CC9E8"]
     def draw(event=None):
         try:
             width = event.width if event is not None else bar.winfo_width()
@@ -1148,6 +1237,15 @@ def _scroll_canvas(canvas, dy):
         return False
 
 
+def safe_destroy(widget):
+    """Détruit un widget différé sans bruit si la fenêtre est déjà fermée."""
+    try:
+        if widget.winfo_exists():
+            widget.destroy()
+    except tk.TclError:
+        pass
+
+
 def clear(widget):
     glass = isinstance(widget, GlassCard)
     for child in widget.winfo_children():
@@ -1199,6 +1297,9 @@ class GestionPlusApp:
         self.list_rows = {}
         self.list_meta = {}
         self.doc = None
+        # Fenêtres de saisie ouvertes : elles restent visibles et accessibles
+        # pendant que l'on change d'onglet (voir _form_window).
+        self._open_forms = []
         self.hud_snapshot = {}
         self.ebp_analysis = None
         self.ebp_result = None
@@ -1303,23 +1404,23 @@ class GestionPlusApp:
         st.configure("Muted.TLabel", background=CARD, foreground=MUTED, font=_font(9))
         st.configure("TButton", background=GLASS, foreground=TEXT, font=_font(9),
                      borderwidth=0, focusthickness=0, padding=(12, 7), relief="flat")
-        st.map("TButton", background=[("active", "#EDF4FF"), ("pressed", "#E2ECFB")],
-               foreground=[("disabled", "#A6B2C0")])
+        st.map("TButton", background=[("active", "#F3EDFC"), ("pressed", "#E9E1F8")],
+               foreground=[("disabled", "#B3ABC4")])
         st.configure("Accent.TButton", background=ORANGE, foreground=WHITE,
                      font=_font(9, True), padding=(14, 8))
         st.map("Accent.TButton", background=[("active", ORANGE_DARK), ("pressed", ORANGE_DARK),
-                                             ("disabled", "#F2C89F")],
+                                             ("disabled", "#F3C9BC")],
                foreground=[("disabled", WHITE)])
         st.configure("Dark.TButton", background=NAVY, foreground=WHITE,
                      font=_font(9, True), padding=(14, 8))
         st.map("Dark.TButton", background=[("active", NAVY_2)])
         st.configure("Ghost.TButton", background=GLASS, foreground=TEXT,
                      bordercolor=GLASS_BORDER, borderwidth=1, relief="solid", padding=(11, 6))
-        st.map("Ghost.TButton", background=[("active", "#F2F7FF")],
-               bordercolor=[("active", "#C5D3E6")])
+        st.map("Ghost.TButton", background=[("active", "#F6F0FE")],
+               bordercolor=[("active", "#D8CAEE")])
         st.configure("Danger.TButton", background=RED_SOFT, foreground=RED, font=_font(9, True))
-        st.map("Danger.TButton", background=[("active", "#F9DDDD")])
-        st.configure("TEntry", fieldbackground="#FBFDFF", foreground=TEXT, insertcolor=TEXT,
+        st.map("Danger.TButton", background=[("active", "#F7DEE2")])
+        st.configure("TEntry", fieldbackground="#FEFCFF", foreground=TEXT, insertcolor=TEXT,
                      bordercolor=GLASS_BORDER, lightcolor=GLASS_BORDER, darkcolor=GLASS_BORDER,
                      padding=(8, 6), relief="flat")
         st.map("TEntry", bordercolor=[("focus", ORANGE)], lightcolor=[("focus", ORANGE)],
@@ -1329,9 +1430,14 @@ class GestionPlusApp:
         st.map("DateError.TEntry", fieldbackground=[("focus", RED_SOFT)],
                bordercolor=[("focus", RED)], lightcolor=[("focus", RED)],
                darkcolor=[("focus", RED)])
+        st.configure("TimeError.TEntry", fieldbackground=RED_SOFT, foreground=RED,
+                     bordercolor=RED, lightcolor=RED, darkcolor=RED)
+        st.map("TimeError.TEntry", fieldbackground=[("focus", RED_SOFT)],
+               bordercolor=[("focus", RED)], lightcolor=[("focus", RED)],
+               darkcolor=[("focus", RED)])
         st.configure("TCombobox", fieldbackground=WHITE, foreground=TEXT, arrowcolor=MUTED,
                      bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER, padding=(7, 4))
-        st.map("TCombobox", fieldbackground=[("readonly", WHITE), ("disabled", "#F4F6F9")],
+        st.map("TCombobox", fieldbackground=[("readonly", WHITE), ("disabled", "#F6F2FB")],
                bordercolor=[("focus", ORANGE)], lightcolor=[("focus", ORANGE)],
                darkcolor=[("focus", ORANGE)])
         st.configure("TCheckbutton", background=CARD, foreground=TEXT, font=_font(9))
@@ -1339,29 +1445,29 @@ class GestionPlusApp:
         st.configure("TRadiobutton", background=CARD, foreground=TEXT, font=_font(9))
         st.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT,
                      rowheight=29, borderwidth=0, relief="flat", font=_font(9))
-        st.configure("Treeview.Heading", background="#F0F5FC", foreground="#435871",
+        st.configure("Treeview.Heading", background="#F5EFFC", foreground="#655C82",
                      font=_font(8, True), relief="flat", padding=(8, 7), borderwidth=0)
-        st.map("Treeview.Heading", background=[("active", "#E6EEF9")])
-        st.map("Treeview", background=[("selected", "#E6EFFB")], foreground=[("selected", TEXT)])
+        st.map("Treeview.Heading", background=[("active", "#EDE4F9")])
+        st.map("Treeview", background=[("selected", "#F0E7FC")], foreground=[("selected", TEXT)])
         # La sélection des créneaux à facturer doit rester lisible dans la
-        # liste : fond bleu plus soutenu que la sélection habituelle.
+        # liste : fond lavande plus soutenu que la sélection habituelle.
         st.configure("Planning.Treeview", background=CARD, fieldbackground=CARD,
                      foreground=TEXT, rowheight=29, borderwidth=0, relief="flat",
                      font=_font(9))
-        st.map("Planning.Treeview", background=[("selected", "#C9DDF6")],
+        st.map("Planning.Treeview", background=[("selected", "#DCD2F4")],
                foreground=[("selected", TEXT)])
         st.configure("TNotebook", background=CARD, borderwidth=0, tabmargins=(0, 0, 0, 0))
-        st.configure("TNotebook.Tab", background="#EFF3F8", foreground="#5D6E80",
+        st.configure("TNotebook.Tab", background="#F4EEFB", foreground="#6D6488",
                      font=_font(9, True), padding=(15, 7), borderwidth=0)
-        st.map("TNotebook.Tab", background=[("selected", CARD), ("active", "#F7F9FC")],
+        st.map("TNotebook.Tab", background=[("selected", CARD), ("active", "#FAF7FE")],
                foreground=[("selected", ORANGE_DARK), ("active", TEXT)],
                expand=[("selected", (0, 0, 0, 2))])
-        st.configure("TScrollbar", background="#C8D3DF", troughcolor=BG, borderwidth=0,
+        st.configure("TScrollbar", background="#D8CEEA", troughcolor=BG, borderwidth=0,
                      arrowcolor=MUTED, width=11)
         st.configure("TSeparator", background=BORDER)
-        st.configure("Vertical.TScrollbar", background="#C8D3DF", troughcolor=BG,
+        st.configure("Vertical.TScrollbar", background="#D8CEEA", troughcolor=BG,
                      borderwidth=0, arrowsize=10, width=11)
-        st.configure("Horizontal.TScrollbar", background="#C8D3DF", troughcolor=BG,
+        st.configure("Horizontal.TScrollbar", background="#D8CEEA", troughcolor=BG,
                      borderwidth=0, arrowsize=10)
 
     # ------------------------------------------------------------------
@@ -1400,23 +1506,27 @@ class GestionPlusApp:
         self.tabbar.grid_propagate(False)
         self.content = tk.Frame(self.main, bg=BG)
         self.content.grid(row=2, column=0, sticky="nsew")
-        status = tk.Frame(self.root, bg="#0F1E30", height=24)
+        status = tk.Frame(self.root, bg="#FBF8FF", height=24,
+                          highlightbackground=BORDER, highlightthickness=1)
         status.grid(row=2, column=0, sticky="ew")
         status.pack_propagate(False)
-        tk.Label(status, text="●", bg="#0F1E30", fg="#42D392", font=_font(8)).pack(
+        tk.Label(status, text="●", bg="#FBF8FF", fg=GREEN, font=_font(8)).pack(
             side="left", padx=(12, 5))
         self.status_var = tk.StringVar(value="Prêt")
-        tk.Label(status, textvariable=self.status_var, bg="#0F1E30", fg="#C7D5E3",
+        tk.Label(status, textvariable=self.status_var, bg="#FBF8FF", fg=TEXT,
                  font=_font(8)).pack(side="left")
-        self.status_dossier_label = tk.Label(status, text="", bg="#0F1E30", fg="#8194A8", font=_font(8))
+        self.status_dossier_label = tk.Label(status, text="", bg="#FBF8FF", fg=MUTED, font=_font(8))
         self.status_dossier_label.pack(side="left", padx=24)
         self._update_status_identity()
-        tk.Label(status, text="Gestion Plus 1.0   •   Administrateur", bg="#0F1E30",
-                 fg="#8194A8", font=_font(8)).pack(side="right", padx=12)
+        tk.Label(status, text="Gestion Plus 1.0   •   Administrateur", bg="#FBF8FF",
+                 fg=MUTED, font=_font(8)).pack(side="right", padx=12)
         self._build_nav()
 
     def _build_header(self):
         clear(self.header)
+        # Filet de verre pastel au bas de l'en-tête, dessiné en premier pour
+        # qu'il garde sa place sous les boutons.
+        accent_bar(self.header, height=3, side="bottom")
         logo = tk.Canvas(self.header, width=32, height=32, bg=NAVY, highlightthickness=0)
         logo.pack(side="left", padx=(14, 8), pady=6)
         logo.create_rectangle(0, 0, 32, 32, fill=ORANGE, outline="")
@@ -1424,8 +1534,8 @@ class GestionPlusApp:
         name = tk.Frame(self.header, bg=NAVY)
         name.pack(side="left", pady=5)
         tk.Label(name, text="Gestion Plus", bg=NAVY, fg=WHITE, font=_font(12, True)).pack(anchor="w")
-        tk.Label(name, text="Gestion commerciale", bg=NAVY, fg="#8FA6BE", font=_font(7)).pack(anchor="w")
-        tk.Frame(self.header, bg="#2C4462", width=1, height=26).pack(side="left", padx=12, pady=9)
+        tk.Label(name, text="Gestion commerciale", bg=NAVY, fg="#DCD6F0", font=_font(7)).pack(anchor="w")
+        tk.Frame(self.header, bg="#9A93C6", width=1, height=26).pack(side="left", padx=12, pady=9)
         icon_button(self.header, "menu", self.toggle_nav_collapsed,
                     "Afficher / masquer le menu (Ctrl+M)", size=30,
                     bg=NAVY, fg="#D9E3EF").pack(side="left", padx=3)
@@ -1437,7 +1547,7 @@ class GestionPlusApp:
                     "Précédent", size=30, bg=NAVY, fg="#7F95AC").pack(side="left", padx=2)
         icon_button(self.header, "arrow_right", lambda: self.history_forward(),
                     "Suivant", size=30, bg=NAVY, fg="#7F95AC").pack(side="left", padx=2)
-        sep = tk.Frame(self.header, bg="#2C4462", width=1, height=26)
+        sep = tk.Frame(self.header, bg="#9A93C6", width=1, height=26)
         sep.pack(side="left", padx=10, pady=9)
         folder = tk.Frame(self.header, bg=NAVY, cursor="hand2")
         folder.pack(side="left", pady=6)
@@ -1448,35 +1558,36 @@ class GestionPlusApp:
         self.dossier_label = "Dossier DÉMO" if self.demo else "Dossier local"
         tk.Label(line1, text=self.dossier_label, bg=NAVY, fg=WHITE, font=_font(9, True)).pack(side="left")
         tk.Label(line1, text=f"  •  Exercice {self.dossier.exercise_year()}", bg=NAVY,
-                 fg="#91A6BC", font=_font(8)).pack(side="left")
+                 fg="#D8D1EF", font=_font(8)).pack(side="left")
         company = self.dossier.company
         identity = "  ·  ".join(part for part in (
             company.get("name", ""), company.get("legal_form", ""), company.get("city", "")) if part)
-        tk.Label(folder, text=identity or "Société", bg=NAVY, fg="#7290AC",
+        tk.Label(folder, text=identity or "Société", bg=NAVY, fg="#CFC7E8",
                  font=_font(8)).pack(anchor="w")
         for child in folder.winfo_children():
             child.configure(cursor="hand2")
             child.bind("<Button-1>", lambda e: self.dossier_menu())
         if model.education_enabled(self.dossier):
-            edu = tk.Label(self.header, text="DOSSIER ÉDUCATION", bg="#5B4317", fg="#FFE2BA",
+            edu = tk.Label(self.header, text="DOSSIER ÉDUCATION", bg="#FFF1D6", fg="#8A6320",
                            font=_font(7, True), padx=8, pady=4, cursor="hand2")
             edu.pack(side="left", padx=(10, 0), pady=10)
             edu.bind("<Button-1>", lambda e: self.open_screen("settings", {"section": "education"}))
             tooltip(edu, "Mode formation : contrôles non bloquants et filigrane sur les documents")
-        # recherche globale
-        search_box = tk.Frame(self.header, bg="#223A57", height=28, width=310)
-        search_box.pack(side="left", padx=16, pady=8)
+        # recherche globale : champ de verre clair sur l'en-tête lavande
+        search_box = tk.Frame(self.header, bg="#FBF7FF", height=30, width=310,
+                              highlightbackground="#D9CEEC", highlightthickness=1)
+        search_box.pack(side="left", padx=16, pady=7)
         search_box.pack_propagate(False)
-        sc = tk.Canvas(search_box, width=26, height=28, bg="#223A57", highlightthickness=0)
+        sc = tk.Canvas(search_box, width=26, height=28, bg="#FBF7FF", highlightthickness=0)
         sc.pack(side="left")
-        draw_icon(sc, "search", 14, 14, 13, "#9FB3C8")
+        draw_icon(sc, "search", 14, 14, 13, "#8C84A6")
         self.search_var = tk.StringVar()
-        self.search_entry = tk.Entry(search_box, textvariable=self.search_var, bg="#223A57",
-                                     fg=WHITE, insertbackground=WHITE, relief="flat",
+        self.search_entry = tk.Entry(search_box, textvariable=self.search_var, bg="#FBF7FF",
+                                     fg=TEXT, insertbackground=TEXT, relief="flat",
                                      font=_font(9), width=29, bd=0)
         self.search_entry.pack(side="left", fill="y", padx=(2, 8))
         self.search_entry.insert(0, self._search_placeholder)
-        self.search_entry.configure(fg="#8EA5BC")
+        self.search_entry.configure(fg="#8C84A6")
         self.search_entry.bind("<FocusIn>", self._search_focus_in)
         self.search_entry.bind("<FocusOut>", self._search_focus_out)
         self.search_entry.bind("<Return>", lambda e: self.global_search(self.search_var.get()))
@@ -1502,8 +1613,8 @@ class GestionPlusApp:
                     size=30, bg=NAVY, fg="#F5B26B").pack(side="left", padx=2)
         avatar = tk.Canvas(right, width=30, height=30, bg=NAVY, highlightthickness=0, cursor="hand2")
         avatar.pack(side="left", padx=(8, 2))
-        avatar.create_oval(2, 2, 28, 28, fill="#2B4B6D", outline="")
-        avatar.create_text(15, 15, text="A", fill=WHITE, font=_font(10, True))
+        avatar.create_oval(2, 2, 28, 28, fill="#EFE7FD", outline="#D9CCF0")
+        avatar.create_text(15, 15, text="A", fill=NAVY, font=_font(10, True))
         avatar.bind("<Button-1>", lambda e: self.user_menu())
         tooltip(avatar, "Administrateur")
 
@@ -1518,12 +1629,12 @@ class GestionPlusApp:
     def _search_focus_in(self, _=None):
         if self.search_var.get() == self._search_placeholder:
             self.search_var.set("")
-            self.search_entry.configure(fg=WHITE)
+            self.search_entry.configure(fg=TEXT)
 
     def _search_focus_out(self, _=None):
         if not self.search_var.get().strip():
             self.search_var.set(self._search_placeholder)
-            self.search_entry.configure(fg="#8EA5BC")
+            self.search_entry.configure(fg="#8C84A6")
 
     def _nav_definition(self):
         """Les domaines et écrans du menu, dans l'ordre d'affichage.
@@ -1532,11 +1643,18 @@ class GestionPlusApp:
         menu développé : les trois restent donc toujours synchronisés.
         """
         return [
+            ("suite", "Suite Plus", "link", [
+                ("suite_links", "Dossiers liés",
+                 len(self.dossier.data.get("suite", {}).get("linked") or [])),
+            ]),
             ("gedeon", "GEDéon", "grid", [
                 ("gedeon", "Tous les documents", None),
                 ("wordcraft", "Wordcraft · Documents", len(self.dossier.data.get("wordcraft_docs") or [])),
                 ("gridcraft", "Gridcraft · Tableurs", len(self.dossier.data.get("gridcraft_docs") or [])),
                 ("deckcraft", "Deckcraft · Présentations", len(self.dossier.data.get("deckcraft_decks") or [])),
+            ]),
+            ("data", "Données & exports", "download", [
+                ("data_exports", "Exporter les bases", None),
             ]),
             ("sales", "Clients | Ventes", "users", [
                 ("customers", "Clients | Prospects", self._client_count()),
@@ -1772,6 +1890,13 @@ class GestionPlusApp:
 
     def dispose(self):
         """Annule les travaux différés avant la fermeture de la fenêtre."""
+        job = getattr(self, "_toast_job", None)
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._toast_job = None
         feed = getattr(self, "_calendar_feed", None)
         if feed is not None:
             try:
@@ -2163,6 +2288,10 @@ class GestionPlusApp:
             "families": ("Familles & tarifs", "Structure du catalogue"),
             "replenish": ("Réapprovisionnement", "Propositions de commandes fournisseurs"),
             "reports": ("Impressions", "États, modèles et exports"),
+            "data_exports": ("Données & exports",
+                             "Clients, articles, factures, fournisseurs… vers Excel ou Gridcraft"),
+            "suite_links": ("Suite Plus · Dossiers liés",
+                            "Reliez le même dossier à Projet Plus, Risk Plus et aux logiciels suivants"),
             "settings": ("Paramètres société", "Configuration du dossier"),
             "option_lists": ("Options & listes", "Toutes les valeurs proposées dans les fiches"),
             "doc_designer": ("Éditeur de documents", "Créez et personnalisez vos modèles commerciaux"),
@@ -2204,6 +2333,10 @@ class GestionPlusApp:
                     ("Dossier Éducation : activé" if education_on else "Dossier Éducation",
                      None, self.toggle_education, "ghost"),
                     ("Personnaliser", None, self.dashboard_customize, "ghost")]
+        if s == "suite_links":
+            return [("Lier un dossier", "link", self._suite_link_dialog, "accent"),
+                    ("Synchroniser tout", "refresh", self._suite_sync_all, "ghost"),
+                    ("Copier le code", "link", self._suite_copy_code, "icon")]
         if s == "planning":
             return [("Nouveau créneau", "plus", self.open_planning_slot_form, "accent"),
                     ("Réserver plusieurs", "calendar", self.open_planning_bulk_form, "ghost"),
@@ -2221,7 +2354,7 @@ class GestionPlusApp:
                     ("Statut", None, self.partner_status_menu, "ghost"),
                     ("Vues", "eye", lambda: self.open_view_editor("customers"), "icon"),
                     ("Importer", "download", self.choose_ebp_list, "icon"),
-                    ("Exporter", "download", lambda: self.export_current("customers"), "icon"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["customers"]), "icon"),
                     ("Imprimer", "printer", lambda: self.print_current_list("customers"), "icon")]
         if s == "suppliers":
             return [("Nouveau fournisseur", "plus", lambda: self.open_partner_form(kind="supplier"), "accent"),
@@ -2230,7 +2363,7 @@ class GestionPlusApp:
                     ("Supprimer", "trash", self._list_delete, "icon"),
                     ("Vues", "eye", lambda: self.open_view_editor("suppliers"), "icon"),
                     ("Importer", "download", self.choose_ebp_list, "icon"),
-                    ("Exporter", "download", lambda: self.export_current("suppliers"), "icon"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["suppliers"]), "icon"),
                     ("Imprimer", "printer", lambda: self.print_current_list("suppliers"), "icon")]
         if s == "items":
             return [("Nouvel ouvrage", "plus", lambda: self.open_item_form(item_type=model.ASSEMBLY_TYPE), "accent"),
@@ -2243,7 +2376,7 @@ class GestionPlusApp:
                     ("Gammes & options", "grid", self.open_ranges, "ghost"),
                     ("Vues", "eye", lambda: self.open_view_editor("items"), "icon"),
                     ("Importer", "download", self.choose_ebp_list, "icon"),
-                    ("Exporter Excel", "download", lambda: self.export_current("items"), "icon"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["articles"]), "icon"),
                     ("Imprimer", "printer", lambda: self.print_current_list("items"), "icon")]
         if s == "sales_docs":
             return [("Nouveau", "plus", self.new_sale_document, "accent"),
@@ -2251,7 +2384,7 @@ class GestionPlusApp:
                     ("Régler la facture", "euro", self.payment_for_selected_document, "ghost"),
                     ("Transformer", None, self.transform_selected_document, "ghost"),
                     ("Vues", "eye", lambda: self.open_view_editor("sales_docs"), "icon"),
-                    ("Exporter Excel", "download", lambda: self.export_current("sales_docs"), "icon"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["sale_docs"]), "icon"),
                     ("Imprimer", "printer", lambda: self.print_selected_document(), "icon")]
         if s == "purchase_docs":
             return [("Nouveau", "plus", self.new_purchase_document, "accent"),
@@ -2259,11 +2392,12 @@ class GestionPlusApp:
                     ("Ouvrir", "pencil", self.edit_selected_document, "icon"),
                     ("Régler la facture", "euro", self.payment_for_selected_document, "ghost"),
                     ("Vues", "eye", lambda: self.open_view_editor("purchase_docs"), "icon"),
-                    ("Exporter Excel", "download", lambda: self.export_current("purchase_docs"), "icon")]
+                    ("Exporter", "download", lambda: self.database_export_dialog(["purchase_docs"]), "icon")]
         if s == "expenses":
             return [("Importer un document", "plus", self.import_expense, "accent"),
                     ("Traiter", "pencil", self.edit_selected_document, "icon"),
                     ("Régler la facture", "euro", self.payment_for_selected_document, "ghost"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["purchase_docs"]), "icon"),
                     ("Actualiser", "refresh", self.refresh, "icon")]
         if s in ("commitments", "commitments_clients"):
             return [("Encaisser", "euro", self.payment_from_selection, "accent"),
@@ -2272,12 +2406,13 @@ class GestionPlusApp:
                     ("SEPA", None, self.export_sepa, "ghost"),
                     ("Relancer", None, self.open_reminder, "ghost"),
                     ("Vues", "eye", lambda: self.open_view_editor("commitments"), "icon"),
-                    ("Exporter", "download", lambda: self.export_current("commitments"), "icon")]
+                    ("Exporter", "download", lambda: self.database_export_dialog(["commitments"]), "icon")]
         if s in ("settlements", "bank"):
+            exporter = "remittances" if s == "bank" else "settlements"
             acts = [("Nouveau règlement", "plus", self.payment_from_selection, "accent"),
                     ("Règlement groupé", "euro", self.open_group_payment, "ghost"),
                     ("Détail", "eye", self.show_settlement, "icon"),
-                    ("Exporter", "download", lambda: self.export_current("settlements"), "icon")]
+                    ("Exporter", "download", lambda: self.database_export_dialog([exporter]), "icon")]
             if s == "bank":
                 acts.insert(0, ("Créer une remise", None, self.create_remittance, "ghost"))
                 acts.insert(1, ("SEPA", None, self.export_sepa, "ghost"))
@@ -2286,17 +2421,26 @@ class GestionPlusApp:
             return [("Inventaire", "plus", self.open_inventory, "accent"),
                     ("Entrée", None, lambda: self.adjust_stock(1), "ghost"),
                     ("Sortie", None, lambda: self.adjust_stock(-1), "ghost"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["stock"]), "icon"),
                     ("Vues", "eye", lambda: self.open_view_editor("stock"), "icon")]
         if s == "inventory":
             return [("Nouvel inventaire", "plus", self.open_inventory, "accent"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["inventories"]), "icon"),
                     ("Vues", "eye", lambda: self.open_view_editor("inventory"), "icon")]
         if s == "families":
             return [("Nouvelle famille", "plus",
                      lambda: self.open_item_family_form(on_done=lambda _fid: self._render_content()), "accent"),
                     ("Augmenter les tarifs", "plus", self.bulk_price_increase, "ghost"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["families"]), "icon"),
                     ("Vues", "eye", lambda: self.open_view_editor("families"), "icon")]
         if s == "replenish":
             return [("Générer les commandes", "plus", self.generate_replenishment, "accent"),
+                    ("Actualiser", "refresh", self.refresh, "icon")]
+        if s == "data_exports":
+            return [("Tout exporter en Excel", "download",
+                     self.export_all_databases_excel, "accent"),
+                    ("Créer un classeur Gridcraft", "grid",
+                     self.export_all_databases_gridcraft, "ghost"),
                     ("Actualiser", "refresh", self.refresh, "icon")]
         if s == "reports":
             return [("Aperçu", "eye", self.report_preview, "accent"),
@@ -2415,25 +2559,33 @@ class GestionPlusApp:
             # l'avertissement puis la dévalidation par code développeur.
             acts.append(("Supprimer", "trash", self._delete_current_document, "ghost"))
             return acts
+        if s == "colleagues":
+            return [("Nouvel intervenant", "plus", self.open_colleague_form, "accent"),
+                    ("Exporter", "download", lambda: self.database_export_dialog(["colleagues"]), "icon"),
+                    ("Actualiser", "refresh", self.refresh, "icon")]
+        if s == "analytics":
+            return [("Exporter", "download",
+                     lambda: self.database_export_dialog(["analytical", "analytical_axes"]), "icon"),
+                    ("Actualiser", "refresh", self.refresh, "icon")]
         return [("Actualiser", "refresh", self.refresh, "icon")]
 
     def _build_tabbar(self):
         clear(self.tabbar)
-        self.tabbar.configure(bg="#F8FAFC")
+        self.tabbar.configure(bg="#F8F3FD")
         if not self.tabs:
             self.tabs = [{"screen": "dashboard", "label": "Accueil", "params": {}}]
             self.active_tab = 0
-        box = tk.Frame(self.tabbar, bg="#F8FAFC")
+        box = tk.Frame(self.tabbar, bg="#F8F3FD")
         box.pack(side="left", fill="y", padx=(8, 0))
         for idx, tab in enumerate(self.tabs):
             active = idx == self.active_tab
-            bg = CARD if active else "#F1F5F9"
+            bg = CARD if active else "#F2EBFA"
             fr = tk.Frame(box, bg=bg, cursor="hand2", highlightbackground=BORDER,
                           highlightthickness=0 if active else 1)
             fr.pack(side="left", fill="y")
             tk.Label(fr, text=tab["label"], bg=bg, fg=TEXT if active else MUTED,
                      font=_font(8, active), padx=12, pady=5).pack(side="left")
-            close = tk.Label(fr, text="✕", bg=bg, fg="#8FA0B2", font=_font(7), padx=5)
+            close = tk.Label(fr, text="✕", bg=bg, fg="#A79DBE", font=_font(7), padx=5)
             close.pack(side="left")
             close.bind("<Button-1>", lambda e, i=idx: self.close_tab(i))
             for widget in (fr,):
@@ -2443,10 +2595,11 @@ class GestionPlusApp:
                     child.bind("<Button-1>", lambda e, i=idx: self.activate_tab(i))
             if active:
                 tk.Frame(fr, bg=ORANGE, height=2).pack(side="bottom", fill="x")
-        plus = tk.Label(box, text="+", bg="#F8FAFC", fg="#7B8EA2", font=_font(12),
+        plus = tk.Label(box, text="+", bg="#F8F3FD", fg="#8B82A3", font=_font(12),
                         padx=10, cursor="hand2")
         plus.pack(side="left", fill="y")
         plus.bind("<Button-1>", lambda e: self.open_screen("dashboard"))
+        self._build_form_chip()
 
     def open_screen(self, screen, params=None, add_tab=True, reset_tabs=False):
         if self.screen == "gridcraft" and hasattr(self, "_gc_save_book"):
@@ -2508,6 +2661,8 @@ class GestionPlusApp:
             "compliance": "Conformité RFE", "ebp_bridge": "Compatibilité EBP",
             "backup": "Sauvegarde", "fec": "Export FEC",
             "analytics": "Sections analytiques",
+            "data_exports": "Données & exports",
+            "suite_links": "Suite Plus · Dossiers liés",
             "families": "Familles & tarifs", "replenish": "Réapprovisionnement",
             "reminders": "Relances", "bank": "Remises en banque",
             "wordcraft": "Wordcraft", "gridcraft": "Gridcraft",
@@ -2619,7 +2774,17 @@ class GestionPlusApp:
         tk.Label(box, text=message, bg=color, fg=WHITE, font=_font(9, True),
                  wraplength=520, justify="left").pack(side="left")
         self._toast = box
-        self.root.after(3600, lambda b=box: b.destroy() if b.winfo_exists() else None)
+        previous = getattr(self, "_toast_box", None)
+        if previous is not None and previous is not box:
+            safe_destroy(previous)
+        self._toast_box = box
+        previous_job = getattr(self, "_toast_job", None)
+        if previous_job:
+            try:
+                self.root.after_cancel(previous_job)
+            except tk.TclError:
+                pass
+        self._toast_job = self.root.after(3600, safe_destroy, box)
 
     def history_back(self):
         if len(self.tabs) > 1:
@@ -2652,6 +2817,7 @@ class GestionPlusApp:
         clear(self.content)
         builder = {
             "dashboard": self.build_dashboard,
+            "suite_links": self.build_suite_links,
             "planning": self.build_planning,
             "colleagues": self.build_colleagues,
             "customers": lambda: self.build_partners("customer"),
@@ -2669,6 +2835,7 @@ class GestionPlusApp:
             "inventory": self.build_inventory,
             "replenish": self.build_replenish,
             "reports": self.build_reports,
+            "data_exports": self.build_data_exports,
             "settings": lambda: self.build_settings(self.params.get("section", "company")),
             "option_lists": lambda: self.build_option_lists(self.params.get("name")),
             "doc_designer": self.build_doc_designer,
@@ -2750,22 +2917,23 @@ class GestionPlusApp:
              "pencil", PURPLE, "Portefeuille commercial", k["monthly"], False),
         ]
         for i, (label, value, sub, icon, color, foot, spark, green_delta) in enumerate(kpi_data):
-            c = card(kpis)
+            kpi_bg = ("#FFF0EB", "#EAF8F3", "#EDF2FE", "#F4EFFD")[i]
+            c = card(kpis, bg=kpi_bg)
             c.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 5, 0 if i == 3 else 5))
-            inner_c = tk.Frame(c, bg=CARD)
+            inner_c = tk.Frame(c, bg=kpi_bg)
             inner_c.pack(fill="both", expand=True, padx=13, pady=8)
-            top = tk.Frame(inner_c, bg=CARD)
+            top = tk.Frame(inner_c, bg=kpi_bg)
             top.pack(fill="x")
-            ic = tk.Canvas(top, width=34, height=34, bg=CARD, highlightthickness=0)
+            ic = tk.Canvas(top, width=34, height=34, bg=kpi_bg, highlightthickness=0)
             ic.pack(side="left")
-            ic.create_rectangle(1, 1, 33, 33, fill=blend(color, WHITE, 0.88), outline="")
+            ic.create_rectangle(1, 1, 33, 33, fill=blend(color, WHITE, 0.82), outline="")
             draw_icon(ic, icon, 17, 17, 16, color)
-            tk.Label(top, text=label, bg=CARD, fg=MUTED, font=_font(8, True),
+            tk.Label(top, text=label, bg=kpi_bg, fg=MUTED, font=_font(8, True),
                      anchor="w").pack(side="left", padx=8)
-            val = tk.Frame(inner_c, bg=CARD)
+            val = tk.Frame(inner_c, bg=kpi_bg)
             val.pack(fill="x", pady=(3, 0))
-            tk.Label(val, text=value, bg=CARD, fg=TEXT, font=_font(16, True)).pack(side="left")
-            spark_c = tk.Canvas(val, width=64, height=20, bg=CARD, highlightthickness=0)
+            tk.Label(val, text=value, bg=kpi_bg, fg=TEXT, font=_font(16, True)).pack(side="left")
+            spark_c = tk.Canvas(val, width=64, height=20, bg=kpi_bg, highlightthickness=0)
             spark_c.pack(side="right", pady=(4, 0))
             self._sparkline(spark_c, spark, color)
             if i == 2:
@@ -2774,7 +2942,7 @@ class GestionPlusApp:
                 dfg = BLUE
             else:
                 dfg = GREEN if (k["delta"] >= 0) or not green_delta else RED
-            tk.Label(inner_c, text=sub, bg=CARD, fg=dfg, font=_font(7, True),
+            tk.Label(inner_c, text=sub, bg=kpi_bg, fg=dfg, font=_font(7, True),
                      anchor="w").pack(fill="x")
         # graphique + top clients
         mid = tk.Frame(inner, bg=BG)
@@ -3185,12 +3353,12 @@ class GestionPlusApp:
         tree._compta_columns = columns
         # Mémorise la largeur des colonnes quand la personne fait glisser une
         # séparation : sa mise en page est conservée pour la prochaine fois.
-        tree.bind("<ButtonPress-1>", lambda e, t=tree: self._tree_column_press(e, t),
+        tree.bind("<ButtonPress-1>", lambda e=None, t=tree: self._tree_column_press(e, t),
                   add="+")
         tree.bind("<ButtonRelease-1>",
-                  lambda e, t=tree: self._tree_column_release(e, t), add="+")
+                  lambda e=None, t=tree: self._tree_column_release(e, t), add="+")
         tree.bind("<Configure>",
-                  lambda e, t=tree: self._update_table_xscroll(t), add="+")
+                  lambda e=None, t=tree: self._update_table_xscroll(t), add="+")
         if fit:
             tree.after_idle(lambda t=tree, c=columns: self._fit_table_columns(t, c))
         return frame, tree
@@ -3261,12 +3429,16 @@ class GestionPlusApp:
             pass
 
     def _tree_column_press(self, event, tree):
+        if event is None:
+            return
         try:
             tree._compta_press_region = tree.identify_region(event.x, event.y)
         except tk.TclError:
             tree._compta_press_region = ""
 
     def _tree_column_release(self, event, tree):
+        if event is None:
+            return
         try:
             over_separator = (tree.identify_region(event.x, event.y) == "separator"
                               or getattr(tree, "_compta_press_region", "") == "separator")
@@ -6285,6 +6457,8 @@ class GestionPlusApp:
                          bg=CARD_ALT).pack(side="left", padx=(2, 10))
         for entry in (start_entry, end_entry):
             entry.bind("<Return>", lambda e: self._planning_apply_period_fields())
+        self._bind_date_validation(start_entry, self._planning_period_start_var)
+        self._bind_date_validation(end_entry, self._planning_period_end_var)
         ttk.Button(date_line, text="Appliquer", style="TButton",
                    command=self._planning_apply_period_fields).pack(
                        side="left", padx=(0, 8))
@@ -6980,9 +7154,12 @@ class GestionPlusApp:
                                font=_font(9), insertbackground=TEXT)
             e = tk.Entry(frame, textvariable=row["date"], width=15, **entry_style)
             e.pack(side="left", padx=(6, 4), pady=3)
+            self._bind_date_validation(e, row["date"])
             for key, width in (("start", 7), ("end", 7)):
-                tk.Entry(frame, textvariable=row[key], width=width,
-                         **entry_style).pack(side="left", padx=4, pady=3)
+                time_entry = tk.Entry(frame, textvariable=row[key], width=width,
+                                      **entry_style)
+                time_entry.pack(side="left", padx=4, pady=3)
+                self._bind_time_input(time_entry, row[key])
             ttk.Combobox(frame, textvariable=row["status"], state="readonly",
                          values=model.PLANNING_STATUSES, width=13).pack(
                 side="left", padx=4, pady=3)
@@ -8394,6 +8571,8 @@ class GestionPlusApp:
         end_entry.pack(side="left", padx=(6, 0))
         DatePickerButton(period_line, period_end_var, bg=CARD_ALT).pack(
             side="left", padx=(2, 12))
+        self._bind_date_validation(start_entry, period_start_var)
+        self._bind_date_validation(end_entry, period_end_var)
         tk.Label(period_line, text="JJ/MM/AAAA", bg=CARD_ALT, fg="#8FA0B1",
                  font=_font(7)).pack(side="left")
         # Cadre de la semaine
@@ -8756,6 +8935,7 @@ class GestionPlusApp:
             900, 790, "calendar", BLUE, modal=False)
         self._calendar_dialog = win
         win.protocol("WM_DELETE_WINDOW", lambda: self._close_calendar_dialog(win))
+        win.bind("<Destroy>", self._calendar_destroyed, add="+")
         is_mac = sys.platform == "darwin"
 
         def close_dialog():
@@ -8862,9 +9042,9 @@ class GestionPlusApp:
                    "télécharge l'agenda puis le fusionne.",
                    "Saisir l'adresse…", self._calendar_show_url_bar)
         action_row(sync, "Synchroniser un dossier partagé",
-                   "Déposez compta-plus-planning.ics dans un dossier Google Drive, "
-                   "OneDrive, Dropbox ou réseau : Gestion Plus le relit puis le "
-                   "réécrit à chaque synchronisation.",
+                   f"Déposez {calendar_sync.CALENDAR_FILE} dans un dossier Google "
+                   "Drive, OneDrive, Dropbox ou réseau : Gestion Plus le relit puis "
+                   "le réécrit à chaque synchronisation.",
                    "Choisir un dossier…", self.sync_planning_folder)
 
         # Saisie de l'adresse dans la fenêtre elle-même : sur macOS, une boîte
@@ -8951,6 +9131,12 @@ class GestionPlusApp:
         return win
 
     def _close_calendar_dialog(self, win):
+        job = getattr(win, "_form_fit_job", None)
+        if job:
+            try:
+                win.after_cancel(job)
+            except tk.TclError:
+                pass
         try:
             win.grab_release()
         except tk.TclError:
@@ -8965,6 +9151,14 @@ class GestionPlusApp:
         self._calendar_feed_var = None
 
     # -- fenêtres de dialogue : compatibilité macOS ----------------------
+    def _calendar_destroyed(self, event):
+        if event.widget is not getattr(self, "_calendar_dialog", None):
+            return
+        self._calendar_dialog = None
+        self._calendar_url_frame = None
+        self._calendar_url_entry = None
+        self._calendar_feed_var = None
+
     def _calendar_window(self):
         win = getattr(self, "_calendar_dialog", None)
         try:
@@ -9163,8 +9357,10 @@ class GestionPlusApp:
             except tk.TclError:
                 pass
             result = None
-            for command in (["open", url],
-                            ["open", "-b", "com.apple.iCal", url]):
+            # Calendrier d'abord : « open » seul pourrait confier webcal:// au
+            # navigateur selon les réglages du Mac.
+            for command in (["open", "-b", "com.apple.iCal", url],
+                            ["open", url]):
                 try:
                     result = subprocess.run(command, capture_output=True,
                                             text=True, timeout=20)
@@ -9177,12 +9373,13 @@ class GestionPlusApp:
             self._refresh_calendar_feed_label()
             if opened:
                 self.toast("Calendrier va demander de confirmer l'abonnement "
-                           "(l'adresse est aussi dans le presse-papiers).")
+                           "(adresse aussi dans le presse-papiers ; si rien ne "
+                           "s'ouvre, utilisez « Copier l'adresse »).")
             else:
                 messagebox.showinfo(
                     "Abonnement Calendrier",
                     "Ouvrez Calendrier → Fichier → Nouvel abonnement au calendrier, "
-                    "puis collez l'adresse copiée :\n\n" + url,
+                    "puis collez l'adresse copiée :\n\n" + feed.url,
                     parent=self._calendar_parent())
             self._set_calendar_status(
                 "Abonnement Calendrier : " + url +
@@ -9200,13 +9397,16 @@ class GestionPlusApp:
             feed = self._ensure_calendar_feed()
             if feed is None:
                 return None
-            url = feed.webcal_url
+            # Calendrier accepte l'adresse HTTP dans « Nouvel abonnement » ;
+            # c'est aussi celle qui fonctionne si webcal:// est mal routé.
+            url = feed.url
             try:
                 self.root.clipboard_clear()
                 self.root.clipboard_append(url)
             except tk.TclError:
                 pass
-            self.toast("Adresse d'abonnement copiée : collez-la dans Calendrier.")
+            self.toast("Adresse d'abonnement copiée : collez-la dans Calendrier "
+                       "→ Fichier → Nouvel abonnement.")
             self._set_calendar_status("Adresse d'abonnement Calendrier : " + url)
             return url
         except Exception as exc:
@@ -9409,8 +9609,117 @@ class GestionPlusApp:
         y = max(10, self.root.winfo_rooty() + (self.root.winfo_height() - h) // 2)
         win.geometry(f"{w}x{h}+{x}+{y}")
 
+    def _build_form_chip(self):
+        """Pastille « saisies en cours » dans la barre d'onglets.
+
+        Une fiche ouverte n'empêche plus de travailler ailleurs : la pastille
+        rappelle combien de fenêtres de saisie sont ouvertes et permet de les
+        ramener au premier plan d'un clic.
+        """
+        forms = [entry for entry in getattr(self, "_open_forms", [])
+                 if self._window_alive(entry.get("win"))]
+        if not forms:
+            return
+        try:
+            chip = tk.Frame(self.tabbar, bg=ORANGE_SOFT, cursor="hand2",
+                            highlightbackground="#F0C7BA", highlightthickness=1)
+            chip.pack(side="right", padx=(4, 8), pady=3)
+            label = tk.Label(chip, text=(f"✎ {len(forms)} fiche ouverte" if len(forms) == 1
+                                         else f"✎ {len(forms)} fiches ouvertes"),
+                             bg=ORANGE_SOFT, fg=ORANGE_DARK, font=_font(7, True),
+                             padx=8, pady=2)
+            label.pack()
+            for widget in (chip, label):
+                widget.bind("<Button-1>", lambda e: self._form_chip_menu(e))
+            tooltip(chip, "Vos fiches de saisie restent ouvertes quand vous changez d'onglet")
+        except tk.TclError:
+            pass
+
+    @staticmethod
+    def _window_alive(win):
+        try:
+            return bool(win is not None and win.winfo_exists())
+        except (tk.TclError, AttributeError):
+            return False
+
+    def _form_chip_menu(self, event):
+        forms = [entry for entry in getattr(self, "_open_forms", [])
+                 if self._window_alive(entry.get("win"))]
+        if not forms:
+            return
+        menu = tk.Menu(self.root, tearoff=0, bg=CARD, fg=TEXT,
+                       activebackground=ORANGE_SOFT, activeforeground=ORANGE_DARK,
+                       font=_font(9), bd=0)
+        for entry in forms:
+            title = entry.get("title") or "Fenêtre de saisie"
+            menu.add_command(label=title,
+                             command=lambda w=entry.get("win"): self._focus_form(w))
+        menu.add_separator()
+        menu.add_command(label="Fermer toutes les fiches", command=self._close_all_forms)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            try:
+                menu.grab_release()
+            except tk.TclError:
+                pass
+
+    def _focus_form(self, win):
+        if not self._window_alive(win):
+            return
+        try:
+            win.deiconify()
+            win.lift()
+            win.focus_force()
+        except tk.TclError:
+            pass
+
+    def _close_all_forms(self):
+        for entry in list(getattr(self, "_open_forms", [])):
+            win = entry.get("win")
+            if self._window_alive(win):
+                try:
+                    win.destroy()
+                except tk.TclError:
+                    pass
+        self._open_forms = []
+        self._safe_refresh_tabbar()
+
+    def _safe_refresh_tabbar(self):
+        try:
+            if self.tabbar.winfo_exists():
+                self._build_tabbar()
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _register_form(self, win, title):
+        entry = {"win": win, "title": title}
+        self._open_forms.append(entry)
+
+        def gone(event=None):
+            if event is not None and event.widget is not win:
+                return
+            try:
+                self._open_forms.remove(entry)
+            except ValueError:
+                pass
+            self._safe_refresh_tabbar()
+
+        win.bind("<Destroy>", gone, add="+")
+        win._form_title = title
+        win._origin_tab = self.active_tab
+        self._safe_refresh_tabbar()
+        return entry
+
     def _form_window(self, title, subtitle, width=1060, height=720, icon="users",
-                     color=ORANGE, modal=True):
+                     color=ORANGE, modal=False):
+        """Ouvre une fenêtre de saisie non bloquante.
+
+        Par défaut la fenêtre ne prend plus la main sur l'application : elle
+        reste ouverte et l'on peut changer d'onglet, consulter une autre fiche
+        ou modifier un autre élément, puis revenir par la pastille de la barre
+        d'onglets. Les petites confirmations, elles, restent modales.
+        """
         win = tk.Toplevel(self.root)
         win.withdraw()
         win.title(title)
@@ -9521,7 +9830,19 @@ class GestionPlusApp:
                 win.grab_set()
             except tk.TclError:
                 pass
-        win.after(30, _fit)
+        fit_job = win.after(30, _fit)
+        win._form_fit_job = fit_job
+
+        def _cancel_fit(event=None):
+            if event is not None and event.widget is not win:
+                return
+            try:
+                win.after_cancel(fit_job)
+            except tk.TclError:
+                pass
+
+        win.bind("<Destroy>", _cancel_fit, add="+")
+        self._register_form(win, title)
         return win, body, footer
 
     def _form_tab(self, notebook, title):
@@ -9594,24 +9915,79 @@ class GestionPlusApp:
                 pass
 
         footer.bind("<Configure>", _fit, add="+")
-        win.after(40, _fit)
+        fit_job = win.after(40, _fit)
+
+        def _cancel_footer_fit(event=None):
+            if event is not None and event.widget is not win:
+                return
+            try:
+                win.after_cancel(fit_job)
+            except tk.TclError:
+                pass
+
+        win.bind("<Destroy>", _cancel_footer_fit, add="+")
         win._compta_buttons = {"save": save, "close": close, "new": new,
                                "cancel": cancel or win.destroy}
         return box
 
     def _bind_date_validation(self, widget, var, guard=None):
-        """Normalise une date saisie et signale une saisie impossible.
+        """Ajoute les / pendant la frappe et normalise la date.
 
-        `guard` reproduit le veto d'EBP sur le changement de date
+        La personne tape « 01022026 » et voit « 01/02/2026 » se former ; les
+        séparateurs ne peuvent donc pas être oubliés ou placés au mauvais
+        endroit. `guard` reproduit le veto d'EBP sur le changement de date
         (OnDocumentDateChanging, 0x06006DC6) : une date refusée rend la valeur
         précédente au lieu d'être écrite.
         """
         last = {"value": var.get()}
+        mask = {"digits": _mask_digits(var.get()), "shown": str(var.get()).strip()}
+        navigation = {
+            "Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next",
+            "Tab", "ISO_Left_Tab", "Shift_L", "Shift_R", "Control_L", "Control_R",
+            "Alt_L", "Alt_R", "Escape", "Return", "KP_Enter", "Delete",
+        }
+
+        def masked(event=None):
+            if event is not None and event.keysym in navigation:
+                return
+            text = str(var.get())
+            shown = mask["shown"]
+            try:
+                caret = widget.index("insert")
+            except tk.TclError:
+                caret = len(text)
+            # Une retouche au milieu du champ n'est pas reformatée : on ne
+            # déplace pas le curseur sous les doigts.
+            if caret < len(text):
+                mask["shown"] = text
+                mask["digits"] = _mask_digits(text)[:8]
+                return
+            if text == shown:
+                return
+            if (text.startswith(shown) and len(text) == len(shown) + 1
+                    and text[-1:].isdigit()):
+                digits = mask["digits"] + text[-1]
+            elif shown.startswith(text) and len(text) == len(shown) - 1:
+                digits = mask["digits"][:-1]
+            else:
+                digits = _mask_digits(text)
+            digits = digits[:8]
+            new_text = format_date_mask(digits)
+            mask["digits"] = digits
+            mask["shown"] = new_text
+            if new_text != text:
+                var.set(new_text)
+            try:
+                widget.icursor("end")
+            except tk.TclError:
+                pass
 
         def check(_event=None):
             text = str(var.get()).strip()
             if not text:
                 last["value"] = ""
+                mask["digits"] = ""
+                mask["shown"] = ""
                 try:
                     widget.configure(style="TEntry")
                 except tk.TclError:
@@ -9628,6 +10004,8 @@ class GestionPlusApp:
                 previous = parse_date(last["value"])
                 if parsed != previous and not guard(parsed):
                     var.set(last["value"])
+                    mask["digits"] = _mask_digits(last["value"])
+                    mask["shown"] = str(last["value"])
                     try:
                         widget.configure(style="TEntry")
                     except tk.TclError:
@@ -9637,14 +10015,107 @@ class GestionPlusApp:
             if normalised != text:
                 var.set(normalised)
             last["value"] = normalised
+            mask["digits"] = _mask_digits(normalised)
+            mask["shown"] = normalised
             try:
                 widget.configure(style="TEntry")
             except tk.TclError:
                 pass
 
+        widget.bind("<KeyRelease>", masked, add="+")
         widget.bind("<FocusOut>", check, add="+")
         widget.bind("<Return>", check, add="+")
-        tooltip(widget, "Format JJ/MM/AAAA — ou cliquez sur le calendrier")
+        tooltip(widget, "Format JJ/MM/AAAA — les / s'ajoutent seuls, ou cliquez sur le calendrier")
+
+    def _bind_time_input(self, widget, var):
+        """Ajoute le : pendant la frappe d'une heure et vérifie HH:MM.
+
+        « 900 » ou « 0900 » donnent « 09:00 » ; « 9h30 », « 9.30 » et « 9:5 »
+        sont acceptés à la sortie du champ et remis au format HH:MM.
+        """
+        mask = {"digits": _mask_digits(var.get()), "shown": str(var.get()).strip()}
+        navigation = {
+            "Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next",
+            "Tab", "ISO_Left_Tab", "Shift_L", "Shift_R", "Control_L", "Control_R",
+            "Alt_L", "Alt_R", "Escape", "Return", "KP_Enter", "Delete",
+        }
+
+        def masked(event=None):
+            if event is not None and event.keysym in navigation:
+                return
+            text = str(var.get())
+            shown = mask["shown"]
+            try:
+                caret = widget.index("insert")
+            except tk.TclError:
+                caret = len(text)
+            if caret < len(text):
+                mask["shown"] = text
+                mask["digits"] = _mask_digits(text)[:4]
+                return
+            if text == shown:
+                return
+            previous = mask["digits"]
+            if (text.startswith(shown) and len(text) == len(shown) + 1
+                    and text[-1:].isdigit()):
+                digits = previous + text[-1]
+            elif shown.startswith(text) and len(text) == len(shown) - 1:
+                digits = previous[:-1]
+            else:
+                digits = _mask_digits(text)
+            digits = digits[:4]
+            new_text = format_time_mask(digits, previous)
+            mask["digits"] = digits
+            mask["shown"] = new_text
+            if new_text != text:
+                var.set(new_text)
+            try:
+                widget.icursor("end")
+            except tk.TclError:
+                pass
+
+        def check(_event=None):
+            text = str(var.get()).strip()
+            if not text:
+                mask["digits"], mask["shown"] = "", ""
+                try:
+                    widget.configure(style="TEntry")
+                except tk.TclError:
+                    pass
+                return
+            normalised = None
+            raw = text.lower().replace("h", ":").replace(".", ":")
+            parts = raw.split(":")
+            if len(parts) == 2:
+                try:
+                    hour, minute = int(parts[0]), int(parts[1])
+                except (TypeError, ValueError):
+                    hour = minute = None
+                if hour is not None and 0 <= hour <= 23 and 0 <= minute <= 59:
+                    normalised = f"{hour:02d}:{minute:02d}"
+            elif text.isdigit() and len(text) == 3:
+                hour, minute = int(text[0]), int(text[1:])
+                if 0 <= hour <= 23 and 0 <= minute <= 59:
+                    normalised = f"{hour:02d}:{minute:02d}"
+            if normalised is None:
+                try:
+                    widget.configure(style="TimeError.TEntry")
+                except tk.TclError:
+                    pass
+                return
+            if normalised != text:
+                var.set(normalised)
+            mask["digits"] = _mask_digits(normalised)
+            mask["shown"] = normalised
+            try:
+                widget.configure(style="TEntry")
+            except tk.TclError:
+                pass
+
+        widget.bind("<KeyRelease>", masked, add="+")
+        widget.bind("<FocusOut>", check, add="+")
+        widget.bind("<Return>", check, add="+")
+        tooltip(widget, "Format HH:MM — le : s'ajoute seul (ex. 900 ou 0900)")
 
     def _field(self, parent, label, var, row, col, kind="entry", values=None, width=30,
                required=False, readonly=False, colspan=1, hint=None, height=1,
@@ -9659,7 +10130,8 @@ class GestionPlusApp:
         if hint:
             tk.Label(lab, text=hint, bg=CARD, fg="#9AA8B7", font=_font(7)).pack(side="right")
         date_like = (kind == "entry" and not readonly and is_date_field_label(label))
-        use_line = bool(add_command) or bool(edit_command) or date_like
+        time_like = (kind == "entry" and not readonly and is_time_field_label(label))
+        use_line = bool(add_command) or bool(edit_command) or date_like or time_like
         if use_line:
             line = tk.Frame(holder, bg=CARD)
             line.pack(fill="x", pady=(2, 0))
@@ -9681,6 +10153,8 @@ class GestionPlusApp:
             if date_like:
                 DatePickerButton(line, var, before_pick=date_guard).pack(side="left", padx=(3, 0))
                 self._bind_date_validation(widget, var, guard=date_guard)
+            elif time_like:
+                self._bind_time_input(widget, var)
             if add_command:
                 self._plus_button(line, add_command, add_tip).pack(side="left", padx=(4, 0))
             if edit_command:
@@ -10556,7 +11030,8 @@ class GestionPlusApp:
             except Exception:
                 pass
             self._reveal_saved("customer" if kind == "customer" else "supplier", pid,
-                               navigate=(action in ("close", "new") and on_done is None))
+                               navigate=(action in ("close", "new") and on_done is None
+                                         and getattr(win, "_origin_tab", None) == self.active_tab))
             if on_done:
                 try:
                     on_done(pid)
@@ -11938,7 +12413,9 @@ class GestionPlusApp:
                 messagebox.showerror("Enregistrement impossible", msg, parent=win)
                 return False
             self.toast(msg)
-            self._reveal_saved("item", iid, navigate=(action in ("close", "new") and on_done is None))
+            self._reveal_saved("item", iid, navigate=(action in ("close", "new")
+                                                      and on_done is None
+                                                      and getattr(win, "_origin_tab", None) == self.active_tab))
             if on_done:
                 try:
                     on_done(iid)
@@ -13120,7 +13597,11 @@ class GestionPlusApp:
         self._doc_field(tab, "% Remise en pied", self.doc_vars["discount"], 0, 0, readonly=sealed)
         self._doc_field(tab, "% Escompte financier", self.doc_vars["financial"], 0, 1, readonly=sealed)
         self._doc_field(tab, "Port HT", self.doc_vars["shipping"], 1, 0, readonly=sealed)
-        self._doc_field(tab, "Éco-contribution HT", self.doc_vars["ecotax"], 1, 1, readonly=sealed)
+        # Sur une pièce récente, l'éco-contribution est la somme des lignes
+        # (unité de l'article x quantité) : le champ ne se saisit pas, il
+        # s'affiche. Une pièce importée garde sa saisie d'en-tête.
+        self._doc_field(tab, "Éco-contribution HT", self.doc_vars["ecotax"], 1, 1,
+                        readonly=(sealed or bool(doc.get("ecotax_from_lines"))))
         self._doc_field(tab, "Notes / mentions particulières", self.doc_vars["notes"], 2, 0,
                         colspan=2, readonly=sealed)
         ttk.Button(tab, text="Appliquer les paramètres", style="Ghost.TButton",
@@ -20122,6 +20603,691 @@ class GestionPlusApp:
         self.toast("Export Excel terminé." if str(path).lower().endswith(".xlsx")
                    else "Export CSV terminé.")
 
+    # ------------------------------------------------------------------
+    # export des bases de données (Excel / Gridcraft)
+    # ------------------------------------------------------------------
+    def _database_keys(self, keys=None):
+        import gridcraft as gc
+        available = [key for key, _name, _func in gc.DATASETS]
+        chosen = [key for key in (keys or available) if key in gc.DATASET_BY_KEY]
+        return chosen or available
+
+    def _database_label(self, key):
+        import gridcraft as gc
+        entry = gc.DATASET_BY_KEY.get(key)
+        return entry[0] if entry else str(key)
+
+    def export_databases_excel(self, keys=None, parent=None):
+        """Écrit un classeur .xlsx avec une feuille par base sélectionnée."""
+        import gridcraft as gc
+        chosen = self._database_keys(keys)
+        if not chosen:
+            self.toast("Aucune base à exporter.", "info")
+            return None
+        if len(chosen) == 1:
+            label = self._database_label(chosen[0])
+            initial = "%s_%s.xlsx" % (label.replace(" ", "_"), model.today().isoformat())
+        else:
+            label = "Bases Gestion Plus"
+            initial = "Bases_Gestion_Plus_%s.xlsx" % model.today().isoformat()
+        path = filedialog.asksaveasfilename(
+            parent=parent or self.root, title="Exporter %s vers Excel" % label,
+            defaultextension=".xlsx", initialfile=initial,
+            filetypes=[("Classeur Excel", "*.xlsx"), ("Tous les fichiers", "*.*")])
+        if not path:
+            return None
+        if not str(path).lower().endswith(".xlsx"):
+            path = str(path) + ".xlsx"
+        try:
+            sheets = gc.export_database(path, self.dossier, chosen)
+        except Exception as exc:
+            messagebox.showerror("Export impossible", str(exc), parent=parent or self.root)
+            return None
+        self.toast("Export Excel terminé : %d feuille(s) — %s."
+                   % (len(sheets), os.path.basename(path)))
+        self.set_status("Export Excel : %s" % os.path.basename(path))
+        return path
+
+    def open_databases_in_gridcraft(self, keys=None):
+        """Crée un classeur Gridcraft relié au dossier, puis l'ouvre."""
+        import gridcraft as gc
+        chosen = self._database_keys(keys)
+        if not chosen:
+            self.toast("Aucune base à ouvrir.", "info")
+            return None
+        label = (self._database_label(chosen[0]) if len(chosen) == 1
+                 else "Bases du dossier")
+        name = "%s — %s" % (label, fr_date(today()))
+        try:
+            book = gc.workbook_from_datasets(self.dossier, chosen, name=name)
+            gc.add(self.dossier, book)
+        except Exception as exc:
+            messagebox.showerror("Gridcraft impossible", str(exc), parent=self.root)
+            return None
+        self.open_screen("gridcraft", {"book_id": book.get("id")})
+        self.toast("Classeur Gridcraft créé : il reste relié aux données du dossier.")
+        return book
+
+    def database_export_dialog(self, keys=None):
+        """Fenêtre commune : cocher les bases, puis Excel ou Gridcraft."""
+        import gridcraft as gc
+        win = tk.Toplevel(self.root)
+        win.title("Exporter les données")
+        win.configure(bg=BG)
+        win.transient(self.root)
+        tk.Label(win, text="Exporter les données", bg=BG, fg=TEXT,
+                 font=_font(14, True)).pack(anchor="w", padx=18, pady=(16, 2))
+        tk.Label(win, text="Les tables cochées partent en Excel ou s'ouvrent dans Gridcraft, "
+                           "avec toutes leurs colonnes.",
+                 bg=BG, fg=MUTED, font=_font(8), wraplength=660,
+                 justify="left").pack(anchor="w", padx=18)
+        picker = card(win)
+        picker.pack(fill="both", expand=True, padx=18, pady=8)
+        holder = ScrollFrame(picker, bg=CARD, pad=0)
+        holder.pack(fill="both", expand=True, padx=6, pady=6)
+        preselected = set(self._database_keys(keys))
+        vars_ = {}
+        for key, label, func in gc.DATASETS:
+            data = func(self.dossier)
+            row = tk.Frame(holder.body, bg=CARD)
+            row.pack(fill="x", padx=4, pady=2)
+            var = tk.BooleanVar(value=key in preselected)
+            vars_[key] = var
+            ttk.Checkbutton(row, variable=var).pack(side="left")
+            tk.Label(row, text=label, bg=CARD, fg=TEXT, font=_font(9, True),
+                     width=24, anchor="w").pack(side="left")
+            tk.Label(row, text="%d ligne%s · %d colonne%s" % (
+                len(data["rows"]), "s" if len(data["rows"]) > 1 else "",
+                len(data["columns"]), "s" if len(data["columns"]) > 1 else ""),
+                bg=CARD, fg=MUTED, font=_font(8)).pack(side="left")
+        actions = tk.Frame(win, bg=BG)
+        actions.pack(fill="x", padx=18, pady=(2, 14))
+        info = tk.Frame(actions, bg=BG)
+        info.pack(side="left")
+        tk.Label(info, text="Astuce : Gridcraft garde le lien avec le dossier.",
+                 bg=BG, fg=MUTED, font=_font(7)).pack(anchor="w")
+        tk.Label(info, text="Toutes les colonnes des fiches sont reprises, pas seulement la vue affichée.",
+                 bg=BG, fg=MUTED, font=_font(7)).pack(anchor="w", pady=(2, 0))
+
+        def chosen():
+            return [key for key in vars_ if vars_[key].get()]
+
+        def do_excel():
+            picked = chosen()
+            if not picked:
+                self.toast("Sélectionnez au moins une base.", "info")
+                return
+            path = self.export_databases_excel(picked, parent=win)
+            if path:
+                win.destroy()
+
+        def do_gridcraft():
+            picked = chosen()
+            if not picked:
+                self.toast("Sélectionnez au moins une base.", "info")
+                return
+            if self.open_databases_in_gridcraft(picked):
+                win.destroy()
+
+        ttk.Button(actions, text="Ouvrir dans Gridcraft", style="Ghost.TButton",
+                   command=do_gridcraft).pack(side="right", padx=(6, 0))
+        ttk.Button(actions, text="Exporter en Excel", style="Accent.TButton",
+                   command=do_excel).pack(side="right")
+        self.database_export_dialog_vars = vars_
+        self._center(win, 720, 560)
+        return win
+
+    def _selected_database_keys(self):
+        vars_ = getattr(self, "data_export_vars", {}) or {}
+        return [key for key, var in vars_.items() if var.get()]
+
+    def export_selected_databases_excel(self):
+        keys = self._selected_database_keys()
+        if not keys:
+            self.toast("Cochez au moins une base.", "info")
+            return
+        return self.export_databases_excel(keys)
+
+    def export_selected_databases_gridcraft(self):
+        keys = self._selected_database_keys()
+        if not keys:
+            self.toast("Cochez au moins une base.", "info")
+            return
+        return self.open_databases_in_gridcraft(keys)
+
+    def export_all_databases_excel(self):
+        self.export_databases_excel(None)
+
+    def export_all_databases_gridcraft(self):
+        self.open_databases_in_gridcraft(None)
+
+    # -- Suite Plus : dossiers liés entre les logiciels --------------------
+    def _suite_rows(self):
+        try:
+            return self.dossier.suite_link_rows()
+        except Exception:
+            return []
+
+    def _suite_link_id(self, tree=None):
+        tree = tree or getattr(self, "_suite_tree", None)
+        if tree is None:
+            return ""
+        selection = tree.selection()
+        return str(selection[0]) if selection else ""
+
+    def _suite_open_location(self, path):
+        """Ouvre l'emplacement du dossier lié, jamais le JSON dans un éditeur."""
+        path = str(path or "")
+        if not path or not os.path.exists(path):
+            messagebox.showwarning("Dossier introuvable",
+                                   "Ce dossier n'existe plus à cet emplacement.",
+                                   parent=self.root)
+            return False
+        try:
+            if os.path.isdir(path):
+                if model.sys_platform() == "Windows":
+                    os.startfile(path)
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", path])
+                else:
+                    subprocess.Popen(["xdg-open", path])
+            elif model.sys_platform() == "Windows":
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", "-R", path])
+            else:
+                subprocess.Popen(["xdg-open", os.path.dirname(path) or "."])
+            return True
+        except OSError as exc:
+            messagebox.showerror("Ouverture impossible", str(exc), parent=self.root)
+            return False
+
+    def _suite_copy_code(self):
+        code = self.dossier.suite_code()
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(code)
+            self.toast(f"Code {code} copié. Collez-le dans le dossier de l'autre logiciel.")
+        except tk.TclError:
+            self.toast(f"Code du dossier : {code}")
+
+    def _suite_change_code(self):
+        current = self.dossier.suite_code()
+        value = simpledialog.askstring(
+            "Code du dossier commun",
+            "Ce code identifie le même dossier dans tous les logiciels de la suite.\n"
+            "Il est écrit dans la carte de chaque dossier lié.\n\n"
+            "Nouveau code (lettres, chiffres et tirets) :",
+            initialvalue=current, parent=self.root)
+        if value is None:
+            return
+        code = suite_plus.normalise_code(value)
+        if not suite_plus.valid_code(code):
+            messagebox.showwarning(
+                "Code invalide",
+                "Le code doit contenir de 3 à 40 lettres, chiffres ou tirets.",
+                parent=self.root)
+            return
+        if code == current:
+            return
+        linked = self._suite_rows()
+        if linked and not messagebox.askyesno(
+                "Changer le code commun",
+                f"Le code {current} va devenir {code}.\n\n"
+                f"Les {len(linked)} dossier(s) lié(s) recevront aussi ce nouveau "
+                "code dans leur carte. Les données ne sont pas modifiées.\n\n"
+                "Continuer ?", parent=self.root):
+            return
+        ok, message = self.dossier.set_suite_code(code, cascade=True)
+        self.toast(message, "ok" if ok else "error")
+        if ok:
+            self._render_content()
+
+    def _suite_ensure_marker(self):
+        ok, target = self.dossier.ensure_suite_marker()
+        if ok:
+            self.toast(f"Carte du dossier écrite : {os.path.basename(target)}")
+        elif self.dossier.demo or not self.dossier.autosave:
+            self.toast("Un dossier de démonstration n'écrit pas de carte.", "error")
+        else:
+            self.toast("La carte n'a pas pu être écrite à côté du dossier.", "error")
+        if ok:
+            self._render_content()
+
+    def _suite_sync_one(self, link_id, quiet=False):
+        if not link_id:
+            if not quiet:
+                self.toast("Sélectionnez d'abord un dossier lié.", "error")
+            return False
+        ok, message, _link = self.dossier.sync_suite_link(link_id)
+        if not quiet or not ok:
+            self.toast(message, "ok" if ok else "error")
+        return ok
+
+    def _suite_sync_selected(self):
+        self._suite_sync_one(self._suite_link_id())
+        self._render_content()
+
+    def _suite_sync_all(self):
+        ok, message, _count = self.dossier.sync_all_suite_links()
+        self.toast(message, "ok" if ok else "error")
+        self._render_content()
+
+    def _suite_unlink_selected(self):
+        link_id = self._suite_link_id()
+        row = next((r for r in self._suite_rows() if r["id"] == link_id), None)
+        if not row:
+            self.toast("Sélectionnez d'abord un dossier lié.", "error")
+            return
+        if not messagebox.askyesno(
+                "Délier ce dossier",
+                f"Délier « {row['label']} » ({row['software_label']}) ?\n\n"
+                "Le dossier et sa carte restent intacts sur le disque ; seul le "
+                "lien disparaît de Gestion Plus.", parent=self.root):
+            return
+        ok, message = self.dossier.unlink_suite_dossier(link_id)
+        self.toast(message, "ok" if ok else "error")
+        self._render_content()
+
+    def _suite_open_selected(self):
+        link_id = self._suite_link_id()
+        row = next((r for r in self._suite_rows() if r["id"] == link_id), None)
+        if not row:
+            self.toast("Sélectionnez d'abord un dossier lié.", "error")
+            return
+        self._suite_open_location(row["path"])
+
+    def _suite_link_dialog(self, parent=None):
+        """Relie le dossier courant à un dossier d'un autre logiciel."""
+        win = tk.Toplevel(self.root)
+        win.title("Lier un dossier de la suite")
+        win.configure(bg=CARD)
+        win.transient(self.root)
+        win.grab_set()
+        tk.Label(win, text="Lier un dossier de la suite", bg=CARD, fg=TEXT,
+                 font=_font(13, True)).pack(anchor="w", padx=18, pady=(16, 2))
+        tk.Label(win, text=("Choisissez le dossier de la même entreprise dans Projet Plus, "
+                             "Risk Plus, Compta Plus ou un logiciel à venir. Gestion Plus "
+                             "écrit une carte de dossier commune à côté du fichier choisi, "
+                             "puis partage les fiches clients et fournisseurs."),
+                 bg=CARD, fg=MUTED, font=_font(8), wraplength=620,
+                 justify="left").pack(anchor="w", padx=18, pady=(0, 8))
+        form = tk.Frame(win, bg=CARD)
+        form.pack(fill="x", padx=10)
+        form.grid_columnconfigure(0, weight=1)
+        form.grid_columnconfigure(1, weight=2)
+        options = self.dossier.suite_software_options()
+        priority = {"projet": 0, "risk": 1, "compta": 2, "paie": 3, "crm": 4,
+                    "other": 5, "gestion": 6}
+        options.sort(key=lambda row: priority.get(row["key"], 8))
+        labels = [f"{row['label']} — {row['family']}" for row in options]
+        by_label = dict(zip(labels, options))
+        software_var = tk.StringVar(value=labels[0])
+        custom_var = tk.StringVar()
+        path_var = tk.StringVar()
+        label_var = tk.StringVar()
+        share_var = tk.BooleanVar(value=True)
+        self._field(form, "Logiciel", software_var, 0, 0, kind="combo",
+                    values=labels, width=28, readonly=True)
+        custom_entry = self._field(form, "Nom du logiciel (si absent de la liste)",
+                                   custom_var, 0, 1)
+        self._field(form, "Dossier de l'autre logiciel (fichier ou répertoire)",
+                    path_var, 1, 0, colspan=2)
+        self._field(form, "Nom affiché dans Gestion Plus", label_var, 2, 0, colspan=2)
+        ttk.Checkbutton(form, text="Partager les fiches clients et fournisseurs",
+                        variable=share_var).grid(row=3, column=0, columnspan=2,
+                                                 sticky="w", padx=9, pady=(5, 2))
+        info = tk.Frame(win, bg=BLUE_SOFT)
+        info.pack(fill="x", padx=18, pady=(8, 4))
+        info_label = tk.Label(info, text=("Aucun dossier choisi. Utilisez « Fichier… » "
+                                          "ou « Répertoire… »."),
+                              bg=BLUE_SOFT, fg="#355B8C", font=_font(8),
+                              wraplength=600, justify="left", anchor="w")
+        info_label.pack(anchor="w", padx=10, pady=8)
+
+        def selected_software():
+            row = by_label.get(software_var.get()) or options[0]
+            key = row["key"]
+            custom = custom_var.get().strip()
+            if key.startswith("custom-"):
+                custom = custom or row.get("custom") or row["label"]
+                key = "other"
+            return key, custom, row
+
+        def refresh_info(_=None):
+            key, custom, row = selected_software()
+            custom_entry.configure(
+                state="normal" if key == "other" else "disabled")
+            path = path_var.get().strip()
+            if not path:
+                info_label.configure(
+                    text=("Aucun dossier choisi. Utilisez « Fichier… » ou « Répertoire… »."))
+                info_label.master.configure(bg=BLUE_SOFT)
+                return
+            data = suite_plus.dossier_info(path)
+            if not data["exists"]:
+                info_label.configure(text="Ce chemin n'existe pas sur l'ordinateur.")
+                info_label.master.configure(bg=RED_SOFT)
+                return
+            parts = [f"Entreprise : {data.get('company') or 'non reconnue'}"]
+            if data.get("software"):
+                parts.append(f"Logiciel : {data['software']}")
+            if data.get("projects"):
+                parts.append(f"{data['projects']} projet(s)")
+            if data.get("risks"):
+                parts.append(f"{data['risks']} risque(s)")
+            if data.get("partners"):
+                parts.append(f"{data['partners']} tiers")
+            marker = data.get("marker") or {}
+            if marker.get("code"):
+                parts.append(f"code déjà présent : {marker['code']}")
+            info_label.configure(text=" · ".join(parts))
+            info_label.master.configure(bg=BLUE_SOFT)
+            if not label_var.get().strip():
+                label_var.set(data.get("company") or data.get("label") or "")
+
+        def choose_path(kind):
+            if kind == "folder":
+                path = filedialog.askdirectory(
+                    parent=win, title="Choisir le dossier de l'autre logiciel")
+            else:
+                path = filedialog.askopenfilename(
+                    parent=win, title="Choisir le dossier de l'autre logiciel",
+                    filetypes=[("Dossier JSON", "*.json"), ("Tous les fichiers", "*.*")])
+            if path:
+                path_var.set(path)
+                refresh_info()
+
+        software_var.trace_add("write", refresh_info)
+        path_var.trace_add("write", refresh_info)
+        picker = tk.Frame(win, bg=CARD)
+        picker.pack(fill="x", padx=18, pady=(0, 4))
+        ttk.Button(picker, text="Fichier…", style="Ghost.TButton",
+                   command=lambda: choose_path("file")).pack(side="left")
+        ttk.Button(picker, text="Répertoire…", style="Ghost.TButton",
+                   command=lambda: choose_path("folder")).pack(side="left", padx=5)
+
+        def do_link():
+            key, custom, _row = selected_software()
+            if key == "other" and not custom:
+                messagebox.showwarning(
+                    "Nom du logiciel",
+                    "Indiquez le nom du logiciel à relier (par exemple « Projet Plus »).",
+                    parent=win)
+                return
+            ok, message, detail = self.dossier.link_suite_dossier(
+                key, path_var.get().strip(), label=label_var.get().strip(),
+                custom_software=custom, share_partners=bool(share_var.get()))
+            if not ok and isinstance(detail, dict) and detail.get("code_conflict"):
+                other_code = detail["code_conflict"]
+                if messagebox.askyesno(
+                        "Code commun différent",
+                        f"Le dossier choisi porte déjà le code {other_code}.\n\n"
+                        "Adopter ce code pour les deux dossiers ? Les cartes des "
+                        "autres dossiers liés seront mises à jour, sans toucher aux "
+                        "données.", parent=win):
+                    ok, message, detail = self.dossier.link_suite_dossier(
+                        key, path_var.get().strip(), label=label_var.get().strip(),
+                        custom_software=custom, share_partners=bool(share_var.get()),
+                        adopt_code=True)
+                else:
+                    return
+            if ok:
+                win.destroy()
+                self.toast(message)
+                self._render_content()
+            else:
+                messagebox.showwarning("Lien impossible", message, parent=win)
+
+        ttk.Button(win, text="Lier ce dossier", style="Accent.TButton",
+                   command=do_link).pack(side="right", padx=16, pady=14)
+        ttk.Button(win, text="Annuler", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", pady=14)
+        win._compta_buttons = {"save": do_link, "close": do_link, "cancel": win.destroy}
+        self._center(win, 700, 580)
+        refresh_info()
+
+    def build_suite_links(self):
+        """Le même dossier d'entreprise, relié aux autres logiciels de la suite."""
+        outer = tk.Frame(self.content, bg=BG)
+        outer.pack(fill="both", expand=True)
+        inner = tk.Frame(outer, bg=BG)
+        inner.pack(fill="both", expand=True, padx=18, pady=(12, 12))
+        head = tk.Frame(inner, bg=BG)
+        head.pack(fill="x")
+        left = tk.Frame(head, bg=BG)
+        left.pack(side="left")
+        tk.Label(left, text="Suite Plus · Dossiers liés", bg=BG, fg=TEXT,
+                 font=_font(17, True)).pack(anchor="w")
+        tk.Label(left, text=("Un seul dossier d'entreprise, reconnu par Gestion Plus, "
+                             "Projet Plus, Risk Plus et les logiciels suivants."),
+                 bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w", pady=(2, 0))
+        right = tk.Frame(head, bg=BG)
+        right.pack(side="right", pady=4)
+        ttk.Button(right, text="+ Lier un dossier", style="Accent.TButton",
+                   command=self._suite_link_dialog).pack(side="left", padx=3)
+        ttk.Button(right, text="Synchroniser tout", style="Ghost.TButton",
+                   command=self._suite_sync_all).pack(side="left", padx=3)
+
+        code = self.dossier.suite_code()
+        try:
+            self.dossier.ensure_suite_marker()
+        except (OSError, TypeError):
+            pass
+        rows = self._suite_rows()
+        linked = sum(1 for row in rows if row["status"] == "linked")
+        missing = sum(1 for row in rows if row["status"] == "missing")
+        code_card = tk.Frame(inner, bg=CARD, highlightbackground=BORDER,
+                             highlightthickness=1)
+        code_card.pack(fill="x", pady=(10, 8))
+        cc = tk.Frame(code_card, bg=CARD)
+        cc.pack(fill="x", padx=14, pady=11)
+        left_code = tk.Frame(cc, bg=CARD)
+        left_code.pack(side="left", fill="x", expand=True)
+        tk.Label(left_code, text="CODE COMMUN DU DOSSIER", bg=CARD, fg="#8A9AAB",
+                 font=_font(7, True)).pack(anchor="w")
+        tk.Label(left_code, text=code, bg=CARD, fg=NAVY,
+                 font=_font(18, True)).pack(anchor="w", pady=(1, 1))
+        tk.Label(left_code, text=("Ce code est écrit dans la carte de chaque dossier lié. "
+                                   "Un logiciel futur peut le lire sans dépendre de Gestion Plus."),
+                 bg=CARD, fg=MUTED, font=_font(8), wraplength=620,
+                 justify="left").pack(anchor="w")
+        actions = tk.Frame(cc, bg=CARD)
+        actions.pack(side="right", padx=(10, 0))
+        ttk.Button(actions, text="Copier", style="Ghost.TButton",
+                   command=self._suite_copy_code).pack(side="left", padx=3)
+        ttk.Button(actions, text="Changer…", style="Ghost.TButton",
+                   command=self._suite_change_code).pack(side="left", padx=3)
+        ttk.Button(actions, text="Créer la carte", style="Ghost.TButton",
+                   command=self._suite_ensure_marker).pack(side="left", padx=3)
+
+        summary = tk.Frame(inner, bg=CARD, highlightbackground=BORDER,
+                           highlightthickness=1)
+        summary.pack(fill="x", pady=(0, 8))
+        for label, value, color in (
+                ("Dossiers liés", str(len(rows)), TEXT),
+                ("Prêts", str(linked), GREEN if linked else MUTED),
+                ("À rebrancher", str(missing), RED if missing else MUTED),
+                ("Logiciels de la suite", str(len(self.dossier.suite_software_options())), BLUE)):
+            box = tk.Frame(summary, bg=CARD)
+            box.pack(side="left", padx=18, pady=9)
+            tk.Label(box, text=label, bg=CARD, fg=MUTED, font=_font(7)).pack(anchor="w")
+            tk.Label(box, text=value, bg=CARD, fg=color,
+                     font=_font(13, True)).pack(anchor="w")
+        tk.Label(summary, text=("Un dossier lié peut être sur un autre disque ou un dossier "
+                                "partagé : Gestion Plus ne déplace ni ne modifie ses données."),
+                 bg=CARD, fg=MUTED, font=_font(8), wraplength=420,
+                 justify="left").pack(side="right", padx=16)
+
+        table_card = card(inner)
+        table_card.pack(fill="both", expand=True, pady=(0, 0))
+        toolbar = tk.Frame(table_card, bg=CARD)
+        toolbar.pack(fill="x", padx=10, pady=(7, 2))
+        tk.Label(toolbar, text="Dossiers des autres logiciels", bg=CARD, fg=TEXT,
+                 font=_font(10, True)).pack(side="left")
+        self._suite_detail = tk.Label(toolbar, text="", bg=CARD, fg=MUTED,
+                                      font=_font(8), anchor="w")
+        self._suite_detail.pack(side="left", padx=(10, 0))
+        ttk.Button(toolbar, text="Délier", style="Ghost.TButton",
+                   command=self._suite_unlink_selected).pack(side="right", padx=3)
+        ttk.Button(toolbar, text="Ouvrir l'emplacement", style="Ghost.TButton",
+                   command=self._suite_open_selected).pack(side="right", padx=3)
+        ttk.Button(toolbar, text="Synchroniser", style="TButton",
+                   command=self._suite_sync_selected).pack(side="right", padx=3)
+        columns = (
+            ("software", "Logiciel", 135, "w"),
+            ("label", "Dossier", 190, "w"),
+            ("company", "Entreprise", 160, "w"),
+            ("content", "Ce qu'il contient", 150, "w"),
+            ("path", "Fichier / répertoire", 300, "w"),
+            ("status", "État", 110, "w"),
+            ("synced", "Dernière synchro", 130, "w"),
+        )
+        frame, tree = self._make_table(table_card, list(columns), height=13)
+        frame.pack(fill="both", expand=True, padx=10, pady=(3, 8))
+        self._suite_tree = tree
+
+        def content_text(row):
+            bits = []
+            if row.get("projects"):
+                bits.append(f"{row['projects']} projet(s)")
+            if row.get("risks"):
+                bits.append(f"{row['risks']} risque(s)")
+            if row.get("partners"):
+                bits.append(f"{row['partners']} tiers")
+            if row.get("documents"):
+                bits.append(f"{row['documents']} pièce(s)")
+            return " · ".join(bits) or "—"
+
+        def load_rows():
+            for iid in tree.get_children():
+                tree.delete(iid)
+            for index, row in enumerate(rows):
+                tag = {"linked": "ok", "missing": "late"}.get(row["status"], "warning")
+                tree.insert("", "end", iid=row["id"], tags=(tag,), values=(
+                    row["software_label"], row["label"], row["company"] or "—",
+                    content_text(row), row["path"], row["status_label"],
+                    row["last_sync_text"]))
+            if not rows:
+                self._suite_detail.configure(
+                    text="Aucun dossier lié pour le moment : commencez par « Lier un dossier ».")
+
+        def on_select(_event=None):
+            row = next((r for r in rows if r["id"] == self._suite_link_id(tree)), None)
+            if not row:
+                return
+            detail = row["path"]
+            if row.get("imported"):
+                detail += f" · {row['imported']} fiche(s) reprise(s) à la dernière synchro"
+            if row.get("share_partners"):
+                detail += " · partage des tiers actif"
+            self._suite_detail.configure(text=detail)
+
+        tree.bind("<<TreeviewSelect>>", on_select)
+        tree.bind("<Double-1>", lambda e: self._suite_open_selected())
+        load_rows()
+        if rows:
+            first = rows[0]["id"]
+            if tree.exists(first):
+                tree.selection_set(first)
+                on_select()
+
+        note = tk.Frame(inner, bg=BLUE_SOFT)
+        note.pack(fill="x", pady=(8, 0))
+        tk.Label(note, text=("Comment cela marche : chaque dossier dépose à côté de lui une "
+                             "carte « dossier-suite.json » (ou « <nom>.suite.json ») avec le "
+                             "code commun. Les fiches clients et fournisseurs sont partagées "
+                             "dans « partage-gestion.json ». Les autres logiciels lisent ces "
+                             "fichiers JSON sans dépendre de Gestion Plus ; un logiciel à venir "
+                             "n'a qu'à écrire sa propre carte et son propre partage."),
+                 bg=BLUE_SOFT, fg="#355B8C", font=_font(8), wraplength=1100,
+                 justify="left").pack(anchor="w", padx=10, pady=7)
+
+    def build_data_exports(self):
+        import gridcraft as gc
+        outer = tk.Frame(self.content, bg=BG)
+        outer.pack(fill="both", expand=True)
+        inner = tk.Frame(outer, bg=BG)
+        inner.pack(fill="both", expand=True, padx=18, pady=(12, 12))
+        head = tk.Frame(inner, bg=BG)
+        head.pack(fill="x")
+        left = tk.Frame(head, bg=BG)
+        left.pack(side="left")
+        tk.Label(left, text="Données & exports", bg=BG, fg=TEXT,
+                 font=_font(17, True)).pack(anchor="w")
+        tk.Label(left, text="Toutes les bases du dossier, toutes colonnes : Excel pour analyser, "
+                            "Gridcraft pour continuer à travailler sur les données.",
+                 bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w")
+        body = tk.Frame(inner, bg=BG)
+        body.pack(fill="both", expand=True, pady=(10, 0))
+        body.grid_columnconfigure(0, weight=3)
+        body.grid_columnconfigure(1, weight=2)
+        body.grid_rowconfigure(0, weight=1)
+        catalog = card(body)
+        catalog.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        cc = tk.Frame(catalog, bg=CARD)
+        cc.pack(fill="both", expand=True, padx=12, pady=10)
+        tk.Label(cc, text="BASES DE DONNÉES DU DOSSIER", bg=CARD, fg="#8A9AAB",
+                 font=_font(7, True)).pack(anchor="w", pady=(0, 6))
+        self.data_export_vars = {}
+        holder = ScrollFrame(cc, bg=CARD, pad=0)
+        holder.pack(fill="both", expand=True)
+        for key, label, func in gc.DATASETS:
+            data = func(self.dossier)
+            row = tk.Frame(holder.body, bg=CARD)
+            row.pack(fill="x", padx=2, pady=2)
+            var = tk.BooleanVar(value=True)
+            self.data_export_vars[key] = var
+            ttk.Checkbutton(row, variable=var).pack(side="left")
+            tk.Label(row, text=label, bg=CARD, fg=TEXT, font=_font(9, True),
+                     width=24, anchor="w").pack(side="left")
+            tk.Label(row, text="%d ligne%s · %d colonne%s" % (
+                len(data["rows"]), "s" if len(data["rows"]) > 1 else "",
+                len(data["columns"]), "s" if len(data["columns"]) > 1 else ""),
+                bg=CARD, fg=MUTED, font=_font(8)).pack(side="left")
+        right = card(body)
+        right.grid(row=0, column=1, sticky="nsew")
+        rc = tk.Frame(right, bg=CARD)
+        rc.pack(fill="both", expand=True, padx=14, pady=12)
+        tk.Label(rc, text="Deux façons d'emporter vos données", bg=CARD, fg=TEXT,
+                 font=_font(11, True), wraplength=300,
+                 justify="left").pack(anchor="w")
+        for title, text in [
+            ("Excel (.xlsx)",
+             "Un classeur, une feuille par base, avec les montants, dates et "
+             "pourcentages en vraies valeurs numériques pour vos tableaux croisés "
+             "et vos filtres."),
+            ("Gridcraft",
+             "Un classeur éditable dans Gestion Plus, relié au dossier : le bouton "
+             "« Base de données → Actualiser » recharge les dernières données."),
+        ]:
+            block = tk.Frame(rc, bg=CARD_ALT)
+            block.pack(fill="x", pady=(8, 0))
+            tk.Label(block, text=title, bg=CARD_ALT, fg=NAVY,
+                     font=_font(9, True)).pack(anchor="w", padx=10, pady=(7, 0))
+            tk.Label(block, text=text, bg=CARD_ALT, fg=MUTED, font=_font(8),
+                     wraplength=290, justify="left").pack(anchor="w", padx=10, pady=(2, 8))
+        note = tk.Frame(rc, bg=BLUE_SOFT)
+        note.pack(fill="x", pady=(10, 0))
+        tk.Label(note, text="Les exports reprennent toutes les colonnes des fiches, "
+                            "pas seulement la vue ou le filtre affiché à l'écran.",
+                 bg=BLUE_SOFT, fg="#355B8C", font=_font(8), wraplength=290,
+                 justify="left").pack(anchor="w", padx=10, pady=8)
+        buttons = tk.Frame(rc, bg=CARD)
+        buttons.pack(fill="x", side="bottom", pady=(12, 0))
+        ttk.Button(buttons, text="Exporter la sélection en Excel",
+                   style="Accent.TButton",
+                   command=self.export_selected_databases_excel).pack(fill="x", pady=(0, 5))
+        ttk.Button(buttons, text="Ouvrir la sélection dans Gridcraft",
+                   style="Ghost.TButton",
+                   command=self.export_selected_databases_gridcraft).pack(fill="x")
+        ttk.Button(buttons, text="Exporter toutes les bases en Excel",
+                   style="TButton",
+                   command=self.export_all_databases_excel).pack(fill="x", pady=(5, 0))
+        ttk.Button(buttons, text="Tout ouvrir dans Gridcraft",
+                   style="TButton",
+                   command=self.export_all_databases_gridcraft).pack(fill="x", pady=(5, 0))
+
     def import_items(self):
         path = filedialog.askopenfilename(parent=self.root, title="Importer des articles",
                                           filetypes=[("CSV", "*.csv"), ("Tous les fichiers", "*.*")])
@@ -23843,7 +25009,7 @@ class GestionPlusApp:
         win.configure(bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         x = self.root.winfo_rootx() + 360
         y = self.root.winfo_rooty() + 44
-        win.geometry(f"390x332+{x}+{y}")
+        win.geometry(f"390x336+{x}+{y}")
         tk.Label(win, text="Dossiers Gestion Plus", bg=NAVY, fg=WHITE, font=_font(10, True),
                  anchor="w", padx=12, pady=8).pack(fill="x")
         body = tk.Frame(win, bg=CARD)
@@ -23854,6 +25020,7 @@ class GestionPlusApp:
         for label, callback in (("Ouvrir un dossier existant…", self.open_dossier_dialog),
                                 ("Nouveau dossier…", self.new_dossier_dialog),
                                 ("Dupliquer le dossier courant…", self.duplicate_dossier_dialog),
+                                ("Gérer mes dossiers (retirer, corbeille)…", self.close_dossier),
                                 ("Sauvegarder maintenant", self.do_backup),
                                 ("Fermer le dossier (écran de connexion)…", self.close_dossier)):
             style = "Ghost.TButton" if label != "Fermer le dossier (écran de connexion)…" else "Dark.TButton"
@@ -24357,11 +25524,63 @@ class DossierChooser:
         self.on_quit = on_quit
         self.selected = None
         self.entries = []
+        self._styles()
         self._build()
+
+    def _styles(self):
+        """Styles des boutons de l'ecran d'accueil.
+
+        L'ecran de choix s'affiche avant toute fiche : sans cette configuration
+        il reprendrait les boutons gris de Tk. Les memes noms de styles sont
+        reutilises par les fenetres de gestion des dossiers.
+        """
+        st = ttk.Style(self.root)
+        try:
+            st.theme_use("clam")
+        except tk.TclError:
+            pass
+        st.configure("TButton", background=GLASS, foreground=TEXT, font=_font(9),
+                     borderwidth=0, focusthickness=0, padding=(12, 7), relief="flat")
+        st.map("TButton", background=[("active", "#EDF4FF"), ("pressed", "#E2ECFB")],
+               foreground=[("disabled", "#A6B2C0")])
+        st.configure("Accent.TButton", background=ORANGE, foreground=WHITE,
+                     font=_font(9, True), padding=(14, 8))
+        st.map("Accent.TButton", background=[("active", ORANGE_DARK), ("pressed", ORANGE_DARK),
+                                             ("disabled", "#F2C89F")],
+               foreground=[("disabled", WHITE)])
+        st.configure("Ghost.TButton", background=GLASS, foreground=TEXT,
+                     bordercolor="#D5E0EE", borderwidth=1, relief="solid", padding=(11, 6))
+        st.map("Ghost.TButton", background=[("active", "#F2F7FF")],
+               bordercolor=[("active", "#C5D3E6")])
+        st.configure("Danger.TButton", background=RED_SOFT, foreground=RED,
+                     font=_font(9, True), borderwidth=1, relief="solid",
+                     bordercolor="#F0C6C9", padding=(12, 7))
+        st.map("Danger.TButton", background=[("active", "#F9DDDD")],
+               bordercolor=[("active", RED)])
+        st.configure("TEntry", fieldbackground="#FBFDFF", foreground=TEXT, insertcolor=TEXT,
+                     bordercolor="#D5E0EE", lightcolor="#D5E0EE", darkcolor="#D5E0EE",
+                     padding=(8, 6), relief="flat")
+        st.map("TEntry", bordercolor=[("focus", ORANGE)], lightcolor=[("focus", ORANGE)])
 
     def _initials(self, name):
         letters = "".join(part[0] for part in str(name or "").split() if part)[:2]
         return letters.upper() or "GP"
+
+    def _short_path(self, path):
+        """Chemin lisible dans une carte : dossier de donnees ou ~/..."""
+        path = str(path or "")
+        try:
+            base = os.path.abspath(model.data_dir())
+            full = os.path.abspath(path)
+            if full.startswith(base + os.sep):
+                return "Dossier de données › " + os.path.basename(full)
+            home = os.path.abspath(os.path.expanduser("~"))
+            shown = "~" + full[len(home):] if full.startswith(home + os.sep) else full
+            if len(shown) <= 74:
+                return shown
+            return shown[:16] + " … " + os.path.basename(full)
+        except Exception:
+            return path
 
     def _build(self):
         clear(self.root)
@@ -24459,15 +25678,23 @@ class DossierChooser:
         self.list_holder = tk.Frame(parent, bg=BG)
         self.list_holder.pack(fill="both", expand=True, padx=34, pady=(0, 6))
         foot = tk.Frame(parent, bg=BG)
-        foot.pack(fill="x", padx=34, pady=(0, 24))
-        tk.Label(foot, text="Le dossier est un simple fichier : copiez-le sur une clé USB ou dans un cloud.",
-                 bg=BG, fg=MUTED, font=_font(8)).pack(side="left")
-        ttk.Button(foot, text="Ouvrir un dossier existant…", style="Ghost.TButton",
-                   command=self.browse_dossier).pack(side="right", padx=4)
-        ttk.Button(foot, text="Démonstration", style="Ghost.TButton",
-                   command=lambda: self.on_open("", demo=True)).pack(side="right", padx=4)
-        ttk.Button(foot, text="Quitter", style="Ghost.TButton",
+        foot.pack(fill="x", padx=34, pady=(0, 16))
+        foot_buttons = tk.Frame(foot, bg=BG)
+        foot_buttons.pack(fill="x")
+        ttk.Button(foot_buttons, text="Quitter", style="Ghost.TButton",
                    command=self._quit).pack(side="right", padx=4)
+        ttk.Button(foot_buttons, text="Démonstration", style="Ghost.TButton",
+                   command=lambda: self.on_open("", demo=True)).pack(side="right", padx=4)
+        ttk.Button(foot_buttons, text="Ouvrir un dossier existant…", style="Ghost.TButton",
+                   command=self.browse_dossier).pack(side="right", padx=4)
+        ttk.Button(foot_buttons, text="Corbeille", style="Ghost.TButton",
+                   command=self.show_trash).pack(side="right", padx=4)
+        self.status_var = tk.StringVar(
+            value=("Chaque dossier est un fichier : rien n'est effacé sans confirmation. "
+                   "À la suppression, Gestion Plus vous demande si le fichier doit aussi "
+                   "quitter l'ordinateur."))
+        tk.Label(foot, textvariable=self.status_var, bg=BG, fg=MUTED, font=_font(8),
+                 anchor="w", justify="left", wraplength=820).pack(fill="x", pady=(6, 0))
         self._render_list()
 
     def _filtered_entries(self):
@@ -24484,8 +25711,9 @@ class DossierChooser:
             return
         clear(self.list_holder)
         entries = self._filtered_entries()
-        if self.selected is None and entries:
-            self.selected = entries[0]["path"]
+        if entries and not any(e.get("path") == self.selected for e in entries):
+            self.selected = next((e["path"] for e in entries if e.get("exists")),
+                                 entries[0]["path"])
         if not entries:
             box = tk.Frame(self.list_holder, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
             box.pack(fill="both", expand=True)
@@ -24506,6 +25734,9 @@ class DossierChooser:
                        command=self.import_backup).pack()
             ttk.Button(inner, text="Chercher dans Téléchargements", style="Ghost.TButton",
                        command=self.find_download_backup).pack(pady=(4, 0))
+            if model.trashed_dossiers():
+                ttk.Button(inner, text="Ouvrir la corbeille", style="Ghost.TButton",
+                           command=self.show_trash).pack(pady=(4, 0))
             return
         scroll = ScrollFrame(self.list_holder, bg=BG)
         scroll.pack(fill="both", expand=True)
@@ -24513,7 +25744,8 @@ class DossierChooser:
             self._dossier_card(scroll.body, entry)
         hint = tk.Frame(self.list_holder, bg=BG)
         hint.pack(fill="x", pady=(6, 0))
-        tk.Label(hint, text=f"{len(entries)} dossier(s) · double-cliquez pour ouvrir",
+        tk.Label(hint, text=(f"{len(entries)} dossier(s) · double-cliquez pour ouvrir · "
+                             "« Supprimer… » demande si le fichier doit aussi quitter l'ordinateur"),
                  bg=BG, fg="#93A1B0", font=_font(7)).pack(side="left")
 
     def _dossier_card(self, parent, entry):
@@ -24529,34 +25761,50 @@ class DossierChooser:
         avatar.create_rectangle(1, 1, 45, 45, fill=ORANGE_SOFT if selected else "#EEF3F8", outline="")
         avatar.create_text(23, 23, text=self._initials(entry.get("company")),
                            fill=ORANGE_DARK if selected else "#526A82", font=_font(13, True))
+        # Les actions sont reservees en premier : un chemin tres long ne peut
+        # plus rogner le bouton « Supprimer ».
+        actions = tk.Frame(row, bg=CARD)
+        actions.pack(side="right", padx=4)
         info = tk.Frame(row, bg=CARD)
-        info.pack(side="left", fill="x", expand=True)
+        info.pack(side="left", fill="both", expand=True, padx=(0, 6))
         title_row = tk.Frame(info, bg=CARD)
         title_row.pack(fill="x")
         tk.Label(title_row, text=entry.get("company") or "Dossier sans nom", bg=CARD, fg=TEXT,
                  font=_font(10, True)).pack(side="left")
         if entry.get("is_default"):
             badge(title_row, "Principal", BLUE, size=7).pack(side="left", padx=6)
+        if entry.get("missing"):
+            badge(title_row, "Introuvable", RED, size=7).pack(side="left", padx=6)
         meta = []
-        if entry.get("legal_form"):
-            meta.append(entry["legal_form"])
-        if entry.get("city"):
-            meta.append(entry["city"])
-        meta.append(f"Exercice {entry.get('exercise') or today().year}")
-        meta.append(f"{entry.get('documents', 0)} document(s)")
-        tk.Label(info, text="  ·  ".join(meta), bg=CARD, fg=MUTED, font=_font(8)).pack(anchor="w")
-        tk.Label(info, text=entry.get("path", ""), bg=CARD, fg="#90A0B0", font=("Consolas", 7),
-                 anchor="w").pack(anchor="w", pady=(2, 0))
+        if entry.get("missing"):
+            meta.append("Fichier déplacé ou effacé : retirez cette entrée de la liste")
+        else:
+            if entry.get("legal_form"):
+                meta.append(entry["legal_form"])
+            if entry.get("city"):
+                meta.append(entry["city"])
+            meta.append(f"Exercice {entry.get('exercise') or today().year}")
+            meta.append(f"{entry.get('documents', 0)} document(s)")
+        tk.Label(info, text="  ·  ".join(meta), bg=CARD, fg=MUTED, font=_font(8),
+                 anchor="w", justify="left", wraplength=520).pack(anchor="w")
+        tk.Label(info, text=self._short_path(entry.get("path")), bg=CARD, fg="#90A0B0",
+                 font=("Consolas", 7), anchor="w", justify="left", wraplength=520).pack(
+            anchor="w", pady=(2, 0))
         if entry.get("last_opened"):
             opened = str(entry["last_opened"]).replace("T", " ")[:16]
             tk.Label(info, text="Dernière ouverture : " + opened, bg=CARD, fg="#9AA8B7",
                      font=_font(7)).pack(anchor="w")
-        actions = tk.Frame(row, bg=CARD)
-        actions.pack(side="right", padx=4)
-        ttk.Button(actions, text="Ouvrir", style="Accent.TButton" if selected else "Ghost.TButton",
-                   command=lambda p=entry["path"]: self.on_open(p)).pack(side="right", padx=(4, 0))
-        if not entry.get("is_default"):
+        if entry.get("exists"):
+            ttk.Button(actions, text="Ouvrir", style="Accent.TButton" if selected else "Ghost.TButton",
+                       command=lambda p=entry["path"]: self.on_open(p)).pack(side="right", padx=(4, 0))
+            ttk.Button(actions, text="Renommer", style="Ghost.TButton",
+                       command=lambda p=entry["path"]: self.rename_dossier(p)).pack(side="right", padx=4)
             ttk.Button(actions, text="Retirer", style="Ghost.TButton",
+                       command=lambda p=entry["path"]: self.forget(p)).pack(side="right", padx=4)
+            ttk.Button(actions, text="Supprimer…", style="Danger.TButton",
+                       command=lambda p=entry["path"]: self.delete_dossier(p)).pack(side="right", padx=4)
+        else:
+            ttk.Button(actions, text="Retirer de la liste", style="Ghost.TButton",
                        command=lambda p=entry["path"]: self.forget(p)).pack(side="right", padx=4)
 
         def select(_=None):
@@ -24564,21 +25812,360 @@ class DossierChooser:
             self._render_list()
 
         def open_it(_=None):
-            self.on_open(entry["path"])
+            if entry.get("exists"):
+                self.on_open(entry["path"])
 
         for widget in (card, avatar, info, title_row, *info.winfo_children(), *title_row.winfo_children()):
             widget.bind("<Button-1>", select)
             widget.bind("<Double-1>", open_it)
 
     def forget(self, path):
-        if not messagebox.askyesno("Retirer le dossier",
-                                   "Retirer ce dossier de la liste ?\nLe fichier ne sera pas supprimé.",
-                                   parent=self.root):
+        """Retire le dossier de la liste : le fichier reste sur le disque."""
+        entry = next((e for e in model.known_dossiers() if e.get("path") == path), None)
+        name = (entry or {}).get("company") or "ce dossier"
+        if not messagebox.askyesno(
+                "Retirer le dossier de la liste",
+                f"Retirer « {name} » de la liste ?\n\n"
+                "Le fichier n'est pas supprimé et reste sur le disque : vous pourrez le "
+                "rouvrir avec « Ouvrir un dossier existant… ».\n"
+                "Pour le mettre à la corbeille, utilisez « Supprimer ».",
+                parent=self.root):
             return
-        model.forget_dossier(path)
+        model.set_dossier_hidden(path, True)
         if self.selected == path:
             self.selected = None
+        if hasattr(self, "status_var"):
+            self.status_var.set(f"« {name} » a été retiré de la liste. Le fichier est intact sur le disque.")
         self._render_list()
+
+    def rename_dossier(self, path):
+        entry = next((e for e in model.known_dossiers() if e.get("path") == path), None)
+        if entry is None or not entry.get("exists"):
+            self._render_list()
+            return
+        current = entry.get("company") or ""
+        new_name = simpledialog.askstring(
+            "Renommer le dossier",
+            "Nouveau nom du dossier :\n\n"
+            "Ce nom est celui de la société : il apparaîtra sur vos prochains documents.",
+            parent=self.root, initialvalue=current)
+        if new_name is None:
+            return
+        if new_name.strip() == current:
+            return
+        try:
+            model.rename_dossier(path, new_name)
+        except model.DossierGuardError as exc:
+            messagebox.showerror("Renommer le dossier", str(exc), parent=self.root)
+            return
+        if hasattr(self, "status_var"):
+            self.status_var.set(f"Dossier renommé en « {new_name.strip()} ».")
+        self._render_list()
+
+    def delete_dossier(self, path):
+        """Supprime un dossier : demande s'il faut aussi l'effacer du disque.
+
+        La question posee est explicite : retirer seulement de la liste (le
+        fichier reste sur l'ordinateur) ou supprimer aussi le fichier. Le choix
+        disque passe par la corbeille, sauf case « effacer définitivement ».
+        """
+        entries = model.known_dossiers()
+        entry = next((e for e in entries if e.get("path") == path), None)
+        if entry is None:
+            self._render_list()
+            return
+        if not entry.get("exists"):
+            messagebox.showerror(
+                "Supprimer le dossier",
+                "Ce dossier n'existe plus sur le disque : utilisez « Retirer de la liste ».",
+                parent=self.root)
+            return
+        company = entry.get("company") or "Dossier sans nom"
+        documents = int(entry.get("documents") or 0)
+        partners = int(entry.get("partners") or 0)
+        remaining = [e for e in entries if e.get("exists") and e.get("path") != path]
+        win = tk.Toplevel(self.root)
+        win.title("Supprimer un dossier")
+        win.configure(bg=CARD)
+        win.transient(self.root)
+        win.grab_set()
+        tk.Label(win, text="Supprimer le dossier", bg=CARD, fg=TEXT,
+                 font=_font(15, True)).pack(anchor="w", padx=24, pady=(18, 2))
+        tk.Label(win, text=("Un dossier contient vos clients, vos articles et vos documents : "
+                            "choisissez ce qu'il advient du fichier."),
+                 bg=CARD, fg=MUTED, font=_font(8), wraplength=650,
+                 justify="left").pack(anchor="w", padx=24)
+        warning = tk.Frame(win, bg=RED_SOFT, highlightbackground=RED, highlightthickness=1)
+        warning.pack(fill="x", padx=20, pady=(10, 8))
+        head = tk.Frame(warning, bg=RED_SOFT)
+        head.pack(fill="x", padx=12, pady=(8, 2))
+        icon = tk.Canvas(head, width=22, height=22, bg=RED_SOFT, highlightthickness=0)
+        icon.pack(side="left")
+        draw_icon(icon, "shield", 11, 11, 15, RED)
+        tk.Label(head, text="Opération sensible", bg=RED_SOFT, fg=RED, font=_font(9, True)).pack(
+            side="left", padx=6)
+        lines = [f"« {company} » · {documents} document(s) · {partners} tiers",
+                 f"Fichier : {entry.get('path', '')}"]
+        if entry.get("is_default"):
+            lines.append("C'est le dossier principal : au prochain lancement, l'application "
+                         "repartira d'un dossier vierge.")
+        if not remaining:
+            lines.append("C'est votre dernier dossier : la liste sera vide.")
+        tk.Label(warning, text="\n".join(lines), bg=RED_SOFT, fg=TEXT, font=_font(8),
+                 wraplength=640, justify="left", anchor="w").pack(fill="x", padx=12, pady=(0, 6))
+
+        tk.Label(win, text=f"Voulez-vous aussi supprimer « {company} » de l'ordinateur ?",
+                 bg=CARD, fg=TEXT, font=_font(11, True), wraplength=650,
+                 justify="left").pack(anchor="w", padx=24, pady=(2, 6))
+        choice = tk.StringVar(value="list")
+        cards = {}
+
+        def option_card(value, title, detail, accent):
+            card = tk.Frame(win, bg=GLASS, cursor="hand2",
+                            highlightbackground=BORDER, highlightthickness=1)
+            card.pack(fill="x", padx=24, pady=(0, 6))
+            row = tk.Frame(card, bg=GLASS)
+            row.pack(fill="x", padx=12, pady=8)
+            dot = tk.Canvas(row, width=20, height=20, bg=GLASS, highlightthickness=0)
+            dot.pack(side="left", padx=(0, 10))
+            text_box = tk.Frame(row, bg=GLASS)
+            text_box.pack(side="left", fill="x", expand=True)
+            title_label = tk.Label(text_box, text=title, bg=GLASS, fg=TEXT,
+                                   font=_font(9, True))
+            title_label.pack(anchor="w")
+            detail_label = tk.Label(text_box, text=detail, bg=GLASS, fg=MUTED, font=_font(8),
+                                    wraplength=560, justify="left")
+            detail_label.pack(anchor="w")
+            cards[value] = {"card": card, "dot": dot, "accent": accent, "row": row,
+                            "text_box": text_box, "labels": (title_label, detail_label)}
+
+            def choose(_=None, v=value):
+                choice.set(v)
+                self._sync_delete_choice()
+
+            for widget in (card, row, dot, text_box, *text_box.winfo_children()):
+                widget.bind("<Button-1>", choose)
+            try:
+                card.configure(takefocus=1)
+                card.bind("<Return>", choose)
+                card.bind("<space>", choose)
+            except tk.TclError:
+                pass
+            return card
+
+        option_card(
+            "list", "Non, retirer seulement de la liste",
+            "Le dossier disparaît de Gestion Plus. Le fichier reste sur l'ordinateur à son "
+            "emplacement, et vous pourrez le rouvrir avec « Ouvrir un dossier existant… ».",
+            ORANGE)
+        option_card(
+            "computer", "Oui, supprimer aussi de l'ordinateur",
+            "Le fichier quitte son emplacement et part dans la Corbeille de Gestion Plus. "
+            "Vous pourrez encore le restaurer, sauf si vous cochez l'effacement définitif.",
+            RED)
+        extra = tk.Frame(win, bg=CARD)
+        extra.pack(fill="x", padx=26, pady=(0, 2))
+        permanent = tk.BooleanVar(value=False)
+        perm_check = tk.Checkbutton(
+            extra, text="Effacer aussi de la Corbeille (définitif, aucune restauration)",
+            variable=permanent, bg=CARD, fg=RED, activebackground=CARD,
+            activeforeground=RED, selectcolor=WHITE, font=_font(8),
+            highlightthickness=0, bd=0, anchor="w", command=lambda: self._sync_delete_choice())
+        perm_check.pack(anchor="w")
+
+        confirm_box = tk.Frame(win, bg=CARD)
+        confirm_box.pack(fill="x", padx=24, pady=(6, 0))
+        confirm_label = tk.StringVar()
+        tk.Label(confirm_box, textvariable=confirm_label, bg=CARD, fg=TEXT,
+                 font=_font(8, True)).pack(anchor="w")
+        word = tk.StringVar()
+        entry_box = ttk.Entry(confirm_box, textvariable=word, font=_font(10))
+        entry_box.pack(fill="x", pady=(3, 0))
+        footer = tk.Frame(win, bg=CARD)
+        footer.pack(fill="x", padx=20, pady=(12, 14))
+        confirm_btn = ttk.Button(footer, text="Retirer de la liste", style="Accent.TButton")
+        confirm_btn.pack(side="right", padx=4)
+        ttk.Button(footer, text="Annuler", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", padx=4)
+
+        def sync(*_):
+            if choice.get() == "list":
+                confirm_btn.configure(state="normal")
+                return
+            ok = word.get().strip().casefold() == "supprimer"
+            confirm_btn.configure(state="normal" if ok else "disabled")
+
+        def do_delete():
+            remove_file = choice.get() == "computer"
+            if remove_file and word.get().strip().casefold() != "supprimer":
+                return
+            try:
+                result = model.delete_dossier(
+                    path, delete_from_computer=remove_file,
+                    permanently=remove_file and permanent.get(),
+                    reason="suppression depuis la liste des dossiers")
+            except model.DossierGuardError as exc:
+                messagebox.showerror("Dossier protégé", str(exc), parent=win)
+                return
+            win.destroy()
+            if self.selected == path:
+                self.selected = None
+            if hasattr(self, "status_var"):
+                if not result.get("deleted_from_computer"):
+                    self.status_var.set(
+                        f"« {result.get('company')} » a été retiré de la liste. "
+                        "Le fichier est conservé sur l'ordinateur.")
+                elif result.get("permanently"):
+                    self.status_var.set(
+                        f"« {result.get('company')} » a été effacé définitivement de l'ordinateur.")
+                else:
+                    self.status_var.set(
+                        f"« {result.get('company')} » a été supprimé de l'ordinateur "
+                        "et placé dans la Corbeille.")
+            self._render_list()
+
+        def sync_choice(*_):
+            for value, parts in cards.items():
+                active = choice.get() == value
+                accent = parts["accent"]
+                fill = ORANGE_SOFT if active and accent == ORANGE else (
+                    RED_SOFT if active else GLASS)
+                parts["card"].configure(
+                    bg=fill, highlightbackground=accent if active else BORDER,
+                    highlightthickness=2 if active else 1)
+                for widget in (parts["row"], parts["text_box"], parts["dot"],
+                               *parts["labels"]):
+                    widget.configure(bg=fill)
+                dot = parts["dot"]
+                dot.delete("all")
+                ring = accent if active else "#B9C6D4"
+                dot.create_oval(3, 3, 17, 17, outline=ring, width=1.6)
+                if active:
+                    dot.create_oval(7, 7, 13, 13, fill=accent, outline=accent)
+            remove_file = choice.get() == "computer"
+            for widget in (extra, perm_check):
+                widget.configure(bg=CARD)
+            if remove_file:
+                perm_check.configure(state="normal", fg=RED)
+                confirm_label.set("Pour supprimer de l'ordinateur, tapez SUPPRIMER :")
+                entry_box.configure(state="normal")
+                confirm_btn.configure(text="Supprimer de l'ordinateur", style="Danger.TButton")
+                sync()
+                try:
+                    entry_box.focus_set()
+                except tk.TclError:
+                    pass
+            else:
+                perm_check.configure(state="disabled", fg="#A6B2C0")
+                permanent.set(False)
+                confirm_label.set("Aucune saisie nécessaire : le fichier reste sur l'ordinateur.")
+                word.set("")
+                entry_box.configure(state="disabled")
+                confirm_btn.configure(text="Retirer de la liste", style="Accent.TButton",
+                                      state="normal")
+                try:
+                    confirm_btn.focus_set()
+                except tk.TclError:
+                    pass
+
+        self._sync_delete_choice = sync_choice
+        word.trace_add("write", sync)
+        confirm_btn.configure(command=do_delete)
+        win.bind("<Escape>", lambda _e: win.destroy())
+        sync_choice()
+        self._center(win, 740, 540)
+
+    def show_trash(self):
+        """Corbeille : restaurer un dossier supprimé ou l'effacer pour de bon."""
+        rows = model.trashed_dossiers()
+        win = tk.Toplevel(self.root)
+        win.title("Corbeille des dossiers")
+        win.configure(bg=CARD)
+        win.transient(self.root)
+        win.grab_set()
+        tk.Label(win, text="Corbeille", bg=CARD, fg=TEXT, font=_font(15, True)).pack(
+            anchor="w", padx=22, pady=(18, 2))
+        tk.Label(win, text=("Les dossiers supprimés restent ici. Restaurez-les à leur place, "
+                            "ou effacez-les définitivement."),
+                 bg=CARD, fg=MUTED, font=_font(8)).pack(anchor="w", padx=22)
+        holder = tk.Frame(win, bg=BG)
+        holder.pack(fill="both", expand=True, padx=18, pady=(10, 4))
+        if not rows:
+            empty = tk.Frame(holder, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+            empty.pack(fill="both", expand=True)
+            tk.Label(empty, text="La corbeille est vide", bg=CARD, fg=TEXT,
+                     font=_font(12, True)).pack(pady=(60, 4))
+            tk.Label(empty, text="Aucun dossier n'a été supprimé.", bg=CARD, fg=MUTED,
+                     font=_font(8)).pack()
+        else:
+            scroll = ScrollFrame(holder, bg=BG)
+            scroll.pack(fill="both", expand=True)
+            for row in rows:
+                card = tk.Frame(scroll.body, bg=CARD, highlightbackground=BORDER,
+                                highlightthickness=1)
+                card.pack(fill="x", pady=3)
+                inner = tk.Frame(card, bg=CARD)
+                inner.pack(fill="x", padx=12, pady=8)
+                # Les boutons d'abord : un chemin long ne les rogne pas.
+                buttons = tk.Frame(inner, bg=CARD)
+                buttons.pack(side="right", padx=2)
+                ttk.Button(buttons, text="Restaurer", style="Accent.TButton",
+                           command=lambda r=row, w=win: self.restore_trashed(r, w)).pack(
+                    side="right", padx=3)
+                ttk.Button(buttons, text="Effacer définitivement", style="Danger.TButton",
+                           command=lambda r=row, w=win: self.purge_trashed(r, w)).pack(
+                    side="right", padx=3)
+                text = tk.Frame(inner, bg=CARD)
+                text.pack(side="left", fill="x", expand=True, padx=(0, 6))
+                tk.Label(text, text=row.get("company") or "Dossier sans nom", bg=CARD,
+                         fg=TEXT, font=_font(9, True)).pack(anchor="w")
+                when = str(row.get("deleted_at") or "").replace("T", " ")[:16]
+                tk.Label(text, text=(f"Supprimé le {when} · {int(row.get('documents') or 0)} "
+                                     f"document(s) · {int(row.get('partners') or 0)} tiers"),
+                         bg=CARD, fg=MUTED, font=_font(7)).pack(anchor="w")
+                tk.Label(text, text=self._short_path(row.get("original_path")),
+                         bg=CARD, fg="#90A0B0", font=("Consolas", 7), anchor="w",
+                         justify="left", wraplength=380).pack(anchor="w", pady=(2, 0))
+        footer = tk.Frame(win, bg=CARD)
+        footer.pack(fill="x", padx=18, pady=(2, 14))
+        tk.Label(footer, text="La corbeille vit dans le dossier de données de Gestion Plus.",
+                 bg=CARD, fg=MUTED, font=_font(7)).pack(side="left")
+        ttk.Button(footer, text="Fermer", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right")
+        self._center(win, 760, 560)
+
+    def restore_trashed(self, row, win):
+        try:
+            path = model.restore_dossier(row.get("trash_path"))
+        except model.DossierGuardError as exc:
+            messagebox.showerror("Corbeille", str(exc), parent=win)
+            return
+        win.destroy()
+        self.selected = path
+        if hasattr(self, "status_var"):
+            self.status_var.set(f"« {row.get('company')} » a été restauré dans la liste.")
+        self._render_list()
+
+    def purge_trashed(self, row, win):
+        name = row.get("company") or "ce dossier"
+        if not messagebox.askyesno(
+                "Effacer définitivement",
+                f"Effacer définitivement « {name} » ?\n\n"
+                "Le fichier sera supprimé du disque : cette action est irréversible, "
+                "aucune restauration ne sera possible.\n\n"
+                "Cliquez sur « Non » pour le garder dans la corbeille.",
+                parent=win, icon="warning", default="no"):
+            return
+        try:
+            model.purge_dossier(row.get("trash_path"))
+        except model.DossierGuardError as exc:
+            messagebox.showerror("Corbeille", str(exc), parent=win)
+            return
+        win.destroy()
+        if hasattr(self, "status_var"):
+            self.status_var.set(f"« {name} » a été effacé définitivement.")
+        self._render_list()
+        self.show_trash()
 
     def browse_dossier(self):
         path = filedialog.askopenfilename(
