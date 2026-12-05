@@ -1,0 +1,4970 @@
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, Frame, Id, Layout, Margin, Modal, Pos2, Rect, RichText, ScrollArea,
+    Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, ViewportCommand,
+};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+mod grid;
+mod grid_view;
+mod install;
+mod model;
+mod rss;
+mod sync;
+mod deckcraft;
+mod theme;
+mod views;
+mod wordcraft;
+
+use model::*;
+use theme::*;
+use std::sync::mpsc::Receiver;
+
+const TAG_LIST: [&str; 6] = ["Produit", "Design", "Développement", "Recherche", "Marketing", "Ops"];
+const ICONS: [&str; 8] = ["●", "◆", "▲", "■", "★", "☾", "☀", "✿"];
+
+/// The original window title (`main.cjs:60`) and single-instance window name.
+const WINDOW_TITLE: &str = "Projet Plus — Aperçu natif";
+// Keep the unauthenticated development transport out of the public preview.
+const NETWORK_SHARING_AVAILABLE: bool = false;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    Projects,
+    Dashboard,
+    Kanban,
+    Gantt,
+    Table,
+    Docs,
+    Presentation,
+    Charts,
+    Watch,
+    Crm,
+}
+
+impl View {
+    pub const ALL: [View; 10] = [View::Projects, View::Dashboard, View::Kanban, View::Gantt, View::Table, View::Docs, View::Presentation, View::Charts, View::Watch, View::Crm];
+    pub fn id(self) -> &'static str {
+        match self {
+            View::Projects => "projects",
+            View::Dashboard => "dashboard",
+            View::Kanban => "kanban",
+            View::Gantt => "gantt",
+            View::Table => "table",
+            View::Docs => "docs",
+            View::Presentation => "presentation",
+            View::Charts => "charts",
+            View::Watch => "watch",
+            View::Crm => "crm",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            View::Projects => "Projets",
+            View::Dashboard => "Tableau de bord",
+            View::Kanban => "Kanban",
+            View::Gantt => "Gantt",
+            View::Table => "Gridcraft",
+            View::Docs => "Wordcraft",
+            View::Presentation => "Deckcraft",
+            View::Charts => "Graphiques",
+            View::Watch => "Veille",
+            View::Crm => "Gestion Plus",
+        }
+    }
+    pub fn icon(self) -> Icon {
+        match self {
+            View::Projects => Icon::Portfolio,
+            View::Dashboard => Icon::Home,
+            View::Kanban => Icon::Board,
+            View::Gantt => Icon::Timeline,
+            View::Table => Icon::Table,
+            View::Docs => Icon::Doc,
+            View::Presentation => Icon::Presentation,
+            View::Charts => Icon::Chart,
+            View::Watch => Icon::Rss,
+            View::Crm => Icon::Building,
+        }
+    }
+}
+
+/// The three tabs of the Gestion Plus workspace (CrmView.tsx:21).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CrmTab {
+    Clients,
+    Products,
+    Quotes,
+}
+
+impl CrmTab {
+    pub fn label(self) -> &'static str {
+        match self {
+            CrmTab::Clients => "Clients",
+            CrmTab::Products => "Produits",
+            CrmTab::Quotes => "Devis",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CrmForm {
+    Client,
+    Product,
+    Quote,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ModalKind {
+    None,
+    Task,
+    Settings,
+    NewProject,
+    ProjectEdit,
+    ConfirmDeleteProject,
+    Formula,
+    Palette,
+    About,
+    Help,
+    Import,
+    ConfirmReset,
+    Templates,
+    GpLinks,
+    SyncHelp,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TaskTab {
+    Details,
+    Deps,
+    Docs,
+    Gp,
+    Notes,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TemplateKind {
+    Doc,
+    Deck,
+}
+
+#[derive(Clone)]
+pub struct TaskDraft {
+    pub task: Task,
+    pub is_new: bool,
+    pub tab: TaskTab,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    Appearance,
+    Project,
+    Install,
+    Data,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSort {
+    Due,
+    Priority,
+    Progress,
+}
+
+pub struct KanbanState {
+    pub search: String,
+    pub priority: Option<Priority>,
+    pub sort: SettingsSort,
+    pub mine_only: bool,
+    pub compose: Option<Status>,
+    pub compose_text: String,
+    pub drag: Option<String>,
+    pub hover_column: Option<Status>,
+}
+
+#[derive(Clone)]
+pub struct GanttDrag {
+    pub id: String,
+    pub base_start: String,
+    pub base_end: String,
+    pub start_x: f32,
+    pub moved: bool,
+    pub resize: bool,
+}
+
+pub struct GanttState {
+    pub px_day: f32,
+    pub hide_done: bool,
+    pub drag: Option<GanttDrag>,
+    pub scroll_x: f32,
+    pub pan_from: Option<(f32, f32)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SyncKind {
+    Test,
+    Pull,
+    Push,
+}
+
+pub struct WatchState {
+    pub search: String,
+    pub filter: Option<Curation>,
+    pub feed_url: String,
+    pub feed_title: String,
+    pub feed_category: String,
+    pub method_open: bool,
+    pub show_add: bool,
+    pub import_path: String,
+}
+
+pub struct TableState {
+    pub sort_col: usize,
+    pub asc: bool,
+    pub search: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GridTab {
+    Home,
+    Insert,
+    Formulas,
+    Data,
+    View,
+}
+
+#[derive(Clone)]
+pub struct GridEditState {
+    pub row: u16,
+    pub col: u16,
+    pub draft: String,
+}
+
+pub struct GridState {
+    pub book: usize,
+    pub sheet: usize,
+    pub sel: (u16, u16),
+    pub anchor: (u16, u16),
+    pub editing: Option<GridEditState>,
+    pub tab: GridTab,
+    pub sidebar: bool,
+    pub show_gridlines: bool,
+    pub zoom: f32,
+    pub rename_sheet: Option<String>,
+    pub find: String,
+    pub goto: String,
+    pub scroll_to_sel: bool,
+    pub showing_formulas: bool,
+    pub focus_edit: bool,
+}
+
+impl Default for GridState {
+    fn default() -> Self {
+        GridState {
+            book: 0,
+            sheet: 0,
+            sel: (0, 0),
+            anchor: (0, 0),
+            editing: None,
+            tab: GridTab::Home,
+            sidebar: true,
+            show_gridlines: true,
+            zoom: 1.0,
+            rename_sheet: None,
+            find: String::new(),
+            goto: String::new(),
+            scroll_to_sel: false,
+            showing_formulas: false,
+            focus_edit: false,
+        }
+    }
+}
+
+pub struct DocsState {
+    pub editing: bool,
+    pub draft: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WordTab {
+    Home,
+    Insert,
+    Layout,
+    Review,
+    View,
+}
+
+pub struct WordState {
+    pub tab: WordTab,
+    pub nav: bool,
+    pub ruler: bool,
+    pub watermark: bool,
+    pub zoom: f32,
+    pub sel: (usize, usize),
+    pub find: String,
+    pub replace: String,
+    pub show_find: bool,
+    pub margin: f32,
+    pub landscape: bool,
+    pub web: bool,
+    pub draft_mode: bool,
+}
+
+impl Default for WordState {
+    fn default() -> Self {
+        WordState {
+            tab: WordTab::Home,
+            nav: true,
+            ruler: true,
+            watermark: false,
+            zoom: 1.0,
+            sel: (0, 0),
+            find: String::new(),
+            replace: String::new(),
+            show_find: false,
+            margin: 1.0,
+            landscape: false,
+            web: false,
+            draft_mode: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeckTab {
+    Home,
+    Insert,
+    SlideShow,
+    View,
+}
+
+pub struct DeckState {
+    pub presenting: bool,
+    pub slide: usize,
+    pub black: bool,
+    pub notes: bool,
+    pub sorter: bool,
+    pub tab: DeckTab,
+    pub zoom: f32,
+}
+
+impl Default for DeckState {
+    fn default() -> Self {
+        DeckState { presenting: false, slide: 0, black: false, notes: false, sorter: false, tab: DeckTab::Home, zoom: 1.0 }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ChartKind {
+    Bar,
+    Donut,
+    Line,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ChartDim {
+    Status,
+    Assignee,
+    Tag,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ChartMeasure {
+    Count,
+    Budget,
+    Progress,
+}
+
+pub struct ChartState {
+    pub kind: ChartKind,
+    pub dim: ChartDim,
+    pub measure: ChartMeasure,
+    pub values: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NewProjectMode {
+    Blank,
+    Sample,
+    Duplicate,
+}
+
+pub struct NewProjectState {
+    pub name: String,
+    pub mode: NewProjectMode,
+}
+
+#[derive(Clone)]
+pub struct ProjectEditDraft {
+    pub name: String,
+    pub description: String,
+    pub client: String,
+    pub reference: String,
+    pub accent: String,
+}
+
+#[derive(Clone)]
+pub struct Toast {
+    pub message: String,
+    pub at: Instant,
+}
+
+pub struct App {
+    /// The project currently open. `projects[active_project]` is kept in sync
+    /// with this field, so every editor keeps working on one Workspace while
+    /// the portfolio and the sidebar can show all of them.
+    pub ws: Workspace,
+    pub projects: Vec<Workspace>,
+    pub active_project: usize,
+    pub portfolio_search: String,
+    pub portfolio_attention_only: bool,
+    pub project_edit: Option<(usize, ProjectEditDraft)>,
+    pub delete_project: Option<usize>,
+    pub appearance: Appearance,
+    pub install: Install,
+    pub people: Vec<Person>,
+    pub view: View,
+    pub rail_collapsed: bool,
+    pub modal: ModalKind,
+    pub task_draft: Option<TaskDraft>,
+    pub settings_tab: SettingsTab,
+    pub new_project: NewProjectState,
+    pub formula_draft: Formula,
+    pub palette_query: String,
+    pub palette_sel: usize,
+    pub import_path: String,
+    pub menu_open: Option<&'static str>,
+    pub menu_pos: Option<Pos2>,
+    pub settings_menu_open: bool,
+    pub docs_section_open: bool,
+    pub decks_section_open: bool,
+    pub undo: Vec<Workspace>,
+    pub redo: Vec<Workspace>,
+    pub dirty: bool,
+    pub save_due: Option<Instant>,
+    pub last_saved: Option<Instant>,
+    pub toast: Option<Toast>,
+    pub kanban: KanbanState,
+    pub gantt: GanttState,
+    pub table: TableState,
+    pub grid: GridState,
+    pub docs: DocsState,
+    pub word: WordState,
+    pub deck: DeckState,
+    pub charts: ChartState,
+    pub watch: WatchState,
+    pub crm_tab: CrmTab,
+    pub crm_query: String,
+    pub crm_selected_quote: String,
+    pub crm_form: Option<CrmForm>,
+    pub crm_delete_armed: Option<String>,
+    pub crm_client_draft: CrmClient,
+    pub crm_product_draft: CrmProduct,
+    pub crm_quote_client: String,
+    pub crm_quote_title: String,
+    pub crm_line_product: String,
+    pub watch_pending: Vec<String>,
+    pub watch_rx: Option<Receiver<(String, Result<String, String>)>>,
+    pub sync_rx: Option<Receiver<(SyncKind, Result<String, String>)>>,
+    pub sync_busy: bool,
+    pub templates_kind: TemplateKind,
+    pub server: Option<sync::ServerHandle>,
+    pub server_notice: String,
+    pub confirm_reset: bool,
+    pub screenshot_path: Option<PathBuf>,
+    pub frame_count: u64,
+    pub screenshot_requested: bool,
+    pub done_screenshot: bool,
+    pub started: Instant,
+    pub fullscreen_request: Option<bool>,
+    pub is_fullscreen: bool,
+    pub quit_request: bool,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot_path: Option<PathBuf>, initial_view: View, initial_modal: Option<String>) -> App {
+        install_fonts(&cc.egui_ctx);
+        let (projects, active_project, appearance, install, people) = if screenshot_path.is_some() {
+            (screenshot_projects(), 0, Appearance::default(), Install::default(), people())
+        } else {
+            load_projects()
+        };
+        let ws = projects.get(active_project).cloned().unwrap_or_else(seed_workspace);
+        let mut app = App {
+            ws,
+            projects,
+            active_project,
+            portfolio_search: String::new(),
+            portfolio_attention_only: false,
+            project_edit: None,
+            delete_project: None,
+            appearance,
+            install,
+            people,
+            view: initial_view,
+            rail_collapsed: false,
+            modal: ModalKind::None,
+            task_draft: None,
+            settings_tab: SettingsTab::Appearance,
+            new_project: NewProjectState { name: "Mon nouveau projet".into(), mode: NewProjectMode::Blank },
+            formula_draft: Formula { id: String::new(), name: String::new(), expression: String::new(), format: "currency".into() },
+            palette_query: String::new(),
+            palette_sel: 0,
+            import_path: String::new(),
+            menu_open: None,
+            menu_pos: None,
+            settings_menu_open: false,
+            docs_section_open: true,
+            decks_section_open: true,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            dirty: false,
+            save_due: None,
+            last_saved: None,
+            toast: None,
+            kanban: KanbanState {
+                search: String::new(),
+                priority: None,
+                sort: SettingsSort::Due,
+                mine_only: false,
+                compose: None,
+                compose_text: String::new(),
+                drag: None,
+                hover_column: None,
+            },
+            gantt: GanttState { px_day: 32.0, hide_done: false, drag: None, scroll_x: 0.0, pan_from: None },
+            table: TableState { sort_col: 0, asc: true, search: String::new() },
+            grid: GridState::default(),
+            docs: DocsState { editing: false, draft: String::new() },
+            word: WordState::default(),
+            deck: DeckState::default(),
+            charts: ChartState { kind: ChartKind::Bar, dim: ChartDim::Status, measure: ChartMeasure::Count, values: true },
+            watch: WatchState {
+                search: String::new(),
+                filter: None,
+                feed_url: String::new(),
+                feed_title: String::new(),
+                feed_category: "Projet".into(),
+                method_open: true,
+                show_add: false,
+                import_path: String::new(),
+            },
+            crm_tab: CrmTab::Clients,
+            crm_query: String::new(),
+            crm_selected_quote: String::new(),
+            crm_form: None,
+            crm_delete_armed: None,
+            crm_client_draft: CrmClient::new(),
+            crm_product_draft: CrmProduct::new(),
+            crm_quote_client: String::new(),
+            crm_quote_title: String::new(),
+            crm_line_product: String::new(),
+            watch_pending: Vec::new(),
+            watch_rx: None,
+            sync_rx: None,
+            sync_busy: false,
+            templates_kind: TemplateKind::Doc,
+            server: None,
+            server_notice: String::new(),
+            confirm_reset: false,
+            screenshot_path,
+            frame_count: 0,
+            screenshot_requested: false,
+            done_screenshot: false,
+            started: Instant::now(),
+            fullscreen_request: None,
+            is_fullscreen: false,
+            quit_request: false,
+        };
+        match initial_modal.as_deref() {
+            Some("task") => app.new_task(Status::Doing),
+            Some("taskdocs") => {
+                app.open_task("t4");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Docs;
+                }
+            }
+            Some("taskgp") => {
+                app.open_task("t4");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Gp;
+                }
+            }
+            Some("taskdeps") => {
+                app.open_task("t9");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Deps;
+                }
+            }
+            Some("crm-new-client") => {
+                app.view = View::Crm;
+                app.crm_tab = CrmTab::Clients;
+                app.crm_form = Some(CrmForm::Client);
+            }
+            Some("crm-new-product") => {
+                app.view = View::Crm;
+                app.crm_tab = CrmTab::Products;
+                app.crm_form = Some(CrmForm::Product);
+            }
+            Some("crm-new-quote") => {
+                app.view = View::Crm;
+                app.crm_tab = CrmTab::Quotes;
+                app.crm_quote_client = app.ws.clients.first().map(|c| c.id.clone()).unwrap_or_default();
+                app.crm_form = Some(CrmForm::Quote);
+            }
+            Some("crm-clients") => {
+                app.view = View::Crm;
+                app.crm_tab = CrmTab::Clients;
+            }
+            Some("crm-products") => {
+                app.view = View::Crm;
+                app.crm_tab = CrmTab::Products;
+            }
+            Some("crm-quotes") => {
+                app.view = View::Crm;
+                app.crm_tab = CrmTab::Quotes;
+                app.crm_selected_quote = app.ws.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+            }
+            Some("settings") => {
+                app.settings_tab = SettingsTab::Appearance;
+                app.modal = ModalKind::Settings;
+            }
+            Some("install") => {
+                app.settings_tab = SettingsTab::Install;
+                app.modal = ModalKind::Settings;
+            }
+            Some("project") => {
+                app.settings_tab = SettingsTab::Project;
+                app.modal = ModalKind::Settings;
+            }
+            Some("data") => {
+                app.settings_tab = SettingsTab::Data;
+                app.modal = ModalKind::Settings;
+            }
+            Some("gp") => app.modal = ModalKind::GpLinks,
+            Some("sync") => app.modal = ModalKind::SyncHelp,
+            Some("templates-deck") => {
+                app.templates_kind = TemplateKind::Deck;
+                app.modal = ModalKind::Templates;
+            }
+            Some("template-created") => {
+                app.new_page_from_template(0);
+                app.docs.editing = false;
+            }
+            Some("deck-created") => {
+                app.new_deck_from_template(1);
+            }
+            Some("newproject") => app.modal = ModalKind::NewProject,
+            Some("projectedit") => {
+                let idx = 1.min(app.projects.len().saturating_sub(1));
+                app.open_project_edit(idx);
+            }
+            Some("deleteproject") => {
+                app.delete_project = Some(app.projects.len().saturating_sub(1));
+                app.modal = ModalKind::ConfirmDeleteProject;
+            }
+            Some("palette") => app.modal = ModalKind::Palette,
+            Some("about") => app.modal = ModalKind::About,
+            Some("help") => app.modal = ModalKind::Help,
+            Some("present") => {
+                app.view = View::Presentation;
+                app.deck.presenting = true;
+                app.deck.slide = 0;
+            }
+            Some("menu") => app.menu_open = Some("fichier"),
+            Some("templates") => {
+                app.templates_kind = TemplateKind::Doc;
+                app.modal = ModalKind::Templates;
+            }
+            Some("watch") => app.view = View::Watch,
+            _ => {}
+        }
+        if app.screenshot_path.is_none() {
+            app.maybe_start_server();
+        }
+        app
+    }
+
+    // ------------------------------------------------------------------ serveur
+
+    pub fn data_dir_path(&self) -> PathBuf {
+        if self.install.data_dir.trim().is_empty() {
+            default_data_dir()
+        } else {
+            PathBuf::from(self.install.data_dir.trim())
+        }
+    }
+
+    pub fn maybe_start_server(&mut self) {
+        if !NETWORK_SHARING_AVAILABLE || self.screenshot_path.is_some() {
+            return;
+        }
+        if self.install.mode == InstallMode::Client || !self.install.server_autostart {
+            return;
+        }
+        if self.server.is_some() {
+            return;
+        }
+        let dir = self.data_dir_path();
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("workspace.ppplus");
+        // The server always exposes the project that is currently open.
+        let _ = std::fs::write(&file, serialize_workspace(&self.ws));
+        let handle = sync::start_server(self.install.mode, self.install.port, dir);
+        let status = handle.status();
+        self.server_notice = status.message.clone();
+        self.server = Some(handle);
+    }
+
+    pub fn stop_server(&mut self) {
+        if let Some(handle) = self.server.take() {
+            handle.stop();
+            self.server_notice = "Serveur arrêté.".into();
+        }
+    }
+
+    pub fn restart_server(&mut self) {
+        self.stop_server();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        self.maybe_start_server();
+    }
+
+    pub fn server_status(&self) -> sync::ServerStatus {
+        self.server.as_ref().map(|h| h.status()).unwrap_or_default()
+    }
+
+    fn start_sync(&mut self, kind: SyncKind) {
+        if !NETWORK_SHARING_AVAILABLE {
+            self.toast("Le partage réseau est indisponible dans cet aperçu.");
+            return;
+        }
+        if self.sync_rx.is_some() {
+            return;
+        }
+        if self.install.mode == InstallMode::Local && kind != SyncKind::Test {
+            self.toast("Cet ordinateur est en poste local : choisissez « Poste client » pour synchroniser.");
+            return;
+        }
+        if self.screenshot_path.is_some() {
+            self.toast("Synchronisation ignorée en mode capture.");
+            return;
+        }
+        let host = self.install.host.clone();
+        let port = self.install.port;
+        let payload = serialize_workspace(&self.ws);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.sync_rx = Some(rx);
+        self.sync_busy = true;
+        let notice = format!("Connexion à {host}:{port}…");
+        self.server_notice = notice;
+        std::thread::spawn(move || {
+            let result = match kind {
+                SyncKind::Test => sync::health(&host, port),
+                SyncKind::Pull => sync::fetch_workspace(&host, port),
+                SyncKind::Push => sync::push_workspace(&host, port, &payload),
+            };
+            let _ = tx.send((kind, result));
+        });
+    }
+
+    fn poll_sync(&mut self) {
+        let Some(rx) = self.sync_rx.take() else { return };
+        match rx.try_recv() {
+            Ok((kind, result)) => {
+                self.sync_busy = false;
+                match (kind, result) {
+                    (SyncKind::Test, Ok(body)) => {
+                        self.server_notice = format!("Connexion réussie : {body}");
+                        self.toast("Le poste serveur répond.");
+                    }
+                    (SyncKind::Pull, Ok(body)) => match deserialize_workspace(&body) {
+                        Some(ws) => {
+                            self.snapshot();
+                            self.ws = ws;
+                            self.mark_changed();
+                            self.save_now();
+                            self.server_notice = "Projet actif récupéré depuis le serveur.".into();
+                            self.toast("Le projet actif a été récupéré depuis le poste serveur.");
+                        }
+                        None => {
+                            self.server_notice = "Base reçue illisible.".into();
+                            self.toast("La base reçue est illisible.");
+                        }
+                    },
+                    (SyncKind::Push, Ok(_)) => {
+                        self.server_notice = "Base envoyée au serveur.".into();
+                        self.toast("Projet envoyé au poste serveur.");
+                    }
+                    (_, Err(e)) => {
+                        self.server_notice = e.clone();
+                        self.toast(e);
+                    }
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                if !self.sync_busy {
+                    self.sync_rx = Some(rx);
+                } else {
+                    self.sync_rx = Some(rx);
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.sync_busy = false;
+                self.toast("La synchronisation n'a pas répondu.");
+            }
+        }
+    }
+    pub fn theme(&self) -> Theme {
+        Theme::new(&self.appearance)
+    }
+
+    pub fn mark_changed(&mut self) {
+        self.dirty = true;
+        self.save_due = Some(Instant::now() + Duration::from_millis(700));
+        self.commit_active();
+    }
+
+    /// Copy the open workspace into the project list so the portfolio always
+    /// shows what the person just edited.
+    pub fn commit_active(&mut self) {
+        if let Some(slot) = self.projects.get_mut(self.active_project) {
+            *slot = self.ws.clone();
+        }
+    }
+
+    /// Switch to another project. The previous one is committed first, so its
+    /// tasks, documents and budget are never overwritten by the next project.
+    pub fn switch_project(&mut self, idx: usize) {
+        if idx >= self.projects.len() || idx == self.active_project {
+            return;
+        }
+        self.commit_active();
+        self.active_project = idx;
+        self.ws = self.projects[idx].clone();
+        self.undo.clear();
+        self.redo.clear();
+        self.task_draft = None;
+        self.modal = ModalKind::None;
+        self.menu_open = None;
+        self.docs.editing = false;
+        self.deck.presenting = false;
+        self.crm_form = None;
+        self.crm_delete_armed = None;
+        self.crm_query.clear();
+        self.crm_selected_quote = self.ws.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+        self.dirty = true;
+        if self.screenshot_path.is_none() {
+            self.save_now();
+        }
+        let name = self.ws.project_name.clone();
+        self.toast(format!("Projet « {name} » ouvert."));
+    }
+
+    fn unique_project_name(&self, wanted: &str) -> String {
+        self.unique_project_name_except(wanted, None)
+    }
+
+    fn unique_project_name_except(&self, wanted: &str, except: Option<usize>) -> String {
+        let base = wanted.trim();
+        let base = if base.is_empty() { "Nouveau projet" } else { base };
+        let taken = |name: &str| self.projects.iter().enumerate().any(|(i, p)| Some(i) != except && p.project_name.eq_ignore_ascii_case(name));
+        if !taken(base) {
+            return base.to_string();
+        }
+        for n in 2..1000 {
+            let candidate = format!("{base} ({n})");
+            if !taken(&candidate) {
+                return candidate;
+            }
+        }
+        format!("{base} (copie)")
+    }
+
+    fn activate_new_project(&mut self, project: Workspace) {
+        self.commit_active();
+        self.projects.push(project);
+        self.active_project = self.projects.len() - 1;
+        self.ws = self.projects[self.active_project].clone();
+        self.undo.clear();
+        self.redo.clear();
+        self.task_draft = None;
+        self.modal = ModalKind::None;
+        self.docs.editing = false;
+        self.deck.presenting = false;
+        self.view = View::Dashboard;
+        self.mark_changed();
+        if self.screenshot_path.is_none() {
+            self.save_now();
+        }
+    }
+
+    /// Create a project from the person's chosen template. Unlike the original
+    /// workspace, a new project is added next to the others instead of
+    /// replacing the open one.
+    fn create_project(&mut self, name: &str, mode: NewProjectMode) {
+        let name = self.unique_project_name(name);
+        let accent = project_accent(self.projects.len());
+        let mut project = match mode {
+            NewProjectMode::Blank => blank_workspace(&name),
+            NewProjectMode::Sample => {
+                let mut p = seed_workspace();
+                p.project_name = name.clone();
+                p
+            }
+            NewProjectMode::Duplicate => {
+                self.commit_active();
+                let mut p = self.ws.clone();
+                p.project_name = name.clone();
+                p
+            }
+        };
+        project.accent = accent;
+        self.activate_new_project(project);
+        self.toast(format!("Projet « {name} » ajouté. Ouvrez le portefeuille pour passer de l'un à l'autre."));
+    }
+
+    fn import_portfolio(&mut self, imported: Vec<Workspace>) -> usize {
+        self.commit_active();
+        let mut count = 0;
+        for mut project in imported {
+            project.project_name = self.unique_project_name(&project.project_name);
+            project.accent = project_accent(self.projects.len());
+            self.projects.push(project);
+            count += 1;
+        }
+        if count > 0 {
+            self.active_project = self.projects.len() - 1;
+            self.ws = self.projects[self.active_project].clone();
+            self.undo.clear();
+            self.redo.clear();
+            self.task_draft = None;
+            self.modal = ModalKind::None;
+            self.docs.editing = false;
+            self.deck.presenting = false;
+            self.view = View::Dashboard;
+            self.mark_changed();
+            if self.screenshot_path.is_none() {
+                self.save_now();
+            }
+        }
+        count
+    }
+
+    fn duplicate_project(&mut self, idx: usize) {
+        let Some(source) = self.projects.get(idx).cloned() else { return };
+        self.commit_active();
+        let name = self.unique_project_name(&format!("Copie de {}", source.project_name));
+        let mut copy = if idx == self.active_project { self.ws.clone() } else { source };
+        copy.project_name = name.clone();
+        copy.accent = project_accent(self.projects.len());
+        self.activate_new_project(copy);
+        self.toast(format!("« {name} » créé avec ses propres tâches et documents."));
+    }
+
+    fn remove_project(&mut self, idx: usize) {
+        if self.projects.len() <= 1 {
+            self.delete_project = None;
+            self.modal = ModalKind::None;
+            self.toast("Un espace doit garder au moins un projet.");
+            return;
+        }
+        if idx >= self.projects.len() {
+            self.delete_project = None;
+            return;
+        }
+        self.commit_active();
+        let removed = self.projects.remove(idx);
+        if idx < self.active_project {
+            self.active_project -= 1;
+        } else if idx == self.active_project {
+            self.active_project = self.active_project.min(self.projects.len() - 1);
+            self.ws = self.projects[self.active_project].clone();
+            self.undo.clear();
+            self.redo.clear();
+            self.task_draft = None;
+        }
+        self.delete_project = None;
+        self.modal = ModalKind::None;
+        self.mark_changed();
+        if self.screenshot_path.is_none() {
+            self.save_now();
+        }
+        self.toast(format!("Projet « {} » supprimé.", removed.project_name));
+    }
+
+    fn open_project_edit(&mut self, idx: usize) {
+        let Some(p) = self.projects.get(idx) else { return };
+        self.project_edit = Some((
+            idx,
+            ProjectEditDraft {
+                name: p.project_name.clone(),
+                description: p.project_description.clone(),
+                client: p.client_name.clone(),
+                reference: p.reference.clone(),
+                accent: p.accent.clone(),
+            },
+        ));
+        self.modal = ModalKind::ProjectEdit;
+    }
+
+    fn save_project_edit(&mut self) {
+        let Some((idx, draft)) = self.project_edit.take() else { return };
+        let wanted = if draft.name.trim().is_empty() { "Nouveau projet".to_string() } else { draft.name.trim().to_string() };
+        let name = self.unique_project_name_except(&wanted, Some(idx));
+        let Some(project) = self.projects.get_mut(idx) else { return };
+        project.project_name = name.clone();
+        project.project_description = draft.description.trim().to_string();
+        project.client_name = draft.client.trim().to_string();
+        project.reference = draft.reference.trim().to_string();
+        project.accent = draft.accent;
+        if idx == self.active_project {
+            self.ws.project_name = project.project_name.clone();
+            self.ws.project_description = project.project_description.clone();
+            self.ws.client_name = project.client_name.clone();
+            self.ws.reference = project.reference.clone();
+            self.ws.accent = project.accent.clone();
+        }
+        self.modal = ModalKind::None;
+        self.mark_changed();
+        if self.screenshot_path.is_none() {
+            self.save_now();
+        }
+        self.toast(format!("Projet « {name} » mis à jour."));
+    }
+
+    pub fn snapshot(&mut self) {
+        self.undo.push(self.ws.clone());
+        if self.undo.len() > 80 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.mark_changed();
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(prev) = self.undo.pop() {
+            self.redo.push(self.ws.clone());
+            self.ws = prev;
+            self.mark_changed();
+            self.toast("Modification annulée.");
+        } else {
+            self.toast("Aucune modification à annuler.");
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(self.ws.clone());
+            self.ws = next;
+            self.mark_changed();
+            self.toast("Modification rétablie.");
+        } else {
+            self.toast("Aucune modification à rétablir.");
+        }
+    }
+
+    pub fn toast(&mut self, msg: impl Into<String>) {
+        self.toast = Some(Toast { message: msg.into(), at: Instant::now() });
+    }
+
+    pub fn save_now(&mut self) {
+        if self.screenshot_path.is_some() {
+            return;
+        }
+        self.commit_active();
+        match save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people) {
+            Ok(()) => {
+                self.dirty = false;
+                self.save_due = None;
+                self.last_saved = Some(Instant::now());
+                self.toast("Projet enregistré sur cet ordinateur.");
+            }
+            Err(e) => self.toast(format!("Impossible d'enregistrer : {e}")),
+        }
+    }
+
+    pub fn export_all_projects(&mut self) {
+        self.commit_active();
+        let base = if self.install.data_dir.trim().is_empty() { default_data_dir() } else { PathBuf::from(self.install.data_dir.trim()) };
+        let dir = base.join("exports");
+        let path = dir.join("tous-les-projets.ppplus");
+        let result = std::fs::create_dir_all(&dir)
+            .and_then(|_| std::fs::write(&path, serialize_projects(&self.projects, self.active_project)));
+        match result {
+            Ok(()) => self.toast(format!("{} projets exportés : {}", self.projects.len(), path.display())),
+            Err(e) => self.toast(format!("Export impossible : {e}")),
+        }
+    }
+
+    pub fn export_copy(&mut self) {
+        let base = if self.install.data_dir.trim().is_empty() { default_data_dir() } else { PathBuf::from(self.install.data_dir.trim()) };
+        let dir = base.join("exports");
+        let slug: String = self
+            .ws
+            .project_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .split('-')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        let slug = if slug.is_empty() { "projet".to_string() } else { slug };
+        let path = dir.join(format!("{slug}.ppplus"));
+        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, serialize_workspace(&self.ws)));
+        match result {
+            Ok(()) => self.toast(format!("Copie exportée : {}", path.display())),
+            Err(e) => self.toast(format!("Export impossible : {e}")),
+        }
+    }
+
+    pub fn go(&mut self, v: View) {
+        self.view = v;
+        self.docs.editing = false;
+        self.deck.presenting = false;
+    }
+
+    pub fn open_task(&mut self, id: &str) {
+        if let Some(t) = self.ws.task(id) {
+            self.task_draft = Some(TaskDraft { task: t.clone(), is_new: false, tab: TaskTab::Details });
+            self.modal = ModalKind::Task;
+        }
+    }
+
+    pub fn new_task(&mut self, status: Status) {
+        let mut t = Task::new(status);
+        t.assignee = if self.people.iter().any(|p| p.id == self.ws.manager_id) {
+            self.ws.manager_id.clone()
+        } else {
+            self.people.first().map(|p| p.id.clone()).unwrap_or_else(|| "u1".into())
+        };
+        self.task_draft = Some(TaskDraft { task: t, is_new: true, tab: TaskTab::Details });
+        self.modal = ModalKind::Task;
+    }
+
+    pub fn save_task_draft(&mut self) {
+        let Some(mut draft) = self.task_draft.take() else { return };
+        if draft.task.title.trim().is_empty() {
+            self.task_draft = Some(draft);
+            self.toast("Donnez un titre à la tâche.");
+            return;
+        }
+        draft.task.title = draft.task.title.trim().to_string();
+        if parse_date(&draft.task.end) < parse_date(&draft.task.start) {
+            draft.task.end = draft.task.start.clone();
+        }
+        draft.task.progress = draft.task.progress.clamp(0, 100);
+        draft.task.deps.retain(|d| self.ws.tasks.iter().any(|t| &t.id == d) && d != &draft.task.id);
+        draft.task.attachments.retain(|a| match a.kind {
+            AttachKind::Page => self.ws.pages.iter().any(|p| p.id == a.id),
+            AttachKind::Deck => self.ws.decks.iter().any(|d| d.id == a.id),
+            // "table" was the single-grid id of PPLUS4; keep it while the
+            // project still has a workbook so old attachments are not lost.
+            AttachKind::Grid => a.id == "table" || self.ws.gridbooks.iter().any(|g| g.id == a.id),
+        });
+        draft.task.updated_at = now_ms();
+        self.snapshot();
+        if draft.is_new {
+            self.ws.tasks.push(draft.task.clone());
+            self.toast("Tâche créée.");
+        } else {
+            if let Some(t) = self.ws.tasks.iter_mut().find(|t| t.id == draft.task.id) {
+                *t = draft.task.clone();
+            }
+            self.toast("Modifications enregistrées.");
+        }
+        self.modal = ModalKind::None;
+    }
+
+    pub fn dep_would_cycle(&self, task_id: &str, dep_id: &str) -> bool {
+        if task_id == dep_id {
+            return true;
+        }
+        let mut stack = vec![dep_id.to_string()];
+        let mut seen: Vec<String> = Vec::new();
+        while let Some(cur) = stack.pop() {
+            if seen.iter().any(|s| s == &cur) {
+                continue;
+            }
+            seen.push(cur.clone());
+            if let Some(t) = self.ws.task(&cur) {
+                for d in &t.deps {
+                    if d == task_id {
+                        return true;
+                    }
+                    stack.push(d.clone());
+                }
+            }
+        }
+        false
+    }
+
+    pub fn delete_task(&mut self, id: &str) {
+        let title = self.ws.task(id).map(|t| t.title.clone()).unwrap_or_default();
+        self.snapshot();
+        self.ws.tasks.retain(|t| t.id != id);
+        for t in &mut self.ws.tasks {
+            t.deps.retain(|d| d != id);
+        }
+        self.modal = ModalKind::None;
+        self.task_draft = None;
+        self.toast(format!("« {title} » supprimée."));
+    }
+
+    pub fn new_page(&mut self) {
+        self.snapshot();
+        let page = Page {
+            id: new_id("p"),
+            title: "Sans titre".into(),
+            emoji: "📄".into(),
+            updated_at: now_ms(),
+            body: "# Nouvelle page\nÉcrivez ici. Les modifications sont enregistrées automatiquement.".into(),
+        };
+        self.ws.selected_page_id = page.id.clone();
+        self.ws.pages.insert(0, page);
+        self.go(View::Docs);
+        self.docs.editing = true;
+        self.docs.draft = self.ws.page(&self.ws.selected_page_id).map(|p| p.body.clone()).unwrap_or_default();
+        self.toast("Nouvelle page créée.");
+    }
+
+    pub fn new_deck(&mut self) {
+        self.snapshot();
+        let d = Deck::new("Présentation sans titre");
+        self.ws.selected_deck_id = d.id.clone();
+        self.ws.decks.push(d);
+        self.go(View::Presentation);
+        self.deck.slide = 0;
+        self.toast("Nouvelle présentation créée.");
+    }
+
+    fn people_name(&self, id: &str) -> String {
+        self.people.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_else(|| "—".into())
+    }
+
+    pub(crate) fn apply_action(&mut self, action: MenuAction) {
+        self.menu_open = None;
+        match action {
+            MenuAction::NewProject => {
+                self.new_project.name = "Mon nouveau projet".into();
+                self.new_project.mode = NewProjectMode::Blank;
+                self.modal = ModalKind::NewProject;
+            }
+            MenuAction::Save => self.save_now(),
+            MenuAction::Export => self.export_copy(),
+            MenuAction::ExportAll => self.export_all_projects(),
+            MenuAction::Import => {
+                self.import_path.clear();
+                self.modal = ModalKind::Import;
+            }
+            MenuAction::Reset => self.modal = ModalKind::ConfirmReset,
+            MenuAction::NewTask => self.new_task(Status::Todo),
+            MenuAction::NewDoc => self.new_page(),
+            MenuAction::NewDeck => self.new_deck(),
+            MenuAction::NewFormula => {
+                self.formula_draft = Formula { id: String::new(), name: String::new(), expression: String::new(), format: "currency".into() };
+                self.modal = ModalKind::Formula;
+            }
+            MenuAction::Templates(kind) => {
+                self.templates_kind = kind;
+                self.modal = ModalKind::Templates;
+            }
+            MenuAction::GpLinks => self.modal = ModalKind::GpLinks,
+            MenuAction::SyncHelp => self.modal = ModalKind::SyncHelp,
+            MenuAction::View(v) => self.go(v),
+            MenuAction::ToggleRail => self.rail_collapsed = !self.rail_collapsed,
+            MenuAction::Help => self.modal = ModalKind::Help,
+            MenuAction::About => self.modal = ModalKind::About,
+            MenuAction::Appearance => {
+                self.settings_tab = SettingsTab::Appearance;
+                self.modal = ModalKind::Settings;
+            }
+            MenuAction::Install => {
+                self.settings_tab = SettingsTab::Install;
+                self.modal = ModalKind::Settings;
+            }
+            MenuAction::Undo => self.undo(),
+            MenuAction::Redo => self.redo(),
+            MenuAction::Search => {
+                self.palette_query.clear();
+                self.palette_sel = 0;
+                self.modal = ModalKind::Palette;
+            }
+            MenuAction::Fullscreen => {
+                self.fullscreen_request = Some(!self.is_fullscreen);
+            }
+            MenuAction::Quit => self.quit_request = true,
+        }
+    }
+
+    pub fn run_palette_action(&mut self, action: PaletteAction) {
+        self.modal = ModalKind::None;
+        match action {
+            PaletteAction::View(v) => self.go(v),
+            PaletteAction::Project(i) => {
+                self.switch_project(i);
+                self.go(View::Dashboard);
+            }
+            PaletteAction::Task(id) => self.open_task(&id),
+            PaletteAction::Page(id) => {
+                self.ws.selected_page_id = id;
+                self.go(View::Docs);
+            }
+            PaletteAction::Deck(id) => {
+                self.ws.selected_deck_id = id;
+                self.go(View::Presentation);
+            }
+            PaletteAction::Action(a) => self.apply_action(a),
+        }
+    }
+
+    // -------------------------------------------------------------------- veille
+
+    fn queue_feed(&mut self, id: &str) {
+        if !self.watch_pending.iter().any(|x| x == id) {
+            self.watch_pending.push(id.to_string());
+        }
+    }
+
+    pub fn refresh_all_feeds(&mut self) {
+        let ids: Vec<String> = self.ws.feeds.iter().filter(|f| !f.url.trim().is_empty()).map(|f| f.id.clone()).collect();
+        for id in ids {
+            self.queue_feed(&id);
+        }
+        if self.watch_pending.is_empty() {
+            self.toast("Ajoutez d'abord l'adresse d'un flux RSS.");
+        }
+    }
+
+    fn poll_watch(&mut self, ctx: &egui::Context) {
+        if self.watch_rx.is_none() {
+            if let Some(id) = self.watch_pending.first().cloned() {
+                self.watch_pending.remove(0);
+                let url = self.ws.feed(&id).map(|f| f.url.clone()).unwrap_or_default();
+                if !url.trim().is_empty() {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.watch_rx = Some(rx);
+                    std::thread::spawn(move || {
+                        let result = rss::fetch(&url);
+                        let _ = tx.send((id, result));
+                    });
+                }
+            }
+        }
+        let Some(rx) = self.watch_rx.take() else { return };
+        match rx.try_recv() {
+            Ok((id, result)) => {
+                let mut msg = String::new();
+                if let Some(feed) = self.ws.feeds.iter_mut().find(|f| f.id == id) {
+                    match result {
+                        Ok(xml) => match rss::parse(&xml) {
+                            Ok(parsed) => {
+                                if parsed.items.is_empty() {
+                                    feed.last_error = "Réponse reçue, mais aucun article RSS/Atom ou JSON Feed reconnu. Vérifiez que l'adresse pointe bien vers un flux.".into();
+                                    msg = "Ce flux ne contient aucun article lisible.".into();
+                                } else {
+                                    if feed.title.trim().is_empty() || feed.title == "Nouveau flux" {
+                                        feed.title = parsed.title;
+                                    }
+                                    let mut added = 0;
+                                    for item in parsed.items {
+                                        let exists = feed.items.iter().any(|i| (!item.link.is_empty() && i.link == item.link) || i.title == item.title);
+                                        if !exists {
+                                            feed.items.insert(0, item);
+                                            added += 1;
+                                        }
+                                    }
+                                    feed.items.truncate(300);
+                                    feed.last_sync = now_ms();
+                                    feed.last_error.clear();
+                                    msg = if added == 0 {
+                                        format!("« {} » est à jour.", feed.title)
+                                    } else {
+                                        format!("{} nouveau{} dans « {} ».", added, if added > 1 { "x" } else { "" }, feed.title)
+                                    };
+                                }
+                            }
+                            Err(e) => {
+                                feed.last_error = e.clone();
+                                msg = format!("Flux illisible : {e}");
+                            }
+                        },
+                        Err(e) => {
+                            feed.last_error = e.clone();
+                            msg = format!("Flux indisponible : {e}");
+                        }
+                    }
+                }
+                if !msg.is_empty() {
+                    self.toast(msg);
+                }
+                self.mark_changed();
+                if !self.watch_pending.is_empty() {
+                    ctx.request_repaint();
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.watch_rx = Some(rx);
+                ctx.request_repaint_after(Duration::from_millis(160));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+        }
+    }
+
+    pub fn add_feed(&mut self) {
+        let url = self.watch.feed_url.trim().to_string();
+        if url.is_empty() {
+            self.toast("Indiquez l'adresse d'un flux RSS (https://…).");
+            return;
+        }
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            self.toast("L'adresse doit commencer par https:// ou http://.");
+            return;
+        }
+        if self.ws.feeds.iter().any(|f| f.url == url) {
+            self.toast("Ce flux est déjà dans la liste.");
+            return;
+        }
+        self.snapshot();
+        let title = if self.watch.feed_title.trim().is_empty() { "Nouveau flux" } else { self.watch.feed_title.trim() };
+        let category = if self.watch.feed_category.trim().is_empty() { "Projet" } else { self.watch.feed_category.trim() };
+        let mut feed = Feed::new(title, &url, category);
+        feed.last_sync = 0;
+        self.ws.selected_feed_id = feed.id.clone();
+        let id = feed.id.clone();
+        self.ws.feeds.push(feed);
+        self.watch.feed_url.clear();
+        self.watch.feed_title.clear();
+        self.watch.show_add = false;
+        self.queue_feed(&id);
+        self.toast("Flux ajouté, réception en cours…");
+    }
+
+    pub fn import_watch_file(&mut self) {
+        let path = self.watch.import_path.trim().to_string();
+        if path.is_empty() {
+            self.toast("Indiquez le chemin d'un fichier RSS ou Atom (.xml).");
+            return;
+        }
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                self.toast(format!("Fichier illisible : {e}"));
+                return;
+            }
+        };
+        let parsed = match rss::parse(&text) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                self.toast(format!("Fichier illisible : {e}"));
+                return;
+            }
+        };
+        if parsed.items.is_empty() {
+            self.toast("Aucun article reconnu dans ce fichier.");
+            return;
+        }
+        self.snapshot();
+        let mut feed_id = self.ws.selected_feed_id.clone();
+        if self.ws.feed(&feed_id).is_none() {
+            let title = PathBuf::from(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Veille importée".into());
+            let feed = Feed::new(&title, "", "Import");
+            feed_id = feed.id.clone();
+            self.ws.selected_feed_id = feed_id.clone();
+            self.ws.feeds.push(feed);
+        }
+        if let Some(feed) = self.ws.feeds.iter_mut().find(|f| f.id == feed_id) {
+            if feed.title.trim().is_empty() || feed.title == "Nouveau flux" {
+                feed.title = if parsed.title.is_empty() { "Veille importée".into() } else { parsed.title };
+            }
+            let mut added = 0;
+            for item in parsed.items {
+                let exists = feed.items.iter().any(|i| (!item.link.is_empty() && i.link == item.link) || i.title == item.title);
+                if !exists {
+                    feed.items.insert(0, item);
+                    added += 1;
+                }
+            }
+            feed.items.truncate(300);
+            feed.last_sync = now_ms();
+            feed.last_error.clear();
+            self.watch.import_path.clear();
+            self.mark_changed();
+            self.toast(format!("{added} article(s) importé(s)."));
+        }
+    }
+
+    pub fn convert_watch_item(&mut self, feed_id: &str, item_id: &str) {
+        let Some(item) = self.ws.feed(feed_id).and_then(|f| f.items.iter().find(|i| i.id == item_id)).cloned() else { return };
+        self.snapshot();
+        let mut task = Task::new(Status::Todo);
+        task.title = if item.title.chars().count() > 90 { format!("{}…", item.title.chars().take(89).collect::<String>()) } else { item.title.clone() };
+        task.tag = "Recherche".into();
+        task.assignee = if self.ws.manager_id.is_empty() { self.people.first().map(|p| p.id.clone()).unwrap_or_else(|| "u1".into()) } else { self.ws.manager_id.clone() };
+        task.notes = format!(
+            "Issue de la veille.\n\n{}{}\n\n{}",
+            if item.link.is_empty() { String::new() } else { format!("Source : {}\n", item.link) },
+            item.published,
+            item.summary
+        );
+        let id = task.id.clone();
+        self.ws.tasks.push(task);
+        self.mark_changed();
+        self.open_task(&id);
+        self.toast("Veille convertie en tâche.");
+    }
+
+    // ------------------------------------------------------------------ modèle
+
+    pub fn new_page_from_template(&mut self, index: usize) {
+        let templates = doc_templates();
+        let Some(tpl) = templates.get(index) else { return };
+        self.snapshot();
+        let page = Page {
+            id: new_id("p"),
+            title: tpl.name.to_string(),
+            emoji: tpl.emoji.to_string(),
+            updated_at: now_ms(),
+            body: tpl.body.to_string(),
+        };
+        self.ws.selected_page_id = page.id.clone();
+        self.ws.pages.insert(0, page);
+        self.go(View::Docs);
+        self.docs.editing = true;
+        self.docs.draft = self.ws.page(&self.ws.selected_page_id).map(|p| p.body.clone()).unwrap_or_default();
+        self.modal = ModalKind::None;
+        self.toast(format!("Modèle « {} » créé.", tpl.name));
+    }
+
+    pub fn new_deck_from_template(&mut self, index: usize) {
+        let templates = deck_templates();
+        let Some(tpl) = templates.get(index) else { return };
+        self.snapshot();
+        let deck = deck_from_template(tpl);
+        self.ws.selected_deck_id = deck.id.clone();
+        self.ws.decks.push(deck);
+        self.go(View::Presentation);
+        self.deck.slide = 0;
+        self.modal = ModalKind::None;
+        self.toast(format!("Modèle « {} » créé.", tpl.name));
+    }
+
+    fn titlebar(&mut self, ui: &mut Ui, t: &Theme) {
+        let rect = ui.max_rect();
+        let mut menu_hits: Vec<(&'static str, Rect)> = Vec::new();
+        let mut rail_click = false;
+        let mut project_click = false;
+        let mut search_click = false;
+        let mut undo_click = false;
+        let mut redo_click = false;
+        let mut help_click = false;
+        let mut palette_click = false;
+        let mut avatar_click = false;
+
+        ui.horizontal(|ui| {
+            ui.add_space(2.0);
+            let (r, resp) = icon_button_resp(ui, t, Icon::PanelLeft, 18.0, false);
+            rail_click = resp.clicked();
+            let _ = r;
+            ui.add_space(4.0);
+            // Brand mark
+            let (mark, mresp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+            let g = ui.painter();
+            gradient_rect(
+                g,
+                Rect::from_min_max(mark.left_top() + Vec2::new(2.0, 2.0), mark.right_bottom() - Vec2::new(2.0, 2.0)),
+                Color32::from_rgb(205, 192, 250),
+                Color32::from_rgb(168, 219, 211),
+            );
+            g.rect_stroke(mark.shrink(2.0), CornerRadius::same(12), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 220)), StrokeKind::Inside);
+            g.text(mark.center(), Align2::CENTER_CENTER, "P", semibold(18.0), Color32::from_rgb(58, 48, 86));
+            let _ = mresp;
+            ui.add_space(6.0);
+            ui.vertical(|ui| {
+                ui.add_space(4.0);
+                ui.label(RichText::new("Projet Plus").font(semibold(14.0)).color(t.ink));
+                ui.label(RichText::new("Gestion de projet").font(regular(10.5)).color(t.faint));
+            });
+            ui.add_space(18.0);
+            for (id, label) in [("fichier", "Fichier"), ("edition", "Édition"), ("affichage", "Affichage"), ("insertion", "Insertion"), ("aide", "Aide")] {
+                let font = if self.menu_open == Some(id) { semibold(12.5) } else { regular(12.5) };
+                let color = if self.menu_open == Some(id) { t.accent.ink } else { t.muted };
+                let galley = ui.painter().layout_no_wrap(label.to_string(), font, color);
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 16.0, 32.0), Sense::click());
+                if self.menu_open == Some(id) || resp.hovered() {
+                    ui.painter().rect_filled(r, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 130));
+                }
+                ui.painter().galley(r.center() - galley.size() * 0.5, galley, color);
+                if resp.clicked() {
+                    self.menu_open = if self.menu_open == Some(id) { None } else { Some(id) };
+                    self.menu_pos = Some(Pos2::new(r.left(), r.bottom() + 8.0));
+                }
+                if self.menu_open == Some(id) && self.menu_pos.is_none() {
+                    self.menu_pos = Some(Pos2::new(r.left(), r.bottom() + 8.0));
+                }
+                menu_hits.push((id, r));
+                ui.add_space(1.0);
+            }
+            ui.add_space(10.0);
+            // project pill: click to see every project
+            let name = self.ws.project_name.clone();
+            let accent = parse_hex(&self.ws.accent);
+            let galley = ui.painter().layout_no_wrap(name.clone(), regular(12.0), t.muted);
+            let pw = (galley.size().x + 54.0).min(230.0);
+            let (pr, presp) = ui.allocate_exact_size(Vec2::new(pw, 30.0), Sense::click());
+            ui.painter().rect_filled(pr, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 105));
+            ui.painter().rect_stroke(pr, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
+            ui.painter().circle_filled(Pos2::new(pr.left() + 13.0, pr.center().y), 4.5, accent);
+            ui.painter().galley(Pos2::new(pr.left() + 23.0, pr.center().y - galley.size().y * 0.5), galley, t.muted);
+            paint_icon(ui.painter(), Pos2::new(pr.right() - 14.0, pr.center().y), 8.0, Icon::ChevronDown, t.faint);
+            project_click = presp.on_hover_text("Voir tous les projets et changer de projet").clicked();
+            ui.add_space(4.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // avatar
+                let (ar, aresp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+                let first = self.people.first().cloned();
+                if let Some(p) = first {
+                    ui.painter().circle_filled(ar.center(), 16.0, parse_hex(&p.color));
+                    ui.painter().text(ar.center(), Align2::CENTER_CENTER, &p.initials, semibold(11.0), Color32::from_rgb(73, 63, 90));
+                }
+                avatar_click = aresp.clicked();
+                ui.add_space(6.0);
+                let (_, hresp) = icon_button_resp(ui, t, Icon::Help, 16.0, false);
+                help_click = hresp.clicked();
+                ui.add_space(1.0);
+                let (_, palresp) = icon_button_resp(ui, t, Icon::Palette, 16.0, false);
+                palette_click = palresp.clicked();
+                ui.add_space(1.0);
+                let (_, r2) = icon_button_resp(ui, t, Icon::Redo, 16.0, false);
+                redo_click = r2.clicked();
+                let (_, r1) = icon_button_resp(ui, t, Icon::Undo, 16.0, false);
+                undo_click = r1.clicked();
+                ui.add_space(8.0);
+                // save chip
+                let saved = self.last_saved.is_some();
+                let text = if self.dirty { "Sauvegarde…" } else if saved { "Enregistré" } else { "Sauvegarde locale" };
+                let galley = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), t.muted);
+                let (sr, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 30.0, 26.0), Sense::hover());
+                ui.painter().rect_filled(sr, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 100));
+                ui.painter().circle_filled(Pos2::new(sr.left() + 13.0, sr.center().y), 3.2, Color32::from_rgb(122, 190, 160));
+                ui.painter().galley(Pos2::new(sr.left() + 21.0, sr.center().y - galley.size().y * 0.5), galley, t.muted);
+                ui.add_space(8.0);
+                // search pill
+                let (sp, spresp) = ui.allocate_exact_size(Vec2::new(218.0, 30.0), Sense::click());
+                ui.painter().rect_filled(sp, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 115));
+                ui.painter().rect_stroke(sp, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
+                paint_icon(ui.painter(), Pos2::new(sp.left() + 16.0, sp.center().y), 10.0, Icon::Search, t.faint);
+                ui.painter().text(
+                    Pos2::new(sp.left() + 30.0, sp.center().y),
+                    Align2::LEFT_CENTER,
+                    "Rechercher dans le projet…",
+                    regular(11.5),
+                    t.faint,
+                );
+                let kbd = Rect::from_center_size(Pos2::new(sp.right() - 28.0, sp.center().y), Vec2::new(38.0, 20.0));
+                ui.painter().rect_filled(kbd, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+                ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl K", regular(9.0), t.faint);
+                search_click = spresp.clicked();
+                ui.add_space(2.0);
+            });
+        });
+        // click outside closes menus (the popup handles its own area)
+        if self.menu_open.is_some() {
+            if let Some(pos) = ui.ctx().input(|i| i.pointer.interact_pos()) {
+                if ui.ctx().input(|i| i.pointer.any_click()) {
+                    if let Some(mp) = self.menu_pos {
+                        let popup = Rect::from_min_size(mp, Vec2::new(280.0, 360.0));
+                        if !popup.contains(pos) && !rect.contains(pos) {
+                            self.menu_open = None;
+                        }
+                    }
+                }
+            }
+        }
+        let _ = menu_hits;
+        if rail_click {
+            self.rail_collapsed = !self.rail_collapsed;
+        }
+        if project_click {
+            self.go(View::Projects);
+        }
+        if search_click {
+            self.palette_query.clear();
+            self.palette_sel = 0;
+            self.modal = ModalKind::Palette;
+        }
+        if undo_click {
+            self.undo();
+        }
+        if redo_click {
+            self.redo();
+        }
+        if help_click {
+            self.modal = ModalKind::Help;
+        }
+        if palette_click {
+            self.settings_tab = SettingsTab::Appearance;
+            self.modal = ModalKind::Settings;
+        }
+        if avatar_click {
+            self.settings_tab = SettingsTab::Project;
+            self.modal = ModalKind::Settings;
+        }
+    }
+
+    fn menu_popup(&mut self, ctx: &egui::Context, t: &Theme) {
+        let Some(open) = self.menu_open else { return };
+        let Some(pos) = self.menu_pos else { return };
+        let mut chosen: Option<MenuAction> = None;
+        egui::Area::new(Id::new("main_menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(252, 250, 255, 248))
+                    .corner_radius(CornerRadius::same(14))
+                    .inner_margin(Margin::same(7))
+                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 255)))
+                    .shadow(egui::epaint::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_rgba_unmultiplied(70, 58, 100, 40) })
+                    .show(ui, |ui| {
+                        ui.set_width(268.0);
+                        for item in self.menu_items(open) {
+                            match item {
+                                MenuItem::Separator => {
+                                    ui.add_space(4.0);
+                                    divider(ui, t);
+                                    ui.add_space(4.0);
+                                }
+                                MenuItem::Entry { label, action, shortcut, danger, disabled, checked, icon } => {
+                                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 31.0), Sense::click());
+                                    if resp.hovered() && !disabled {
+                                        ui.painter().rect_filled(rect.shrink2(Vec2::new(2.0, 1.0)), CornerRadius::same(8), Color32::from_rgba_unmultiplied(185, 167, 245, 40));
+                                    }
+                                    let color = if disabled {
+                                        Color32::from_rgb(178, 172, 190)
+                                    } else if danger {
+                                        Color32::from_rgb(190, 85, 95)
+                                    } else {
+                                        t.ink
+                                    };
+                                    if let Some(ic) = icon {
+                                        paint_icon(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), 10.0, ic, color);
+                                    }
+                                    ui.painter().text(
+                                        Pos2::new(rect.left() + 32.0, rect.center().y),
+                                        Align2::LEFT_CENTER,
+                                        &label,
+                                        regular(12.0),
+                                        color,
+                                    );
+                                    if checked {
+                                        paint_icon(ui.painter(), Pos2::new(rect.right() - 16.0, rect.center().y), 9.0, Icon::Check, t.accent.ink);
+                                    } else if let Some(sc) = shortcut {
+                                        ui.painter().text(
+                                            Pos2::new(rect.right() - 12.0, rect.center().y),
+                                            Align2::RIGHT_CENTER,
+                                            sc,
+                                            regular(9.5),
+                                            t.faint,
+                                        );
+                                    }
+                                    if resp.clicked() && !disabled {
+                                        chosen = Some(action);
+                                    }
+                                }
+                            }
+                        }
+                    });
+            });
+        if let Some(a) = chosen {
+            self.apply_action(a);
+        }
+    }
+
+    fn menu_items(&self, menu: &str) -> Vec<MenuItem> {
+        use MenuAction::*;
+        let mut v = Vec::new();
+        match menu {
+            "fichier" => {
+                v.push(MenuItem::entry("Nouveau projet…", NewProject, Some("Ctrl N"), Icon::Doc));
+                v.push(MenuItem::entry("Importer un projet…", Import, None, Icon::Upload));
+                v.push(MenuItem::entry("Enregistrer", Save, Some("Ctrl S"), Icon::Save));
+                v.push(MenuItem::entry("Exporter une copie du projet", Export, Some("Ctrl P"), Icon::Download));
+                v.push(MenuItem::entry("Exporter tous les projets", ExportAll, None, Icon::Save));
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::entry("Documents depuis un modèle…", Templates(TemplateKind::Doc), None, Icon::Doc));
+                v.push(MenuItem::entry("Présentations depuis un modèle…", Templates(TemplateKind::Deck), None, Icon::Presentation));
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::entry("Réinitialiser le projet ouvert…", Reset, None, Icon::Warning).danger());
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::entry("Quitter", Quit, None, Icon::Close));
+            }
+            "edition" => {
+                v.push(MenuItem::entry("Annuler", Undo, Some("Ctrl Z"), Icon::Undo).disabled(self.undo.is_empty()));
+                v.push(MenuItem::entry("Rétablir", Redo, Some("Ctrl Y"), Icon::Redo).disabled(self.redo.is_empty()));
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::entry("Rechercher dans le projet", Search, Some("Ctrl K"), Icon::Search));
+                v.push(MenuItem::entry("Nouveau document", NewDoc, None, Icon::Doc));
+                v.push(MenuItem::entry("Nouvelle tâche", NewTask, Some("N"), Icon::Check));
+            }
+            "affichage" => {
+                for view in crate::View::ALL {
+                    v.push(MenuItem::entry(view.label(), View(view), None, view.icon()).checked(self.view == view));
+                }
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::entry(if self.rail_collapsed { "Afficher la navigation" } else { "Masquer la navigation" }, ToggleRail, None, Icon::PanelLeft));
+                v.push(MenuItem::entry("Plein écran", Fullscreen, None, Icon::Fullscreen));
+                v.push(MenuItem::entry("Apparence de l'espace", Appearance, None, Icon::Palette));
+                v.push(MenuItem::entry("Installation et poste", Install, None, Icon::Server));
+            }
+            "insertion" => {
+                v.push(MenuItem::entry("Nouvelle tâche", NewTask, Some("N"), Icon::Check));
+                v.push(MenuItem::entry("Nouveau document", NewDoc, None, Icon::Doc));
+                v.push(MenuItem::entry("Nouvelle présentation", NewDeck, None, Icon::Presentation));
+                v.push(MenuItem::entry("Nouveau flux de veille", MenuAction::View(crate::View::Watch), None, Icon::Rss));
+                v.push(MenuItem::entry("Lien Gestion Plus…", GpLinks, None, Icon::Link));
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::entry("Nouveau graphique", MenuAction::View(crate::View::Charts), None, Icon::Chart));
+                v.push(MenuItem::entry("Nouvelle formule", NewFormula, None, Icon::Table));
+                v.push(MenuItem::entry("Importer un fichier…", Import, None, Icon::Upload));
+            }
+            _ => {
+                v.push(MenuItem::entry("Aide et raccourcis", Help, Some("?"), Icon::Help));
+                v.push(MenuItem::entry("À propos de Projet Plus", About, None, Icon::Sparkle));
+                v.push(MenuItem::Separator);
+                v.push(MenuItem::entry("Installation locale", Install, None, Icon::Server));
+                v.push(MenuItem::entry("Guide serveur et client", SyncHelp, None, Icon::Server));
+            }
+        }
+        v
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui, t: &Theme) {
+        let w = ui.available_width();
+        ui.horizontal(|ui| {
+            let (r, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+            gradient_rect(ui.painter(), r.shrink(1.0), Color32::from_rgb(204, 191, 249), Color32::from_rgb(170, 220, 211));
+            ui.painter().rect_stroke(r.shrink(1.0), CornerRadius::same(10), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 200)), StrokeKind::Inside);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, "P", semibold(15.0), Color32::from_rgb(58, 48, 86));
+            let _ = resp;
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Projet Plus").font(semibold(13.0)).color(t.ink));
+                let st = self.server_status();
+                let sub = if st.running {
+                    format!("Serveur · port {}", st.port)
+                } else {
+                    self.install.mode.label().to_string()
+                };
+                ui.label(RichText::new(sub).font(regular(10.0)).color(t.faint));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 6.0, ui.cursor().top() + 14.0), 8.0, Icon::ChevronDown, t.faint);
+                ui.add_space(10.0);
+            });
+        });
+        ui.add_space(10.0);
+        // search
+        let (sr, sresp) = ui.allocate_exact_size(Vec2::new(w, 32.0), Sense::click());
+        ui.painter().rect_filled(sr, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 100));
+        ui.painter().rect_stroke(sr, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
+        paint_icon(ui.painter(), Pos2::new(sr.left() + 16.0, sr.center().y), 10.0, Icon::Search, t.faint);
+        ui.painter().text(Pos2::new(sr.left() + 32.0, sr.center().y), Align2::LEFT_CENTER, "Rechercher", regular(11.5), t.faint);
+        let kbd = Rect::from_center_size(Pos2::new(sr.right() - 26.0, sr.center().y), Vec2::new(34.0, 19.0));
+        ui.painter().rect_filled(kbd, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl K", regular(8.5), t.faint);
+        if sresp.clicked() {
+            self.palette_query.clear();
+            self.palette_sel = 0;
+            self.modal = ModalKind::Palette;
+        }
+        ui.add_space(12.0);
+        let scroll_h = (ui.available_height() - 238.0).max(180.0);
+        ScrollArea::vertical()
+            .id_salt("sidebar_scroll")
+            .auto_shrink([false, false])
+            .max_height(scroll_h)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+            .show(ui, |ui| {
+                ui.set_width(w);
+                if nav_item(ui, t, Icon::Home, "Tableau de bord", None, self.view == View::Dashboard) {
+                    self.go(View::Dashboard);
+                }
+                let mine = self.ws.tasks.iter().filter(|t| t.assignee == self.ws.manager_id && t.status != Status::Done).count();
+                if nav_item(ui, t, Icon::Check, "Mon travail", Some(&mine.to_string()), self.kanban.mine_only && self.view == View::Kanban) {
+                    self.kanban.mine_only = true;
+                    self.go(View::Kanban);
+                }
+                if nav_item(ui, t, Icon::Chart, "Toutes les tâches", Some(&self.ws.tasks.len().to_string()), self.view == View::Kanban && !self.kanban.mine_only) {
+                    self.kanban.mine_only = false;
+                    self.go(View::Kanban);
+                }
+                if nav_item(ui, t, Icon::Portfolio, "Tous les projets", Some(&self.projects.len().to_string()), self.view == View::Projects) {
+                    self.go(View::Projects);
+                }
+                ui.add_space(14.0);
+                if section_heading(ui, t, "Projets", true) {
+                    self.apply_action(MenuAction::NewProject);
+                }
+                let project_rows: Vec<(usize, String, String, usize, bool)> = self
+                    .projects
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| (i, p.project_name.clone(), p.accent.clone(), p.open_count(), i == self.active_project))
+                    .collect();
+                let mut switch_to = None;
+                ScrollArea::vertical()
+                    .id_salt("sidebar_projects")
+                    .max_height(148.0)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                    .show(ui, |ui| {
+                        ui.set_width(w);
+                        for (i, name, accent, open, active) in project_rows {
+                            if project_link(ui, t, &name, &accent, open, active, &self.appearance.icon) {
+                                switch_to = Some(i);
+                            }
+                        }
+                    });
+                if let Some(i) = switch_to {
+                    if i == self.active_project {
+                        self.go(View::Dashboard);
+                    } else {
+                        self.switch_project(i);
+                        self.go(View::Dashboard);
+                    }
+                }
+                for view in [View::Kanban, View::Gantt, View::Table, View::Docs, View::Presentation, View::Charts, View::Crm] {
+                    if nav_item(ui, t, view.icon(), view.label(), None, self.view == view) {
+                        self.go(view);
+                    }
+                }
+                let new_watch = self.ws.watch_count(Curation::AQualifier);
+                if nav_item(ui, t, Icon::Rss, "Veille & curation", Some(&new_watch.to_string()), self.view == View::Watch) {
+                    self.go(View::Watch);
+                }
+                ui.add_space(4.0);
+                let gp_count = self.ws.gp_link_count();
+                if nav_item(ui, t, Icon::Link, "Liens Gestion Plus", Some(&gp_count.to_string()), false) {
+                    self.modal = ModalKind::GpLinks;
+                }
+                ui.add_space(14.0);
+                // Documents
+                let header = section_heading_click(ui, t, "Wordcraft", self.docs_section_open, true);
+                if header.0 {
+                    self.docs_section_open = !self.docs_section_open;
+                }
+                if header.1 {
+                    self.templates_kind = TemplateKind::Doc;
+                    self.modal = ModalKind::Templates;
+                }
+                if self.docs_section_open {
+                    let pages: Vec<(String, String, String)> = self.ws.pages.iter().map(|p| (p.id.clone(), p.emoji.clone(), p.title.clone())).collect();
+                    for (id, emoji, title) in pages {
+                        let active = self.view == View::Docs && self.ws.selected_page_id == id;
+                        if page_link(ui, t, &emoji, &truncate(&title, 24), active) {
+                            self.ws.selected_page_id = id;
+                            self.go(View::Docs);
+                        }
+                    }
+                    if page_add(ui, t, "Nouveau document") {
+                        self.templates_kind = TemplateKind::Doc;
+                        self.modal = ModalKind::Templates;
+                    }
+                    if page_add_icon(ui, t, Icon::Sparkle, "Partir d'un modèle") {
+                        self.templates_kind = TemplateKind::Doc;
+                        self.modal = ModalKind::Templates;
+                    }
+                }
+                ui.add_space(12.0);
+                let header = section_heading_click(ui, t, "Deckcraft", self.decks_section_open, true);
+                if header.0 {
+                    self.decks_section_open = !self.decks_section_open;
+                }
+                if header.1 {
+                    self.templates_kind = TemplateKind::Deck;
+                    self.modal = ModalKind::Templates;
+                }
+                if self.decks_section_open {
+                    let decks: Vec<(String, String, usize)> = self.ws.decks.iter().map(|d| (d.id.clone(), d.title.clone(), d.slides.len())).collect();
+                    for (id, title, n) in decks {
+                        let active = self.view == View::Presentation && self.ws.selected_deck_id == id;
+                        if deck_link(ui, t, &truncate(&title, 22), n, active) {
+                            self.ws.selected_deck_id = id;
+                            self.go(View::Presentation);
+                        }
+                    }
+                    if page_add_icon(ui, t, Icon::Presentation, "Modèles de présentation") {
+                        self.templates_kind = TemplateKind::Deck;
+                        self.modal = ModalKind::Templates;
+                    }
+                    if page_add_icon(ui, t, Icon::Upload, "Importer un fichier") {
+                        self.import_path.clear();
+                        self.modal = ModalKind::Import;
+                    }
+                }
+                ui.add_space(14.0);
+                if section_heading(ui, t, "Équipe & responsables", true) {
+                    self.settings_tab = SettingsTab::Project;
+                    self.modal = ModalKind::Settings;
+                }
+                let manager = self.people.iter().find(|p| p.id == self.ws.manager_id).cloned();
+                if let Some(m) = &manager {
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 140));
+                    ui.painter().circle_filled(Pos2::new(r.left() + 20.0, r.center().y), 12.0, parse_hex(&m.color));
+                    ui.painter().text(Pos2::new(r.left() + 20.0, r.center().y), Align2::CENTER_CENTER, &m.initials, semibold(8.0), Color32::from_rgb(70, 62, 88));
+                    ui.painter().text(Pos2::new(r.left() + 38.0, r.center().y - 7.0), Align2::LEFT_CENTER, truncate(&m.name, 21), semibold(10.0), t.ink);
+                    ui.painter().text(Pos2::new(r.left() + 38.0, r.center().y + 8.0), Align2::LEFT_CENTER, "Responsable du projet", regular(8.5), t.faint);
+                }
+                ui.horizontal(|ui| {
+                    for p in self.people.iter().filter(|p| p.id != self.ws.manager_id).take(5) {
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(28.0, 28.0), Sense::click());
+                        ui.painter().circle_filled(r.center(), 12.0, parse_hex(&p.color));
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, &p.initials, semibold(8.5), Color32::from_rgb(70, 62, 88));
+                        if resp.on_hover_text(format!("{} · {}", p.name, p.role)).clicked() {
+                            self.settings_tab = SettingsTab::Project;
+                            self.modal = ModalKind::Settings;
+                        }
+                        ui.add_space(-4.0);
+                    }
+                    if page_add_icon(ui, t, Icon::UserPlus, "Gérer l'équipe") {
+                        self.settings_tab = SettingsTab::Project;
+                        self.modal = ModalKind::Settings;
+                    }
+                });
+                ui.add_space(10.0);
+            });
+        ui.add_space(4.0);
+        // settings row
+        let (set_rect, set_resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
+        if set_resp.hovered() {
+            ui.painter().rect_filled(set_rect, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 110));
+        }
+        paint_icon(ui.painter(), Pos2::new(set_rect.left() + 14.0, set_rect.center().y), 9.0, Icon::Settings, t.muted);
+        ui.painter().text(Pos2::new(set_rect.left() + 30.0, set_rect.center().y), Align2::LEFT_CENTER, "Paramètres", regular(11.5), t.ink);
+        paint_icon(ui.painter(), Pos2::new(set_rect.right() - 14.0, set_rect.center().y), 7.0, if self.settings_menu_open { Icon::ChevronDown } else { Icon::ChevronRight }, t.faint);
+        if set_resp.clicked() {
+            self.settings_menu_open = !self.settings_menu_open;
+        }
+        if self.settings_menu_open {
+            let mut action = None;
+            Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 200))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(4))
+                .stroke(Stroke::new(1.0, t.line))
+                .show(ui, |ui| {
+                    ui.set_width(w - 8.0);
+                    for (label, act) in [
+                        ("Enregistrer maintenant", MenuAction::Save),
+                        ("Apparence et icône", MenuAction::Appearance),
+                        ("Installation et poste", MenuAction::Install),
+                        ("Réinitialiser l'espace", MenuAction::Reset),
+                        ("Raccourcis et aide", MenuAction::Help),
+                    ] {
+                        if menu_row(ui, t, label) {
+                            action = Some(act);
+                        }
+                    }
+                });
+            if let Some(a) = action {
+                self.settings_menu_open = false;
+                self.apply_action(a);
+            }
+        }
+        ui.add_space(6.0);
+        // local card
+        let (lr, _) = ui.allocate_exact_size(Vec2::new(w, 88.0), Sense::hover());
+        ui.painter().rect_filled(lr, CornerRadius::same(13), Color32::from_rgba_unmultiplied(255, 255, 255, 125));
+        ui.painter().rect_stroke(lr, CornerRadius::same(13), Stroke::new(1.0, t.line), StrokeKind::Inside);
+        let st = self.server_status();
+        ui.painter().circle_filled(Pos2::new(lr.left() + 18.0, lr.top() + 20.0), 8.0, if st.running { t.accent.soft } else { Color32::from_rgb(238, 235, 244) });
+        paint_icon(ui.painter(), Pos2::new(lr.left() + 18.0, lr.top() + 20.0), 8.0, if st.running { Icon::Server } else { Icon::Check }, if st.running { t.accent.ink } else { t.faint });
+        ui.painter().text(Pos2::new(lr.left() + 32.0, lr.top() + 15.0), Align2::LEFT_CENTER, if st.running { "Serveur actif" } else { "Base locale" }, semibold(11.0), t.ink);
+        let sub = if st.running { format!("{} · port {}", self.install.mode.label(), st.port) } else { self.install.mode.label().to_string() };
+        ui.painter().text(Pos2::new(lr.left() + 32.0, lr.top() + 30.0), Align2::LEFT_CENTER, sub, regular(9.5), t.faint);
+        let save_btn = Rect::from_min_size(Pos2::new(lr.left() + 10.0, lr.top() + 44.0), Vec2::new(w / 2.0 - 14.0, 26.0));
+        let new_btn = Rect::from_min_size(Pos2::new(lr.center().x + 4.0, lr.top() + 44.0), Vec2::new(w / 2.0 - 14.0, 26.0));
+        let sresp = ui.interact(save_btn, Id::new("side_save"), Sense::click());
+        let nresp = ui.interact(new_btn, Id::new("side_new"), Sense::click());
+        ui.painter().rect_filled(save_btn, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 180));
+        ui.painter().rect_filled(new_btn, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 90));
+        ui.painter().text(save_btn.center(), Align2::CENTER_CENTER, "Enregistrer", regular(10.0), t.ink);
+        ui.painter().text(new_btn.center(), Align2::CENTER_CENTER, "Nouveau projet", regular(10.0), t.muted);
+        if sresp.clicked() {
+            self.save_now();
+        }
+        if nresp.clicked() {
+            self.apply_action(MenuAction::NewProject);
+        }
+        ui.add_space(6.0);
+        let (vr, _) = ui.allocate_exact_size(Vec2::new(w, 18.0), Sense::hover());
+        ui.painter().text(vr.left_center(), Align2::LEFT_CENTER, "Projet Plus 1.2", regular(9.0), t.faint);
+        ui.painter().text(vr.right_center(), Align2::RIGHT_CENTER, "Aucun compte", regular(9.0), t.faint);
+    }
+
+    fn tabstrip(&mut self, ui: &mut Ui, t: &Theme) {
+        ui.horizontal(|ui| {
+            ScrollArea::horizontal().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // The portfolio is a sidebar entry; keeping it out of the
+                    // project tabs leaves room for the ten working views.
+                    for view in [
+                        View::Dashboard,
+                        View::Kanban,
+                        View::Gantt,
+                        View::Table,
+                        View::Docs,
+                        View::Presentation,
+                        View::Charts,
+                        View::Watch,
+                        View::Crm,
+                    ] {
+                        let active = self.view == view;
+                        let clicked = tab_button(ui, t, view, active);
+                        if clicked {
+                            self.kanban.mine_only = false;
+                            self.go(view);
+                        }
+                        ui.add_space(1.0);
+                    }
+                });
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_button(ui, t, "Nouvelle tâche", Some(Icon::Plus)).clicked() {
+                    self.new_task(Status::Todo);
+                }
+            });
+        });
+    }
+
+    fn statusbar(&mut self, ui: &mut Ui, t: &Theme) {
+        let rect = ui.max_rect();
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
+            ui.painter().circle_filled(dot_rect.center(), 3.2, Color32::from_rgb(116, 196, 164));
+            ui.label(RichText::new("Prêt").font(regular(10.0)).color(t.muted));
+            ui.add_space(8.0);
+            ui.label(RichText::new("·").font(regular(10.0)).color(t.faint));
+            ui.add_space(8.0);
+            ui.label(RichText::new(&self.ws.project_name).font(regular(10.0)).color(t.muted));
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(format!("projet {} / {}", self.active_project + 1, self.projects.len()))
+                    .font(regular(9.5))
+                    .color(t.faint),
+            );
+            ui.add_space(12.0);
+            ui.label(
+                RichText::new(format!(
+                    "{} tâches · {} documents · {} présentations · {} clients · {} devis · {} flux",
+                    self.ws.tasks.len(),
+                    self.ws.pages.len(),
+                    self.ws.decks.len(),
+                    self.ws.clients.len(),
+                    self.ws.quotes.len(),
+                    self.ws.feeds.len()
+                ))
+                .font(regular(10.0))
+                .color(t.faint),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(8.0);
+                ui.label(RichText::new("Projet Plus 1.2").font(regular(9.5)).color(t.faint));
+                ui.add_space(12.0);
+                let st = self.server_status();
+                let (dot2, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(dot2.center(), 3.0, if st.running { Color32::from_rgb(116, 196, 164) } else { t.faint });
+                let text = if st.running { format!("Serveur actif · port {}", st.port) } else { "Sauvegarde locale active".to_string() };
+                ui.label(RichText::new(text).font(regular(9.5)).color(t.muted));
+            });
+        });
+        let _ = rect;
+    }
+
+    fn build_content(&mut self, ui: &mut Ui, t: &Theme) {
+        match self.view {
+            View::Projects => self.projects_view(ui, t),
+            View::Dashboard => self.dashboard(ui, t),
+            View::Kanban => self.kanban_view(ui, t),
+            View::Gantt => self.gantt_view(ui, t),
+            View::Table => self.gridcraft_view(ui, t),
+            View::Docs => self.wordcraft_view(ui, t),
+            View::Presentation => self.deckcraft_view(ui, t),
+            View::Charts => self.charts_view(ui, t),
+            View::Watch => self.watch_view(ui, t),
+            View::Crm => self.crm_view(ui, t),
+        }
+    }
+
+    fn modals(&mut self, ctx: &egui::Context, t: &Theme) {
+        match self.modal {
+            ModalKind::None => {}
+            ModalKind::Task => self.task_modal(ctx, t),
+            ModalKind::Settings => self.settings_modal(ctx, t),
+            ModalKind::NewProject => self.new_project_modal(ctx, t),
+            ModalKind::ProjectEdit => self.project_edit_modal(ctx, t),
+            ModalKind::ConfirmDeleteProject => self.delete_project_modal(ctx, t),
+            ModalKind::Formula => self.formula_modal(ctx, t),
+            ModalKind::Palette => self.palette_modal(ctx, t),
+            ModalKind::About => self.about_modal(ctx, t),
+            ModalKind::Help => self.help_modal(ctx, t),
+            ModalKind::Import => self.import_modal(ctx, t),
+            ModalKind::ConfirmReset => self.reset_modal(ctx, t),
+            ModalKind::Templates => self.templates_modal(ctx, t),
+            ModalKind::GpLinks => self.gp_links_modal(ctx, t),
+            ModalKind::SyncHelp => self.sync_help_modal(ctx, t),
+        }
+    }
+
+    fn modal_frame(t: &Theme) -> Frame {
+        Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(250, 248, 255, 250))
+            .corner_radius(CornerRadius::same(20))
+            .inner_margin(Margin::same(22))
+            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 255)))
+            .shadow(egui::epaint::Shadow { offset: [0, 18], blur: 48, spread: 0, color: Color32::from_rgba_unmultiplied(60, 50, 95, 55) })
+    }
+
+    fn task_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let Some(mut draft) = self.task_draft.clone() else {
+            self.modal = ModalKind::None;
+            return;
+        };
+        let mut close = false;
+        let mut save = false;
+        let mut delete = false;
+        let mut confirm_delete = false;
+        Modal::new(Id::new("task_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(600.0);
+                ui.horizontal(|ui| {
+                    paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 8.0, ui.cursor().top() + 12.0), 10.0, Icon::Board, t.muted);
+                    ui.add_space(20.0);
+                    ui.label(RichText::new(if draft.is_new { "Nouvelle tâche" } else { "Détail de la tâche" }).font(regular(11.0)).color(t.muted));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
+                            close = true;
+                        }
+                        let st = draft.task.status;
+                        let (fg, bg) = (t.status[st.order()], t.status_soft[st.order()]);
+                        chip(ui, st.label(), fg, bg);
+                    });
+                });
+                ui.add_space(8.0);
+                let mut title = draft.task.title.clone();
+                ui.add(
+                    TextEdit::singleline(&mut title)
+                        .hint_text("Titre de la tâche")
+                        .font(semibold(22.0))
+                        .margin(Vec2::new(10.0, 8.0))
+                        .desired_width(f32::INFINITY),
+                );
+                draft.task.title = title;
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    for (label, tab) in [
+                        ("Détails", TaskTab::Details),
+                        ("Antériorités", TaskTab::Deps),
+                        ("Documents", TaskTab::Docs),
+                        ("Gestion Plus", TaskTab::Gp),
+                        ("Notes", TaskTab::Notes),
+                    ] {
+                        let active = draft.tab == tab;
+                        if pill(ui, t, label, active, true).clicked() {
+                            draft.tab = tab;
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                ScrollArea::vertical().id_salt("task_scroll").max_height(400.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    match draft.tab {
+                        TaskTab::Details => {
+                            egui::Grid::new("task_grid").num_columns(2).spacing([22.0, 12.0]).show(ui, |ui| {
+                                form_label(ui, t, "Statut");
+                                combo_status(ui, t, &mut draft.task.status, "st");
+                                ui.end_row();
+                                form_label(ui, t, "Priorité");
+                                combo_priority(ui, t, &mut draft.task.priority, "pr");
+                                ui.end_row();
+                                form_label(ui, t, "Assigné à");
+                                let mut assignee = draft.task.assignee.clone();
+                                egui::ComboBox::from_id_salt("assignee")
+                                    .selected_text(self.people_name(&assignee))
+                                    .width(200.0)
+                                    .show_ui(ui, |ui| {
+                                        for p in &self.people {
+                                            ui.selectable_value(&mut assignee, p.id.clone(), &p.name);
+                                        }
+                                    });
+                                draft.task.assignee = assignee;
+                                ui.end_row();
+                                form_label(ui, t, "Étiquette");
+                                let mut tag = draft.task.tag.clone();
+                                egui::ComboBox::from_id_salt("tag")
+                                    .selected_text(&tag)
+                                    .width(200.0)
+                                    .show_ui(ui, |ui| {
+                                        for tg in TAG_LIST {
+                                            ui.selectable_value(&mut tag, tg.to_string(), tg);
+                                        }
+                                    });
+                                draft.task.tag = tag;
+                                ui.end_row();
+                                form_label(ui, t, "Date de début");
+                                ui.add(TextEdit::singleline(&mut draft.task.start).desired_width(200.0));
+                                ui.end_row();
+                                form_label(ui, t, "Date de fin");
+                                ui.add(TextEdit::singleline(&mut draft.task.end).desired_width(200.0));
+                                ui.end_row();
+                                form_label(ui, t, "Budget (€)");
+                                ui.add(egui::DragValue::new(&mut draft.task.budget).range(0..=10_000_000).speed(100.0));
+                                ui.end_row();
+                                form_label(ui, t, "Durée");
+                                ui.label(RichText::new(format!("{} jours", draft.task.duration())).font(regular(12.0)).color(t.ink));
+                                ui.end_row();
+                                form_label(ui, t, "Avancement");
+                                ui.horizontal(|ui| {
+                                    ui.add(egui::Slider::new(&mut draft.task.progress, 0..=100).suffix(" %").show_value(true));
+                                    if small_text(ui, t, "−10").clicked() {
+                                        draft.task.progress = (draft.task.progress - 10).max(0);
+                                    }
+                                    if small_text(ui, t, "+10").clicked() {
+                                        draft.task.progress = (draft.task.progress + 10).min(100);
+                                    }
+                                    if small_text(ui, t, "0").clicked() {
+                                        draft.task.progress = 0;
+                                    }
+                                    if small_text(ui, t, "100").clicked() {
+                                        draft.task.progress = 100;
+                                    }
+                                });
+                                ui.end_row();
+                                ui.label("");
+                                ui.label(RichText::new("Astuce : Ctrl + Entrée enregistre la tâche.").font(regular(9.5)).color(t.faint));
+                                ui.end_row();
+                            });
+                        }
+                        TaskTab::Deps => {
+                            ui.label(RichText::new("Cochez les tâches qui doivent être terminées avant celle-ci. La timeline dessine la flèche et signale les décalages.").font(regular(10.5)).color(t.muted));
+                            ui.add_space(4.0);
+                            let deps_now: Vec<Task> = draft.task.deps.iter().filter_map(|id| self.ws.task(id).cloned()).collect();
+                            let latest = deps_now.iter().map(|d| parse_date(&d.end)).max().unwrap_or(0);
+                            let earliest = if latest == 0 { String::new() } else { date_str(latest + 1) };
+                            let late = latest > 0 && parse_date(&draft.task.start) < latest + 1;
+                            Frame::new()
+                                .fill(if late { Color32::from_rgb(255, 243, 236) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 130) })
+                                .corner_radius(CornerRadius::same(10))
+                                .inner_margin(Margin::same(10))
+                                .stroke(Stroke::new(1.0, if late { Color32::from_rgb(240, 190, 160) } else { t.line }))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 8.0, ui.cursor().top() + 8.0), 8.0, if late { Icon::Warning } else { Icon::Link }, if late { t.priority[2] } else { t.accent.ink });
+                                        ui.add_space(22.0);
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(if latest == 0 { "Aucune antériorité".to_string() } else { format!("Démarrage au plus tôt : {}", fmt_long(&earliest)) }).font(semibold(10.5)).color(t.ink));
+                                            ui.label(RichText::new(if late { "La tâche démarre avant la fin de ses antériorités : alignez-la ou ajustez les dates." } else { "Les antériorités sont respectées par les dates actuelles." }).font(regular(9.2)).color(if late { Color32::from_rgb(170, 100, 70) } else { t.muted }));
+                                        });
+                                        if late {
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                if small_primary(ui, t, "Aligner").clicked() {
+                                                    let dur = draft.task.duration().max(1);
+                                                    draft.task.start = earliest.clone();
+                                                    draft.task.end = add_days(&draft.task.start, dur - 1);
+                                                }
+                                            });
+                                        }
+                                    });
+                                });
+                            ui.add_space(8.0);
+                            let mut others: Vec<Task> = self.ws.tasks.iter().filter(|x| x.id != draft.task.id).cloned().collect();
+                            others.sort_by(|a, b| a.start.cmp(&b.start));
+                            if others.is_empty() {
+                                ui.label(RichText::new("Créez une autre tâche pour pouvoir la relier.").font(regular(10.0)).color(t.faint));
+                            }
+                            for other in others {
+                                let would_loop = self.dep_would_cycle(&draft.task.id, &other.id);
+                                let mut checked = draft.task.deps.contains(&other.id);
+                                ui.horizontal(|ui| {
+                                    if ui.add_enabled(!would_loop, egui::Checkbox::new(&mut checked, "")).changed() {
+                                        if checked {
+                                            draft.task.deps.push(other.id.clone());
+                                        } else {
+                                            draft.task.deps.retain(|d| d != &other.id);
+                                        }
+                                    }
+                                    let fg = t.status[other.status.order()];
+                                    dot(ui, fg, 7.0);
+                                    ui.label(RichText::new(&other.title).font(regular(11.0)).color(if would_loop { t.faint } else { t.ink }));
+                                    if would_loop {
+                                        ui.label(RichText::new("créerait une boucle").font(regular(8.5)).color(t.priority[3]));
+                                    } else if checked {
+                                        ui.label(RichText::new(if parse_date(&draft.task.start) < parse_date(&other.end) + 1 { "⚠ fin après le début" } else { "✓ ordre respecté" }).font(regular(8.5)).color(if parse_date(&draft.task.start) < parse_date(&other.end) + 1 { t.priority[2] } else { t.status[3] }));
+                                    }
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(RichText::new(format!("{} → {}", fmt_short(&other.start), fmt_short(&other.end))).font(regular(8.8)).color(t.faint));
+                                        let p = self.people.iter().find(|p| p.id == other.assignee);
+                                        if let Some(p) = p {
+                                            ui.painter().circle_filled(Pos2::new(ui.cursor().right() - 10.0, ui.cursor().top() + 8.0), 8.0, parse_hex(&p.color));
+                                            ui.add_space(24.0);
+                                        }
+                                    });
+                                });
+                                ui.add_space(2.0);
+                            }
+                            let successors: Vec<Task> = self.ws.tasks.iter().filter(|x| x.deps.contains(&draft.task.id)).cloned().collect();
+                            if !successors.is_empty() {
+                                ui.add_space(10.0);
+                                ui.label(RichText::new("Ils dépendent de cette tâche").font(semibold(10.0)).color(t.ink));
+                                ui.horizontal_wrapped(|ui| {
+                                    for s in successors {
+                                        chip(ui, &truncate(&s.title, 34), t.muted, Color32::from_rgba_unmultiplied(255, 255, 255, 180));
+                                    }
+                                });
+                            }
+                        }
+                        TaskTab::Docs => {
+                            ui.label(RichText::new("Rattachez des documents à cette étape : ils restent dans leur module et deviennent accessibles depuis le Kanban, la timeline et la fiche.").font(regular(10.5)).color(t.muted));
+                            ui.add_space(6.0);
+                            let mut docs: Vec<(AttachKind, String, String, String)> = Vec::new();
+                            for p in &self.ws.pages {
+                                docs.push((AttachKind::Page, p.id.clone(), p.title.clone(), p.emoji.clone()));
+                            }
+                            for d in &self.ws.decks {
+                                docs.push((AttachKind::Deck, d.id.clone(), d.title.clone(), "🎞".into()));
+                            }
+                            for g in &self.ws.gridbooks {
+                                docs.push((AttachKind::Grid, g.id.clone(), g.title.clone(), "▦".into()));
+                            }
+                            for (kind, id, title, emoji) in docs {
+                                let mut checked = draft.task.attachments.iter().any(|a| a.kind == kind && a.id == id);
+                                let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
+                                ui.painter().rect_filled(rect, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, if checked { 170 } else { 80 }));
+                                ui.painter().text(Pos2::new(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, emoji, regular(13.0), t.ink);
+                                ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y - 6.0), Align2::LEFT_CENTER, truncate(&title, 48), regular(10.5), t.ink);
+                                ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y + 8.0), Align2::LEFT_CENTER, kind.label(), regular(8.3), t.faint);
+                                let cb_rect = Rect::from_center_size(Pos2::new(rect.right() - 18.0, rect.center().y), Vec2::splat(18.0));
+                                let resp = ui.interact(cb_rect, Id::new(("attach", kind.key(), &id)), Sense::click());
+                                ui.painter().circle_stroke(cb_rect.center(), 8.0, Stroke::new(1.3, if checked { t.accent.ink } else { t.faint }));
+                                if checked {
+                                    ui.painter().circle_filled(cb_rect.center(), 4.2, t.accent.ink);
+                                }
+                                if resp.clicked() {
+                                    if checked {
+                                        draft.task.attachments.retain(|a| !(a.kind == kind && a.id == id));
+                                    } else {
+                                        draft.task.attachments.push(Attachment { kind, id: id.clone() });
+                                    }
+                                }
+                            }
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("Les nouvelles pages et présentations se créent depuis Wordcraft ou Deckcraft, puis se rattachent ici.").font(regular(9.0)).color(t.faint));
+                        }
+                        TaskTab::Gp => {
+                            ui.label(RichText::new("Reliez cette étape à une fiche Gestion Plus : client, produit ou devis. Le lien reste indicatif et s'ouvre dans votre navigateur.").font(regular(10.5)).color(t.muted));
+                            ui.add_space(8.0);
+                            form_label(ui, t, "Client");
+                            let selected_client = self
+                                .ws
+                                .clients
+                                .iter()
+                                .find(|c| c.id == draft.task.client_id)
+                                .map(|c| c.name.clone())
+                                .or_else(|| if draft.task.gp.client.trim().is_empty() { None } else { Some(draft.task.gp.client.clone()) })
+                                .unwrap_or_else(|| "Aucun client".into());
+                            egui::ComboBox::from_id_salt("task_gp_client")
+                                .width(ui.available_width())
+                                .selected_text(truncate(&selected_client, 54))
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_label(draft.task.client_id.is_empty() && draft.task.gp.client.is_empty(), "Aucun client").clicked() {
+                                        draft.task.client_id.clear();
+                                        draft.task.gp.client.clear();
+                                    }
+                                    for client in &self.ws.clients {
+                                        if ui.selectable_label(draft.task.client_id == client.id, &client.name).clicked() {
+                                            draft.task.client_id = client.id.clone();
+                                            draft.task.gp.client = client.name.clone();
+                                        }
+                                    }
+                                });
+                            ui.add_space(6.0);
+                            form_label(ui, t, "Produit / prestation");
+                            let selected_product = self
+                                .ws
+                                .products
+                                .iter()
+                                .find(|p| p.id == draft.task.product_id)
+                                .map(|p| p.name.clone())
+                                .or_else(|| if draft.task.gp.produit.trim().is_empty() { None } else { Some(draft.task.gp.produit.clone()) })
+                                .unwrap_or_else(|| "Aucun produit".into());
+                            egui::ComboBox::from_id_salt("task_gp_product")
+                                .width(ui.available_width())
+                                .selected_text(truncate(&selected_product, 54))
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_label(draft.task.product_id.is_empty() && draft.task.gp.produit.is_empty(), "Aucun produit").clicked() {
+                                        draft.task.product_id.clear();
+                                        draft.task.gp.produit.clear();
+                                    }
+                                    for product in &self.ws.products {
+                                        if ui.selectable_label(draft.task.product_id == product.id, &product.name).clicked() {
+                                            draft.task.product_id = product.id.clone();
+                                            draft.task.gp.produit = product.name.clone();
+                                        }
+                                    }
+                                });
+                            ui.add_space(6.0);
+                            form_label(ui, t, "Devis");
+                            let selected_quote = self
+                                .ws
+                                .quotes
+                                .iter()
+                                .find(|q| q.id == draft.task.quote_id)
+                                .map(|q| format!("{} · {}", q.number, q.title))
+                                .or_else(|| if draft.task.gp.devis.trim().is_empty() { None } else { Some(draft.task.gp.devis.clone()) })
+                                .unwrap_or_else(|| "Aucun devis".into());
+                            egui::ComboBox::from_id_salt("task_gp_quote")
+                                .width(ui.available_width())
+                                .selected_text(truncate(&selected_quote, 54))
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_label(draft.task.quote_id.is_empty() && draft.task.gp.devis.is_empty(), "Aucun devis").clicked() {
+                                        draft.task.quote_id.clear();
+                                        draft.task.gp.devis.clear();
+                                    }
+                                    for quote in &self.ws.quotes {
+                                        if ui.selectable_label(draft.task.quote_id == quote.id, format!("{} · {}", quote.number, quote.title)).clicked() {
+                                            draft.task.quote_id = quote.id.clone();
+                                            draft.task.gp.devis = quote.number.clone();
+                                        }
+                                    }
+                                });
+                            ui.add_space(6.0);
+                            form_label(ui, t, "Lien vers la fiche (optionnel)");
+                            ui.add(TextEdit::singleline(&mut draft.task.gp.url).desired_width(f32::INFINITY).hint_text("https://…"));
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                if !self.ws.gp_url.trim().is_empty() {
+                                    if ghost_button(ui, t, "Ouvrir Gestion Plus", Some(Icon::Link)).clicked() {
+                                        ui.ctx().open_url(egui::OpenUrl { url: self.ws.gp_url.clone(), new_tab: true });
+                                    }
+                                }
+                                if !draft.task.gp.url.trim().is_empty() {
+                                    if ghost_button(ui, t, "Ouvrir la fiche", Some(Icon::Link)).clicked() {
+                                        ui.ctx().open_url(egui::OpenUrl { url: draft.task.gp.url.clone(), new_tab: true });
+                                    }
+                                }
+                                if !draft.task.gp.is_empty() && ghost_button(ui, t, "Retirer le lien", Some(Icon::Trash)).clicked() {
+                                    draft.task.gp = GpLink::default();
+                                    draft.task.client_id.clear();
+                                    draft.task.product_id.clear();
+                                    draft.task.quote_id.clear();
+                                }
+                            });
+                            if !draft.task.gp.is_empty() {
+                                ui.add_space(8.0);
+                                Frame::new().fill(t.accent.soft).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(10)).show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(RichText::new(draft.task.gp.summary()).font(semibold(10.5)).color(t.accent.ink));
+                                });
+                            }
+                        }
+                        TaskTab::Notes => {
+                            ui.add(
+                                TextEdit::multiline(&mut draft.task.notes)
+                                    .hint_text("Ajoutez du contexte, des liens ou une checklist…")
+                                    .desired_rows(10)
+                                    .desired_width(f32::INFINITY),
+                            );
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if !draft.is_new {
+                        if confirm_delete {
+                            if ui.add(egui::Button::new(RichText::new("Confirmer la suppression").font(regular(11.0)).color(Color32::from_rgb(180, 60, 75)))).clicked() {
+                                delete = true;
+                            }
+                            if ui.button("Annuler").clicked() {
+                                confirm_delete = false;
+                            }
+                        } else if ghost_button(ui, t, "Supprimer", Some(Icon::Trash)).clicked() {
+                            confirm_delete = true;
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, if draft.is_new { "Créer la tâche" } else { "Enregistrer" }, Some(Icon::Check)).clicked() {
+                            save = true;
+                        }
+                        if ghost_button(ui, t, "Annuler", None).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.task_draft = None;
+            self.modal = ModalKind::None;
+            return;
+        }
+        if save {
+            self.task_draft = Some(draft);
+            self.save_task_draft();
+            return;
+        }
+        if delete {
+            let id = draft.task.id.clone();
+            self.delete_task(&id);
+            return;
+        }
+        self.task_draft = Some(draft);
+    }
+
+    fn settings_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        let mut changed = false;
+        Modal::new(Id::new("settings_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(680.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Réglages").font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Votre espace, à votre façon").font(semibold(21.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 17.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    for (label, tab) in [
+                        ("Apparence", SettingsTab::Appearance),
+                        ("Projet", SettingsTab::Project),
+                        ("Installation", SettingsTab::Install),
+                        ("Données", SettingsTab::Data),
+                    ] {
+                        if pill(ui, t, label, self.settings_tab == tab, true).clicked() {
+                            self.settings_tab = tab;
+                        }
+                        ui.add_space(2.0);
+                    }
+                });
+                ui.add_space(8.0);
+                ScrollArea::vertical()
+                    .id_salt("settings_body")
+                    .max_height(470.0)
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        match self.settings_tab {
+                            SettingsTab::Appearance => {
+                                section_title(ui, t, "Couleur d'accent", "Elle colore les boutons, onglets actifs et repères du projet.");
+                                ui.horizontal(|ui| {
+                                    for (id, label) in ACCENTS {
+                                        let a = accent(id);
+                                        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                                        ui.painter().circle_filled(rect.center(), 16.0, a.color);
+                                        if resp.hovered() || self.appearance.accent == id {
+                                            ui.painter().circle_stroke(rect.center(), 19.0, Stroke::new(2.0, a.ink));
+                                        }
+                                        if self.appearance.accent == id {
+                                            paint_icon(ui.painter(), rect.center(), 9.0, Icon::Check, a.ink);
+                                        }
+                                        if resp.clicked() {
+                                            self.appearance.accent = id.into();
+                                            changed = true;
+                                        }
+                                        if resp.on_hover_text(label).clicked() {}
+                                        ui.add_space(5.0);
+                                    }
+                                });
+                                ui.add_space(14.0);
+                                section_title(ui, t, "Icône du projet", "Une empreinte simple pour reconnaître cet espace.");
+                                ui.horizontal_wrapped(|ui| {
+                                    for ic in ICONS {
+                                        let active = self.appearance.icon == ic;
+                                        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                                        if active || resp.hovered() {
+                                            ui.painter().rect_filled(rect, CornerRadius::same(10), if active { t.accent.soft } else { Color32::from_rgba_unmultiplied(255, 255, 255, 120) });
+                                        }
+                                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, ic, regular(19.0), t.ink);
+                                        if resp.clicked() {
+                                            self.appearance.icon = ic.into();
+                                            changed = true;
+                                        }
+                                        ui.add_space(3.0);
+                                    }
+                                });
+                                ui.add_space(14.0);
+                                section_title(ui, t, "Ambiance", "Le fond de l'espace, en dégradés très doux.");
+                                ui.horizontal_wrapped(|ui| {
+                                    for (id, label) in AMBIANCES {
+                                        let active = self.appearance.ambiance == id;
+                                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(148.0, 62.0), Sense::click());
+                                        let demo = Appearance { accent: self.appearance.accent.clone(), icon: self.appearance.icon.clone(), ambiance: id.into(), glass: self.appearance.glass };
+                                        let th = Theme::new(&demo);
+                                        ui.painter().rect_filled(rect, CornerRadius::same(11), th.bg_mid);
+                                        ui.painter().circle_filled(Pos2::new(rect.left() + 34.0, rect.top() + 24.0), 22.0, Color32::from_rgba_unmultiplied(th.blob_a.r(), th.blob_a.g(), th.blob_a.b(), 100));
+                                        ui.painter().circle_filled(Pos2::new(rect.right() - 30.0, rect.bottom() - 16.0), 24.0, Color32::from_rgba_unmultiplied(th.blob_b.r(), th.blob_b.g(), th.blob_b.b(), 90));
+                                        ui.painter().rect_stroke(rect, CornerRadius::same(11), Stroke::new(if active { 2.0 } else { 1.0 }, if active { t.accent.deep } else { t.line }), StrokeKind::Inside);
+                                        ui.painter().text(Pos2::new(rect.left() + 11.0, rect.bottom() - 10.0), Align2::LEFT_BOTTOM, label, semibold(10.0), t.ink);
+                                        if resp.clicked() {
+                                            self.appearance.ambiance = id.into();
+                                            changed = true;
+                                        }
+                                        ui.add_space(7.0);
+                                    }
+                                });
+                                ui.add_space(14.0);
+                                section_title(ui, t, "Effet verre", "Plus le curseur monte, plus les cartes sont opaques.");
+                                let mut glass = self.appearance.glass;
+                                if ui.add(egui::Slider::new(&mut glass, 0.0..=1.0).show_value(false)).changed() {
+                                    self.appearance.glass = glass;
+                                    changed = true;
+                                }
+                                ui.add_space(10.0);
+                                let preview = Frame::new()
+                                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 210))
+                                    .corner_radius(CornerRadius::same(14))
+                                    .inner_margin(Margin::same(12))
+                                    .stroke(Stroke::new(1.0, t.line));
+                                preview.show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                                        ui.painter().circle_filled(r.center(), 16.0, t.accent.soft);
+                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, &self.appearance.icon, regular(15.0), t.ink);
+                                        ui.add_space(4.0);
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new("Aperçu").font(semibold(11.5)).color(t.ink));
+                                            ui.label(RichText::new("Votre espace, à votre couleur.").font(regular(9.5)).color(t.muted));
+                                        });
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            primary_button(ui, t, "Nouvelle tâche", Some(Icon::Plus));
+                                        });
+                                    });
+                                });
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    if ghost_button(ui, t, "Style Gestion Plus", Some(Icon::Sparkle)).clicked() {
+                                        self.appearance.accent = "gestion".into();
+                                        self.appearance.ambiance = "gestion".into();
+                                        changed = true;
+                                    }
+                                    if ghost_button(ui, t, "Réinitialiser l'apparence", None).clicked() {
+                                        self.appearance = Appearance::default();
+                                        changed = true;
+                                    }
+                                });
+                            }
+                            SettingsTab::Project => {
+                                section_title(ui, t, "Projet", "Le nom et la description apparaissent dans l'espace et les exports.");
+                                field(ui, t, "Nom du projet", &mut self.ws.project_name, false);
+                                ui.add_space(8.0);
+                                form_label(ui, t, "Description");
+                                let mut desc = self.ws.project_description.clone();
+                                if ui.add(TextEdit::multiline(&mut desc).desired_rows(2).desired_width(f32::INFINITY)).changed() {
+                                    self.ws.project_description = desc;
+                                    changed = true;
+                                }
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        form_label(ui, t, "Client / donneur d'ordre");
+                                        if ui.add(TextEdit::singleline(&mut self.ws.client_name).desired_width(300.0).hint_text("Ex. Atelier Horizon")).changed() {
+                                            changed = true;
+                                        }
+                                    });
+                                    ui.add_space(14.0);
+                                    ui.vertical(|ui| {
+                                        form_label(ui, t, "Référence interne");
+                                        if ui.add(TextEdit::singleline(&mut self.ws.reference).desired_width(180.0).hint_text("PRJ-2026-014")).changed() {
+                                            changed = true;
+                                        }
+                                    });
+                                });
+                                ui.add_space(8.0);
+                                form_label(ui, t, "Adresse de Gestion Plus");
+                                if ui.add(TextEdit::singleline(&mut self.ws.gp_url).desired_width(f32::INFINITY).hint_text("https://gestionplus.exemple.fr")).changed() {
+                                    changed = true;
+                                }
+                                ui.add_space(10.0);
+                                form_label(ui, t, "Couleur de ce projet");
+                                ui.horizontal(|ui| {
+                                    for accent in PROJECT_ACCENTS {
+                                        let color = parse_hex(accent);
+                                        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                                        ui.painter().circle_filled(rect.center(), 11.0, color);
+                                        if self.ws.accent == accent {
+                                            ui.painter().circle_stroke(rect.center(), 13.0, Stroke::new(1.6, t.ink));
+                                            ui.painter().circle_filled(rect.center(), 3.5, Color32::WHITE);
+                                        }
+                                        if resp.clicked() {
+                                            self.ws.accent = accent.to_string();
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Ce projet est l'un de vos {} projets. Le portefeuille permet de les ouvrir, dupliquer ou supprimer sans toucher aux autres.",
+                                        self.projects.len()
+                                    ))
+                                    .font(regular(9.2))
+                                    .color(t.faint),
+                                );
+                                if ghost_button(ui, t, "Ouvrir le portefeuille", Some(Icon::Portfolio)).clicked() {
+                                    close = true;
+                                    self.go(View::Projects);
+                                }
+                                ui.add_space(14.0);
+                                section_title(ui, t, "Responsables", "Désignez qui pilote le projet, puis personnalisez l'équipe.");
+                                let mut owner = self.ws.manager_id.clone();
+                                let owner_name = self.people.iter().find(|p| p.id == owner).map(|p| format!("{} · {}", p.name, p.role)).unwrap_or_else(|| "Choisir un responsable".into());
+                                egui::ComboBox::from_id_salt("project_owner")
+                                    .selected_text(owner_name)
+                                    .width(410.0)
+                                    .show_ui(ui, |ui| {
+                                        for p in &self.people {
+                                            ui.selectable_value(&mut owner, p.id.clone(), format!("{} · {}", p.name, p.role));
+                                        }
+                                    });
+                                if owner != self.ws.manager_id {
+                                    self.ws.manager_id = owner.clone();
+                                    changed = true;
+                                }
+                                ui.add_space(12.0);
+                                ui.label(RichText::new("Équipe").font(semibold(12.0)).color(t.ink));
+                                ui.label(RichText::new("Cliquez sur la pastille pour changer la couleur. Le responsable ne peut pas être retiré avant d'en désigner un autre.").font(regular(9.2)).color(t.faint));
+                                ui.add_space(4.0);
+                                let manager_now = self.ws.manager_id.clone();
+                                let people_len = self.people.len();
+                                let mut remove_person: Option<String> = None;
+                                let mut add_person = false;
+                                for p in &mut self.people {
+                                    ui.horizontal(|ui| {
+                                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                                        ui.painter().circle_filled(r.center(), 11.0, parse_hex(&p.color));
+                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, &p.initials, semibold(8.5), Color32::from_rgb(70, 62, 88));
+                                        if resp.on_hover_text("Changer la couleur").clicked() {
+                                            let idx = PERSON_COLORS.iter().position(|c| *c == p.color).unwrap_or(0);
+                                            p.color = PERSON_COLORS[(idx + 1) % PERSON_COLORS.len()].into();
+                                            changed = true;
+                                        }
+                                        let mut name = p.name.clone();
+                                        if ui.add(TextEdit::singleline(&mut name).desired_width(170.0).font(regular(11.0))).changed() {
+                                            p.name = name;
+                                            p.initials = initials(&p.name);
+                                            changed = true;
+                                        }
+                                        let mut role = p.role.clone();
+                                        if ui.add(TextEdit::singleline(&mut role).desired_width(170.0).font(regular(10.5)).text_color(t.muted)).changed() {
+                                            p.role = role;
+                                            changed = true;
+                                        }
+                                        if p.id == manager_now {
+                                            chip(ui, "Responsable", t.accent.ink, t.accent.soft);
+                                        } else if people_len > 1 {
+                                            if icon_button(ui, t, Icon::Trash, 10.0, false).on_hover_text("Retirer de l'équipe").clicked() {
+                                                remove_person = Some(p.id.clone());
+                                            }
+                                        }
+                                    });
+                                    ui.add_space(2.0);
+                                }
+                                if let Some(id) = remove_person {
+                                    self.people.retain(|p| p.id != id);
+                                    for task in &mut self.ws.tasks {
+                                        if task.assignee == id {
+                                            task.assignee = self.ws.manager_id.clone();
+                                        }
+                                    }
+                                    changed = true;
+                                }
+                                ui.add_space(4.0);
+                                if ghost_button(ui, t, "Ajouter un membre", Some(Icon::UserPlus)).clicked() {
+                                    add_person = true;
+                                }
+                                if add_person {
+                                    let idx = self.people.len();
+                                    let n = self.people.len() + 1;
+                                    self.people.push(new_person(&format!("Membre {n}"), "Contributeur", idx));
+                                    changed = true;
+                                }
+                            }
+                            SettingsTab::Install => {
+                                let installed_here = install::is_installed();
+                                Frame::new().fill(Color32::from_rgba_unmultiplied(255, 255, 255, 140)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::same(11)).stroke(Stroke::new(1.0, t.line)).show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(RichText::new("Sur ce poste").font(semibold(10.5)).color(t.ink));
+                                    ui.label(RichText::new(if installed_here {
+                                        "Raccourci « Projet Plus » dans le menu Démarrer et entrée dans Applications et fonctionnalités."
+                                    } else {
+                                        "Ajoute un raccourci au menu Démarrer et une entrée de désinstallation, sans droits administrateur. L'exécutable et vos projets restent où ils sont."
+                                    }).font(regular(9.5)).color(t.muted));
+                                    ui.add_space(6.0);
+                                    ui.horizontal(|ui| {
+                                        if installed_here {
+                                            if small_text(ui, t, "Retirer de ce poste").clicked() {
+                                                match install::uninstall() {
+                                                    Ok(()) => self.toast("Projet Plus retiré du menu Démarrer. Vos projets sont conservés."),
+                                                    Err(e) => self.toast(format!("Désinstallation impossible : {e}")),
+                                                }
+                                            }
+                                        } else if primary_button(ui, t, "Installer sur ce poste", Some(Icon::Download)).clicked() {
+                                            match install::install() {
+                                                Ok(path) => self.toast(format!("Projet Plus ajouté au menu Démarrer : {}", path.display())),
+                                                Err(e) => self.toast(format!("Installation impossible : {e}")),
+                                            }
+                                        }
+                                    });
+                                });
+                                ui.add_space(10.0);
+                                if !NETWORK_SHARING_AVAILABLE {
+                                    section_title(ui, t, "Poste local", "Le partage réseau est indisponible dans cet aperçu.");
+                                    form_label(ui, t, "Dossier des données");
+                                    if ui.add(TextEdit::singleline(&mut self.install.data_dir).desired_width(f32::INFINITY)).changed() {
+                                        changed = true;
+                                    }
+                                    return;
+                                }
+                                section_title(ui, t, "Type d'installation", "Choisissez comment cet ordinateur participe au projet.");
+                                for mode in [InstallMode::Local, InstallMode::Server, InstallMode::Client] {
+                                    let active = self.install.mode == mode;
+                                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 54.0), Sense::click());
+                                    if active || resp.hovered() {
+                                        ui.painter().rect_filled(rect, CornerRadius::same(11), if active { t.accent.soft } else { Color32::from_rgba_unmultiplied(255, 255, 255, 110) });
+                                    }
+                                    if active {
+                                        ui.painter().circle_stroke(Pos2::new(rect.left() + 20.0, rect.center().y), 7.0, Stroke::new(1.5, t.accent.ink));
+                                        ui.painter().circle_filled(Pos2::new(rect.left() + 20.0, rect.center().y), 3.0, t.accent.ink);
+                                    } else {
+                                        ui.painter().circle_stroke(Pos2::new(rect.left() + 20.0, rect.center().y), 7.0, Stroke::new(1.2, t.faint));
+                                    }
+                                    ui.painter().text(Pos2::new(rect.left() + 38.0, rect.center().y - 8.0), Align2::LEFT_CENTER, mode.label(), semibold(11.5), t.ink);
+                                    ui.painter().text(Pos2::new(rect.left() + 38.0, rect.center().y + 9.0), Align2::LEFT_CENTER, mode.description(), regular(9.5), t.muted);
+                                    if resp.clicked() {
+                                        self.install.mode = mode;
+                                        changed = true;
+                                        self.restart_server();
+                                    }
+                                    ui.add_space(5.0);
+                                }
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        form_label(ui, t, "Adresse du serveur");
+                                        ui.add(TextEdit::singleline(&mut self.install.host).desired_width(190.0).hint_text("192.168.1.20"));
+                                    });
+                                    ui.add_space(12.0);
+                                    ui.vertical(|ui| {
+                                        form_label(ui, t, "Port");
+                                        let mut p = self.install.port.to_string();
+                                        if ui.add(TextEdit::singleline(&mut p).desired_width(90.0)).changed() {
+                                            if let Ok(v) = p.parse::<u16>() {
+                                                self.install.port = v;
+                                                changed = true;
+                                            }
+                                        }
+                                    });
+                                    ui.add_space(12.0);
+                                    ui.vertical(|ui| {
+                                        form_label(ui, t, "Serveur au lancement");
+                                        if ui.checkbox(&mut self.install.server_autostart, RichText::new("Démarrer").font(regular(10.0)).color(t.muted)).changed() {
+                                            changed = true;
+                                        }
+                                    });
+                                });
+                                ui.add_space(8.0);
+                                form_label(ui, t, "Dossier des données");
+                                ui.add(TextEdit::singleline(&mut self.install.data_dir).desired_width(f32::INFINITY));
+                                ui.add_space(8.0);
+                                let st = self.server_status();
+                                let running = st.running;
+                                Frame::new().fill(Color32::from_rgba_unmultiplied(255, 255, 255, 140)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::same(11)).stroke(Stroke::new(1.0, if running { t.accent.color } else { t.line })).show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        dot(ui, if running { Color32::from_rgb(116, 196, 164) } else { t.faint }, 8.0);
+                                        ui.label(RichText::new(if running { format!("Serveur actif · {}:{}", st.bind, st.port) } else { "Serveur arrêté".into() }).font(semibold(10.5)).color(t.ink));
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if running {
+                                                if small_text(ui, t, "Arrêter").clicked() {
+                                                    self.stop_server();
+                                                }
+                                                if small_text(ui, t, "Redémarrer").clicked() {
+                                                    self.restart_server();
+                                                }
+                                            } else if small_text(ui, t, "Démarrer").clicked() {
+                                                self.maybe_start_server();
+                                            }
+                                        });
+                                    });
+                                    ui.label(RichText::new(format!("{} · {} requête(s) reçue(s)", st.message, st.connections)).font(regular(9.0)).color(t.muted));
+                                    if !self.server_notice.is_empty() && self.server_notice != st.message {
+                                        ui.label(RichText::new(&self.server_notice).font(regular(8.8)).color(t.faint));
+                                    }
+                                });
+                                ui.add_space(8.0);
+                                ui.label(RichText::new("Synchronisation avec le poste serveur").font(semibold(10.0)).color(t.ink));
+                                ui.horizontal(|ui| {
+                                    if ghost_button(ui, t, "Tester", Some(Icon::Link)).clicked() {
+                                        self.start_sync(SyncKind::Test);
+                                    }
+                                    if ghost_button(ui, t, "Récupérer", Some(Icon::Download)).clicked() {
+                                        self.start_sync(SyncKind::Pull);
+                                    }
+                                    if ghost_button(ui, t, "Envoyer", Some(Icon::Upload)).clicked() {
+                                        self.start_sync(SyncKind::Push);
+                                    }
+                                    if self.sync_busy {
+                                        ui.label(RichText::new("Communication en cours…").font(regular(9.0)).color(t.accent.ink));
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                if !self.server_notice.is_empty() {
+                                    ui.label(RichText::new(&self.server_notice).font(regular(9.0)).color(t.muted));
+                                }
+                                ui.add_space(8.0);
+                                Frame::new().fill(Color32::from_rgba_unmultiplied(255, 255, 255, 130)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::same(11)).stroke(Stroke::new(1.0, t.line)).show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(RichText::new("Ce que fait chaque poste").font(semibold(10.5)).color(t.ink));
+                                    ui.add_space(3.0);
+                                    ui.label(RichText::new("• Poste local : le client et le serveur vivent sur cet ordinateur. Aucun réglage réseau.").font(regular(9.5)).color(t.muted));
+                                    ui.label(RichText::new("• Poste serveur : le projet ouvert est servi sur le réseau local (port 8749 par défaut). Laissez l'application ouverte ou lancez-la avec --headless.").font(regular(9.5)).color(t.muted));
+                                    ui.label(RichText::new("• Poste client : indiquez l'adresse du serveur, testez la connexion, puis récupérez ou envoyez le projet ouvert. Les autres projets restent sur ce poste.").font(regular(9.5)).color(t.muted));
+                                    ui.add_space(5.0);
+                                    if small_text(ui, t, "Comment installer sur un autre poste ?").clicked() {
+                                        self.modal = ModalKind::SyncHelp;
+                                    }
+                                });
+                            }
+                            SettingsTab::Data => {
+                                section_title(ui, t, "Vos données", "Tout reste sur cet ordinateur. Aucun compte n'est nécessaire.");
+                                Frame::new().fill(Color32::from_rgba_unmultiplied(255, 255, 255, 130)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::same(12)).stroke(Stroke::new(1.0, t.line)).show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(RichText::new(format!("{} projets enregistrés · projet ouvert : {} tâches, {} documents, {} présentations", self.projects.len(), self.ws.tasks.len(), self.ws.pages.len(), self.ws.decks.len())).font(semibold(11.0)).color(t.ink));
+                                    ui.label(RichText::new(format!("{} articles de veille · {} liens Gestion Plus dans le projet ouvert", self.ws.feeds.iter().map(|f| f.items.len()).sum::<usize>(), self.ws.gp_link_count())).font(regular(9.5)).color(t.muted));
+                                    ui.label(RichText::new(format!("Dossier : {}", self.install.data_dir)).font(regular(9.0)).color(t.faint));
+                                    ui.label(RichText::new("Sauvegarde automatique de tous les projets après chaque modification.").font(regular(9.5)).color(t.muted));
+                                });
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    if ghost_button(ui, t, "Enregistrer maintenant", Some(Icon::Save)).clicked() {
+                                        self.save_now();
+                                    }
+                                    if ghost_button(ui, t, "Exporter ce projet", Some(Icon::Download)).clicked() {
+                                        self.export_copy();
+                                    }
+                                    if ghost_button(ui, t, "Exporter tous les projets", Some(Icon::Save)).clicked() {
+                                        self.export_all_projects();
+                                    }
+                                    if ghost_button(ui, t, "Voir tous les projets", Some(Icon::Portfolio)).clicked() {
+                                        close = true;
+                                        self.go(View::Projects);
+                                    }
+                                });
+                                ui.add_space(10.0);
+                                form_label(ui, t, "Importer un projet");
+                                ui.horizontal(|ui| {
+                                    ui.add(TextEdit::singleline(&mut self.import_path).desired_width(420.0).hint_text("C:\\…\\mon-projet.ppplus"));
+                                    if ghost_button(ui, t, "Importer", Some(Icon::Upload)).clicked() {
+                                        close = true;
+                                        self.modal = ModalKind::Import;
+                                    }
+                                });
+                                ui.add_space(18.0);
+                                section_title(ui, t, "Réinitialiser", "Revenir au projet exemple. Vos modifications locales seront remplacées.");
+                                if ghost_button(ui, t, "Réinitialiser l'espace…", Some(Icon::Warning)).clicked() {
+                                    close = true;
+                                    self.modal = ModalKind::ConfirmReset;
+                                }
+                            }
+                        }
+                    });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Les réglages sont enregistrés automatiquement.").font(regular(9.0)).color(t.faint));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Terminé", Some(Icon::Check)).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if changed {
+            self.mark_changed();
+        }
+        if close && self.modal == ModalKind::Settings {
+            self.modal = ModalKind::None;
+        }
+    }
+
+    fn new_project_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        let mut create = false;
+        Modal::new(Id::new("new_project"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(470.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Nouveau projet").font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Créer un espace de travail").font(semibold(20.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                form_label(ui, t, "Nom du projet");
+                ui.add(TextEdit::singleline(&mut self.new_project.name).desired_width(f32::INFINITY).hint_text("Ex. Refonte du site vitrine"));
+                ui.add_space(10.0);
+                ui.label(RichText::new("Comment démarrer ?").font(semibold(11.0)).color(t.ink));
+                ui.add_space(4.0);
+                for mode in [NewProjectMode::Blank, NewProjectMode::Sample, NewProjectMode::Duplicate] {
+                    let active = self.new_project.mode == mode;
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(426.0, 52.0), Sense::click());
+                    if active || resp.hovered() {
+                        ui.painter().rect_filled(rect, CornerRadius::same(11), if active { t.accent.soft } else { Color32::from_rgba_unmultiplied(255, 255, 255, 100) });
+                    }
+                    ui.painter().circle_stroke(Pos2::new(rect.left() + 20.0, rect.center().y), 7.0, Stroke::new(1.4, if active { t.accent.ink } else { t.faint }));
+                    if active {
+                        ui.painter().circle_filled(Pos2::new(rect.left() + 20.0, rect.center().y), 3.2, t.accent.ink);
+                    }
+                    let (title, sub) = match mode {
+                        NewProjectMode::Blank => ("Projet vierge", "Une page d'accueil et un espace vide, prêt à être rempli."),
+                        NewProjectMode::Sample => ("Reprendre le projet exemple", "15 tâches, un budget, un planning et des documents de démonstration."),
+                        NewProjectMode::Duplicate => ("Dupliquer le projet ouvert", "Une copie complète de ses tâches, documents et formules, à modifier séparément."),
+                    };
+                    ui.painter().text(Pos2::new(rect.left() + 38.0, rect.center().y - 8.0), Align2::LEFT_CENTER, title, semibold(11.0), t.ink);
+                    ui.painter().text(Pos2::new(rect.left() + 38.0, rect.center().y + 9.0), Align2::LEFT_CENTER, sub, regular(9.2), t.muted);
+                    if resp.clicked() {
+                        self.new_project.mode = mode;
+                    }
+                    ui.add_space(5.0);
+                }
+                ui.add_space(6.0);
+                ui.label(RichText::new("Le nouveau projet s'ajoute à vos projets. Celui qui est ouvert reste intact et accessible depuis le portefeuille.").font(regular(9.2)).color(t.faint));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Annuler", None).clicked() {
+                        close = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Ajouter le projet", Some(Icon::Plus)).clicked() {
+                            create = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+        if create {
+            let title = if self.new_project.name.trim().is_empty() { "Nouveau projet".to_string() } else { self.new_project.name.trim().to_string() };
+            let mode = self.new_project.mode;
+            self.modal = ModalKind::None;
+            self.create_project(&title, mode);
+        }
+    }
+
+    fn project_edit_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let Some((idx, initial)) = self.project_edit.clone() else {
+            self.modal = ModalKind::None;
+            return;
+        };
+        if idx >= self.projects.len() {
+            self.project_edit = None;
+            self.modal = ModalKind::None;
+            return;
+        }
+        let mut draft = initial;
+        let mut close = false;
+        let mut save = false;
+        let mut open_after = false;
+        Modal::new(Id::new("project_edit"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(500.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(format!("Projet {} / {}", idx + 1, self.projects.len())).font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Modifier le projet").font(semibold(20.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                form_label(ui, t, "Nom du projet");
+                ui.add(TextEdit::singleline(&mut draft.name).desired_width(f32::INFINITY).hint_text("Ex. Refonte du site vitrine"));
+                ui.add_space(8.0);
+                form_label(ui, t, "Description");
+                ui.add(TextEdit::multiline(&mut draft.description).desired_rows(2).desired_width(f32::INFINITY));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        form_label(ui, t, "Client / donneur d'ordre");
+                        ui.add(TextEdit::singleline(&mut draft.client).desired_width(260.0).hint_text("Ex. Atelier Horizon"));
+                    });
+                    ui.add_space(10.0);
+                    ui.vertical(|ui| {
+                        form_label(ui, t, "Référence");
+                        ui.add(TextEdit::singleline(&mut draft.reference).desired_width(160.0).hint_text("PRJ-2026-014"));
+                    });
+                });
+                ui.add_space(10.0);
+                form_label(ui, t, "Couleur du projet");
+                ui.label(RichText::new("Elle sert à distinguer les projets dans la liste et le portefeuille.").font(regular(9.0)).color(t.faint));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    for accent in PROJECT_ACCENTS {
+                        let color = parse_hex(accent);
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+                        ui.painter().circle_filled(rect.center(), 12.0, color);
+                        if draft.accent == accent {
+                            ui.painter().circle_stroke(rect.center(), 14.0, Stroke::new(1.8, t.ink));
+                            ui.painter().circle_filled(rect.center(), 4.0, Color32::from_rgb(255, 255, 255));
+                        } else if resp.hovered() {
+                            ui.painter().circle_stroke(rect.center(), 14.0, Stroke::new(1.2, t.faint));
+                        }
+                        if resp.clicked() {
+                            draft.accent = accent.to_string();
+                        }
+                    }
+                });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Annuler", None).clicked() {
+                        close = true;
+                    }
+                    if idx != self.active_project && ghost_button(ui, t, "Ouvrir ce projet", Some(Icon::ArrowRight)).clicked() {
+                        open_after = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Enregistrer", Some(Icon::Save)).clicked() {
+                            save = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.project_edit = None;
+            self.modal = ModalKind::None;
+        }
+        if save {
+            self.project_edit = Some((idx, draft));
+            self.save_project_edit();
+        } else if open_after {
+            self.project_edit = None;
+            self.modal = ModalKind::None;
+            self.switch_project(idx);
+            self.go(View::Dashboard);
+        }
+    }
+
+    fn delete_project_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let Some(idx) = self.delete_project else {
+            self.modal = ModalKind::None;
+            return;
+        };
+        let Some(project) = self.projects.get(idx) else {
+            self.delete_project = None;
+            self.modal = ModalKind::None;
+            return;
+        };
+        let name = project.project_name.clone();
+        let tasks = project.tasks.len();
+        let docs = project.pages.len();
+        let budget = project.total_budget();
+        let last_one = self.projects.len() <= 1;
+        let mut close = false;
+        let mut confirm = false;
+        Modal::new(Id::new("delete_project"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(460.0);
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 19.0, Color32::from_rgb(253, 235, 235));
+                    paint_icon(ui.painter(), r.center(), 10.0, Icon::Trash, Color32::from_rgb(184, 95, 100));
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Supprimer le projet").font(semibold(19.0)).color(t.ink));
+                        ui.label(RichText::new("Cette action ne peut pas être annulée.").font(regular(9.8)).color(t.muted));
+                    });
+                });
+                ui.add_space(12.0);
+                let card = Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 150))
+                    .corner_radius(CornerRadius::same(12))
+                    .stroke(Stroke::new(1.0, t.line))
+                    .inner_margin(Margin::same(12));
+                card.show(ui, |ui| {
+                    ui.set_width(420.0);
+                    ui.label(RichText::new(&name).font(semibold(13.5)).color(t.ink));
+                    ui.label(
+                        RichText::new(format!("{tasks} tâches · {docs} documents · budget {}", format_money(budget)))
+                            .font(regular(9.5))
+                            .color(t.muted),
+                    );
+                });
+                ui.add_space(10.0);
+                if last_one {
+                    ui.label(RichText::new("Il doit rester au moins un projet. Créez-en un autre avant de supprimer celui-ci.").font(regular(10.0)).color(Color32::from_rgb(184, 108, 112)));
+                } else {
+                    ui.label(RichText::new("Toutes ses tâches, documents, présentations, clients et devis, ainsi que son budget, seront supprimés. Les autres projets ne sont pas modifiés.").font(regular(9.5)).color(t.faint));
+                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Annuler", None).clicked() {
+                        close = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let label = if last_one { "Conserver le projet" } else { "Supprimer définitivement" };
+                        if primary_button(ui, t, label, Some(Icon::Trash)).clicked() && !last_one {
+                            confirm = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.delete_project = None;
+            self.modal = ModalKind::None;
+        }
+        if confirm {
+            self.remove_project(idx);
+        }
+    }
+
+    fn formula_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        let mut add = false;
+        Modal::new(Id::new("formula_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(500.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Base de données").font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Nouvelle formule").font(semibold(20.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                form_label(ui, t, "Nom de la colonne");
+                ui.add(TextEdit::singleline(&mut self.formula_draft.name).desired_width(f32::INFINITY).hint_text("Ex. Coût restant"));
+                ui.add_space(6.0);
+                form_label(ui, t, "Expression");
+                ui.add(TextEdit::multiline(&mut self.formula_draft.expression).desired_rows(3).desired_width(f32::INFINITY).hint_text("Budget * (1 - Avancement / 100)"));
+                ui.add_space(4.0);
+                ui.label(RichText::new("Partir d'un modèle :").font(regular(9.0)).color(t.faint));
+                ui.horizontal_wrapped(|ui| {
+                    for preset in formula_presets() {
+                        if small_text(ui, t, preset.name).on_hover_text(preset.description).clicked() {
+                            self.formula_draft.name = preset.name.to_string();
+                            self.formula_draft.expression = preset.expression.to_string();
+                            self.formula_draft.format = preset.format.to_string();
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        form_label(ui, t, "Format");
+                        egui::ComboBox::from_id_salt("formula_format")
+                            .selected_text(match self.formula_draft.format.as_str() { "currency" => "Monétaire", "percent" => "Pourcentage", "number" => "Nombre", _ => "Texte" })
+                            .width(150.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.formula_draft.format, "currency".into(), "Monétaire");
+                                ui.selectable_value(&mut self.formula_draft.format, "percent".into(), "Pourcentage");
+                                ui.selectable_value(&mut self.formula_draft.format, "number".into(), "Nombre");
+                                ui.selectable_value(&mut self.formula_draft.format, "text".into(), "Texte");
+                            });
+                    });
+                });
+                ui.add_space(8.0);
+                ui.label(RichText::new("Champs disponibles : {Budget}, {Avancement}, {Statut}, {Priorité}, {Assigné}, {Tag}, {Début}, {Fin}, {Durée}. Fonctions : IF, ROUND, ABS, CONCAT.").font(regular(9.0)).color(t.muted));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Annuler", None).clicked() {
+                        close = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Ajouter la formule", Some(Icon::Plus)).clicked() {
+                            add = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+        if add {
+            if self.formula_draft.name.trim().is_empty() || self.formula_draft.expression.trim().is_empty() {
+                self.toast("Donnez un nom et une expression à la formule.");
+            } else {
+                self.snapshot();
+                self.formula_draft.id = new_id("f");
+                self.formula_draft.name = self.formula_draft.name.trim().to_string();
+                self.ws.formulas.push(self.formula_draft.clone());
+                self.modal = ModalKind::None;
+                self.toast("Formule ajoutée.");
+            }
+        }
+    }
+
+    fn palette_results(&self) -> Vec<(String, PaletteAction, String)> {
+        let q = self.palette_query.trim().to_lowercase();
+        let mut rows: Vec<(String, PaletteAction, String)> = Vec::new();
+        for (label, act) in [
+            ("Nouvelle tâche", PaletteAction::Action(MenuAction::NewTask)),
+            ("Nouveau document", PaletteAction::Action(MenuAction::NewDoc)),
+            ("Nouvelle présentation", PaletteAction::Action(MenuAction::NewDeck)),
+            ("Document depuis un modèle", PaletteAction::Action(MenuAction::Templates(TemplateKind::Doc))),
+            ("Présentation depuis un modèle", PaletteAction::Action(MenuAction::Templates(TemplateKind::Deck))),
+            ("Veille et curation", PaletteAction::View(View::Watch)),
+            ("Liens Gestion Plus", PaletteAction::Action(MenuAction::GpLinks)),
+            ("Enregistrer le projet", PaletteAction::Action(MenuAction::Save)),
+            ("Exporter une copie", PaletteAction::Action(MenuAction::Export)),
+            ("Apparence de l'espace", PaletteAction::Action(MenuAction::Appearance)),
+            ("Installation et poste", PaletteAction::Action(MenuAction::Install)),
+            ("Aide et raccourcis", PaletteAction::Action(MenuAction::Help)),
+        ] {
+            rows.push(("Actions".into(), act, label.into()));
+        }
+        for v in View::ALL {
+            rows.push(("Vues".into(), PaletteAction::View(v), v.label().to_string()));
+        }
+        for (i, p) in self.projects.iter().enumerate() {
+            rows.push(("Projets".into(), PaletteAction::Project(i), format!("{} · {} % · {} tâches", p.project_name, p.progress(), p.tasks.len())));
+        }
+        for t in &self.ws.tasks {
+            rows.push(("Tâches".into(), PaletteAction::Task(t.id.clone()), format!("{} · {}", t.title, t.status.label())));
+        }
+        for p in &self.ws.pages {
+            rows.push(("Documents".into(), PaletteAction::Page(p.id.clone()), p.title.clone()));
+        }
+        for d in &self.ws.decks {
+            rows.push(("Présentations".into(), PaletteAction::Deck(d.id.clone()), d.title.clone()));
+        }
+        if !q.is_empty() {
+            rows.retain(|(_, _, label)| label.to_lowercase().contains(&q));
+        }
+        rows
+    }
+
+    fn palette_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let rows = self.palette_results();
+        if self.palette_sel >= rows.len() {
+            self.palette_sel = rows.len().saturating_sub(1);
+        }
+        let mut close = false;
+        let mut choose: Option<PaletteAction> = None;
+        Modal::new(Id::new("palette_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(30, 24, 48, 110))
+            .frame(Frame::new().fill(Color32::from_rgba_unmultiplied(250, 248, 255, 252)).corner_radius(CornerRadius::same(18)).inner_margin(Margin::same(12)).shadow(egui::epaint::Shadow { offset: [0, 18], blur: 48, spread: 0, color: Color32::from_rgba_unmultiplied(60, 50, 95, 55) }))
+            .show(ctx, |ui| {
+                ui.set_width(560.0);
+                ui.horizontal(|ui| {
+                    paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 12.0, ui.cursor().top() + 18.0), 12.0, Icon::Search, t.faint);
+                    ui.add_space(24.0);
+                    let resp = ui.add(
+                        TextEdit::singleline(&mut self.palette_query)
+                            .hint_text("Rechercher un projet, une tâche, une page, une action…")
+                            .font(regular(14.0))
+                            .margin(Vec2::new(6.0, 10.0))
+                            .desired_width(470.0)
+                            .frame(false),
+                    );
+                    resp.request_focus();
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let k = Rect::from_center_size(Pos2::new(ui.cursor().left() + 18.0, ui.cursor().top() + 18.0), Vec2::new(38.0, 20.0));
+                        ui.painter().rect_filled(k, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+                        ui.painter().text(k.center(), Align2::CENTER_CENTER, "Esc", regular(8.5), t.faint);
+                        ui.add_space(40.0);
+                    });
+                });
+                divider(ui, t);
+                ui.add_space(4.0);
+                ScrollArea::vertical().id_salt("palette_scroll").max_height(360.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let mut last_group = String::new();
+                    for (i, (group, action, label)) in rows.iter().enumerate() {
+                        if *group != last_group {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(group).font(semibold(9.0)).color(t.faint));
+                            last_group = group.clone();
+                        }
+                        let active = i == self.palette_sel;
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+                        if active || resp.hovered() {
+                            ui.painter().rect_filled(rect, CornerRadius::same(8), if active { t.accent.soft } else { Color32::from_rgba_unmultiplied(255, 255, 255, 110) });
+                        }
+                        let icon = if *group == "Tâches" {
+                            Icon::Check
+                        } else if *group == "Documents" {
+                            Icon::Doc
+                        } else if *group == "Présentations" {
+                            Icon::Presentation
+                        } else if *group == "Vues" {
+                            Icon::Board
+                        } else if *group == "Projets" {
+                            Icon::Portfolio
+                        } else {
+                            Icon::Sparkle
+                        };
+                        paint_icon(ui.painter(), Pos2::new(rect.left() + 14.0, rect.center().y), 9.0, icon, if active { t.accent.ink } else { t.muted });
+                        ui.painter().text(Pos2::new(rect.left() + 30.0, rect.center().y), Align2::LEFT_CENTER, label, regular(11.5), t.ink);
+                        if resp.clicked() {
+                            choose = Some(action.clone());
+                        }
+                    }
+                    if rows.is_empty() {
+                        ui.add_space(18.0);
+                        ui.label(RichText::new("Aucun résultat. Essayez un autre mot.").font(regular(11.0)).color(t.faint));
+                    }
+                });
+                divider(ui, t);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("↑↓ pour naviguer · Entrée pour ouvrir").font(regular(8.5)).color(t.faint));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new("Recherche globale").font(regular(8.5)).color(t.faint));
+                    });
+                });
+            });
+        // keyboard navigation while palette open
+        if self.modal == ModalKind::Palette {
+            let (up, down, enter, esc) = ctx.input(|i| {
+                (
+                    i.key_pressed(egui::Key::ArrowUp),
+                    i.key_pressed(egui::Key::ArrowDown),
+                    i.key_pressed(egui::Key::Enter),
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if up && !rows.is_empty() {
+                self.palette_sel = if self.palette_sel == 0 { rows.len() - 1 } else { self.palette_sel - 1 };
+            }
+            if down && !rows.is_empty() {
+                self.palette_sel = (self.palette_sel + 1) % rows.len();
+            }
+            if enter {
+                if let Some((_, a, _)) = rows.get(self.palette_sel) {
+                    choose = Some(a.clone());
+                }
+            }
+            if esc {
+                close = true;
+            }
+        }
+        if close {
+            self.modal = ModalKind::None;
+        }
+        if let Some(a) = choose {
+            self.run_palette_action(a);
+        }
+    }
+
+    fn about_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        Modal::new(Id::new("about_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(480.0);
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
+                    gradient_rect(ui.painter(), r, Color32::from_rgb(204, 191, 249), Color32::from_rgb(170, 220, 211));
+                    ui.painter().rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 230)), StrokeKind::Inside);
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "P", semibold(22.0), Color32::from_rgb(58, 48, 86));
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Projet Plus").font(semibold(21.0)).color(t.ink));
+                        ui.label(RichText::new("Version 1.2 · Édition bureau Gestion Plus pastel").font(regular(10.0)).color(t.faint));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(12.0);
+                ui.label(RichText::new("Une application de gestion de projet simple et complète : plusieurs projets indépendants et leur portefeuille, tableau Kanban, planning Gantt avec antériorités, documents et modèles, bases de données avec formules, présentations, graphiques, veille RSS et passerelles vers Gestion Plus.").font(regular(11.0)).color(t.muted));
+                ui.add_space(10.0);
+                for (title, detail) in [
+                    ("Aucun compte requis", "Votre espace s'ouvre directement, comme un document."),
+                    ("Enregistré sur cet ordinateur", "Les modifications sont sauvegardées automatiquement."),
+                    ("Vos fichiers restent à vous", "Exportez une copie complète en un clic."),
+                ] {
+                    ui.horizontal(|ui| {
+                        paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 9.0, ui.cursor().top() + 10.0), 8.0, Icon::Check, t.accent.ink);
+                        ui.add_space(26.0);
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(title).font(semibold(10.5)).color(t.ink));
+                            ui.label(RichText::new(detail).font(regular(9.5)).color(t.muted));
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Installation", Some(Icon::Server)).clicked() {
+                        self.settings_tab = SettingsTab::Install;
+                        self.modal = ModalKind::Settings;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Fermer", None).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+    }
+
+    fn help_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        Modal::new(Id::new("help_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(460.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Aide").font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Raccourcis et bonnes pratiques").font(semibold(20.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                for (label, key) in [
+                    ("Rechercher dans le projet", "Ctrl K"),
+                    ("Projet suivant / précédent", "Ctrl Pg↓ / Pg↑"),
+                    ("Enregistrer maintenant", "Ctrl S"),
+                    ("Annuler la dernière action", "Ctrl Z"),
+                    ("Rétablir", "Ctrl Y"),
+                    ("Nouvelle tâche", "N"),
+                    ("Exporter une copie", "Ctrl P"),
+                    ("Lancer un diaporama", "F5"),
+                    ("Fermer une fenêtre", "Échap"),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(label).font(regular(11.0)).color(t.ink));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let font = regular(9.0);
+                            let galley = ui.painter().layout_no_wrap(key.to_string(), font, t.muted);
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 16.0, 21.0), Sense::hover());
+                            ui.painter().rect_filled(r, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 160));
+                            ui.painter().galley(r.center() - galley.size() * 0.5, galley, t.muted);
+                        });
+                    });
+                    ui.add_space(2.0);
+                }
+                ui.add_space(8.0);
+                let tip = Frame::new().fill(t.accent.soft).corner_radius(CornerRadius::same(11)).inner_margin(Margin::same(10));
+                tip.show(ui, |ui| {
+                    ui.set_width(420.0);
+                    ui.label(RichText::new("Chaque projet garde ses propres tâches, documents et budget. Passez de l'un à l'autre par le portefeuille ou la liste de gauche. Glissez les cartes du Kanban et les barres du Gantt : tout est enregistré automatiquement sur cet ordinateur.").font(regular(10.0)).color(t.accent.ink));
+                });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Enregistrer maintenant", Some(Icon::Save)).clicked() {
+                        self.save_now();
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Fermer", None).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+    }
+
+    fn import_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        let mut import = false;
+        Modal::new(Id::new("import_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(520.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Fichier").font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Importer un projet").font(semibold(20.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                ui.label(RichText::new("Indiquez le chemin complet d’une copie .ppplus, d’un portefeuille complet (tous-les-projets.ppplus) ou d’un document texte. Un projet importé s’ajoute à vos projets.").font(regular(10.5)).color(t.muted));
+                ui.add_space(8.0);
+                form_label(ui, t, "Chemin du fichier");
+                ui.add(TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY).hint_text("C:\\Users\\…\\mon-projet.ppplus ou tous-les-projets.ppplus"));
+                ui.add_space(8.0);
+                ui.label(RichText::new("Pour les formats Word, PDF ou PowerPoint, l'import de démonstration crée une page avec le contenu du fichier si celui-ci est un texte lisible. Les fichiers binaires ne sont pas convertis.").font(regular(9.0)).color(t.faint));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Annuler", None).clicked() {
+                        close = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Importer", Some(Icon::Upload)).clicked() {
+                            import = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+        if import {
+            let path = self.import_path.trim().to_string();
+            if path.is_empty() {
+                self.toast("Indiquez le chemin du fichier à importer.");
+            } else {
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => {
+                        if text.starts_with("PPLUSM1") {
+                            if let Some((portfolio, _)) = deserialize_projects(&text) {
+                                let count = portfolio.len();
+                                let added = self.import_portfolio(portfolio);
+                                self.modal = ModalKind::None;
+                                self.toast(format!("{added} projet(s) importé(s) sur {count} depuis le portefeuille."));
+                            } else {
+                                self.toast("Le fichier de portefeuille est illisible.");
+                            }
+                        } else if text.contains("\"projectName\"") {
+                            self.toast("Ouvrez les copies .projetplus.json dans la version habituelle de Projet Plus.");
+                        } else if let Some(ws) = deserialize_workspace(&text) {
+                            let mut imported = ws;
+                            imported.accent = project_accent(self.projects.len());
+                            imported.project_name = self.unique_project_name(&imported.project_name);
+                            let name = imported.project_name.clone();
+                            self.modal = ModalKind::None;
+                            self.activate_new_project(imported);
+                            self.toast(format!("Projet « {name} » importé et ajouté à vos projets."));
+                        } else {
+                            self.snapshot();
+                            let title = PathBuf::from(&path)
+                                .file_stem()
+                                .map(|s| s.to_string_lossy().to_string())
+                                .unwrap_or_else(|| "Document importé".into());
+                            let page = Page {
+                                id: new_id("p"),
+                                title: title.clone(),
+                                emoji: "📄".into(),
+                                updated_at: now_ms(),
+                                body: format!("# {title}\n{}", text.chars().take(20000).collect::<String>()),
+                            };
+                            self.ws.selected_page_id = page.id.clone();
+                            self.ws.pages.insert(0, page);
+                            self.go(View::Docs);
+                            self.modal = ModalKind::None;
+                            self.mark_changed();
+                            self.toast("Fichier importé comme document.");
+                        }
+                    }
+                    Err(e) => self.toast(format!("Fichier illisible : {e}")),
+                }
+            }
+        }
+    }
+
+    fn reset_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        let mut confirm = false;
+        Modal::new(Id::new("reset_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(430.0);
+                ui.label(RichText::new("Réinitialiser l'espace").font(semibold(19.0)).color(t.ink));
+                ui.add_space(6.0);
+                ui.label(RichText::new("Le projet ouvert reviendra au projet exemple « Lancement Projet Plus ». Ses tâches, pages et formules locales seront remplacées ; les autres projets ne sont pas modifiés. Cette action ne peut pas être annulée.").font(regular(11.0)).color(t.muted));
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ghost_button(ui, t, "Annuler", None).clicked() {
+                        close = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Réinitialiser", Some(Icon::Warning)).clicked() {
+                            confirm = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+        if confirm {
+            self.ws = seed_workspace();
+            self.undo.clear();
+            self.redo.clear();
+            self.view = View::Dashboard;
+            self.modal = ModalKind::None;
+            self.mark_changed();
+            self.save_now();
+            self.toast("L'espace de travail a été réinitialisé.");
+        }
+    }
+
+    fn templates_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        let mut chosen: Option<usize> = None;
+        let mut blank = false;
+        let kind = self.templates_kind;
+        Modal::new(Id::new("templates_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(780.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(if kind == TemplateKind::Doc { "Wordcraft · modèles" } else { "Deckcraft · modèles" }).font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new(if kind == TemplateKind::Doc { "Partir d'un document solide" } else { "Partir d'une présentation solide" }).font(semibold(21.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 17.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    for (label, k) in [("Documents", TemplateKind::Doc), ("Présentations", TemplateKind::Deck)] {
+                        if pill(ui, t, label, kind == k, true).clicked() {
+                            self.templates_kind = k;
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ghost_button(ui, t, if kind == TemplateKind::Doc { "Page vierge" } else { "Présentation vierge" }, Some(Icon::Plus)).clicked() {
+                            blank = true;
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                ui.label(RichText::new(if kind == TemplateKind::Doc { "Chaque modèle crée un vrai document modifiable, avec sa structure et ses checklists." } else { "Chaque modèle crée une vraie présentation, avec ses diapositives et ses notes." }).font(regular(9.5)).color(t.faint));
+                ui.add_space(8.0);
+                ScrollArea::vertical().id_salt("templates_scroll").max_height(470.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if kind == TemplateKind::Doc {
+                        let templates = doc_templates();
+                        for pair in templates.chunks(2) {
+                            ui.horizontal_top(|ui| {
+                                for (offset, tpl) in pair.iter().enumerate() {
+                                    let idx = (pair.as_ptr() as usize - templates.as_ptr() as usize) / std::mem::size_of::<DocTemplate>() + offset;
+                                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(356.0, 88.0), Sense::click());
+                                    let hovered = resp.hovered();
+                                    ui.painter().rect_filled(rect, CornerRadius::same(12), if hovered { Color32::from_rgb(255, 254, 255) } else { Color32::from_rgba_unmultiplied(255, 253, 255, 210) });
+                                    ui.painter().rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0, if hovered { t.accent.color } else { t.line }), StrokeKind::Inside);
+                                    ui.painter().text(Pos2::new(rect.left() + 22.0, rect.top() + 30.0), Align2::LEFT_CENTER, tpl.emoji, regular(22.0), t.ink);
+                                    ui.painter().text(Pos2::new(rect.left() + 54.0, rect.top() + 26.0), Align2::LEFT_CENTER, tpl.name, semibold(12.5), t.ink);
+                                    ui.painter().text(Pos2::new(rect.left() + 54.0, rect.top() + 47.0), Align2::LEFT_CENTER, truncate(tpl.description, 56), regular(9.3), t.muted);
+                                    ui.painter().text(Pos2::new(rect.left() + 54.0, rect.top() + 66.0), Align2::LEFT_CENTER, "Créer ce document  →", regular(8.8), t.accent.ink);
+                                    if resp.clicked() {
+                                        chosen = Some(idx);
+                                    }
+                                    ui.add_space(8.0);
+                                }
+                            });
+                            ui.add_space(7.0);
+                        }
+                    } else {
+                        let templates = deck_templates();
+                        for (idx, tpl) in templates.iter().enumerate() {
+                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 74.0), Sense::click());
+                            let hovered = resp.hovered();
+                            ui.painter().rect_filled(rect, CornerRadius::same(12), if hovered { Color32::from_rgb(255, 254, 255) } else { Color32::from_rgba_unmultiplied(255, 253, 255, 210) });
+                            ui.painter().rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0, if hovered { t.accent.color } else { t.line }), StrokeKind::Inside);
+                            ui.painter().text(Pos2::new(rect.left() + 22.0, rect.center().y), Align2::LEFT_CENTER, "▣", regular(20.0), t.ink);
+                            ui.painter().text(Pos2::new(rect.left() + 54.0, rect.center().y - 12.0), Align2::LEFT_CENTER, tpl.name, semibold(12.0), t.ink);
+                            ui.painter().text(Pos2::new(rect.left() + 54.0, rect.center().y + 5.0), Align2::LEFT_CENTER, tpl.description, regular(9.3), t.muted);
+                            ui.painter().text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, format!("{} diapositives  →", tpl.slides.len()), regular(9.0), t.accent.ink);
+                            if resp.clicked() {
+                                chosen = Some(idx);
+                            }
+                            ui.add_space(6.0);
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Les modèles n'écrasent jamais un document existant.").font(regular(9.0)).color(t.faint));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ghost_button(ui, t, "Annuler", None).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+        if blank {
+            if kind == TemplateKind::Doc {
+                self.new_page();
+                self.modal = ModalKind::None;
+            } else {
+                self.new_deck();
+                self.modal = ModalKind::None;
+            }
+        }
+        if let Some(idx) = chosen {
+            if kind == TemplateKind::Doc {
+                self.new_page_from_template(idx);
+            } else {
+                self.new_deck_from_template(idx);
+            }
+        }
+    }
+
+    fn gp_links_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        let mut open_after: Option<String> = None;
+        Modal::new(Id::new("gp_links"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(760.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Passerelle").font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Liens avec Gestion Plus").font(semibold(21.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 17.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                ui.label(RichText::new("Une étape du Kanban ou du Gantt peut pointer vers un client, un produit ou un devis de Gestion Plus. Le lien est conservé dans le projet et dans les exports.").font(regular(10.5)).color(t.muted));
+                ui.add_space(8.0);
+                let linked: Vec<Task> = self.ws.tasks.iter().filter(|x| !x.gp.is_empty()).cloned().collect();
+                if linked.is_empty() {
+                    ui.add_space(18.0);
+                    ui.label(RichText::new("Aucun lien pour le moment. Ouvrez une tâche, onglet « Gestion Plus », puis choisissez un client, un produit ou un devis.").font(regular(10.5)).color(t.faint));
+                }
+                ScrollArea::vertical().id_salt("gp_links_scroll").max_height(430.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    for task in linked {
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 54.0), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(rect, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 170));
+                        }
+                        ui.painter().circle_filled(Pos2::new(rect.left() + 15.0, rect.center().y), 4.0, t.status[task.status.order()]);
+                        ui.painter().text(Pos2::new(rect.left() + 28.0, rect.center().y - 9.0), Align2::LEFT_CENTER, truncate(&task.title, 48), semibold(10.5), t.ink);
+                        ui.painter().text(Pos2::new(rect.left() + 28.0, rect.center().y + 8.0), Align2::LEFT_CENTER, truncate(&task.gp.summary(), 88), regular(8.8), t.muted);
+                        if !task.gp.url.trim().is_empty() {
+                            let open = Rect::from_min_size(Pos2::new(rect.right() - 116.0, rect.center().y - 12.0), Vec2::new(106.0, 24.0));
+                            let oresp = ui.interact(open, Id::new(("gp_open", &task.id)), Sense::click());
+                            ui.painter().rect_filled(open, CornerRadius::same(8), t.accent.soft);
+                            ui.painter().text(open.center(), Align2::CENTER_CENTER, "Ouvrir la fiche", regular(8.8), t.accent.ink);
+                            if oresp.clicked() {
+                                ui.ctx().open_url(egui::OpenUrl { url: task.gp.url.clone(), new_tab: true });
+                            }
+                        }
+                        if resp.clicked() {
+                            open_after = Some(task.id.clone());
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Suggestions Gestion Plus :").font(semibold(9.0)).color(t.faint));
+                    for c in GP_CLIENTS.iter().take(3) {
+                        chip(ui, c, t.muted, Color32::from_rgba_unmultiplied(255, 255, 255, 180));
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Le lien vers Gestion Plus est une référence : aucune donnée n'est modifiée de l'autre côté.").font(regular(8.8)).color(t.faint));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Fermer", None).clicked() {
+                            close = true;
+                        }
+                        if !self.ws.gp_url.trim().is_empty() && ghost_button(ui, t, "Ouvrir Gestion Plus", Some(Icon::Link)).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl { url: self.ws.gp_url.clone(), new_tab: true });
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+        if let Some(id) = open_after {
+            self.modal = ModalKind::None;
+            self.open_task(&id);
+        }
+    }
+
+    fn sync_help_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let mut close = false;
+        Modal::new(Id::new("sync_help"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(620.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Installation").font(regular(10.5)).color(t.faint));
+                        ui.label(RichText::new("Local, serveur ou client").font(semibold(21.0)).color(t.ink));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 17.0, false).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                for (title, text) in [
+                    ("Poste local", "Le client et le serveur vivent sur cet ordinateur. C'est le mode par défaut : aucune configuration réseau."),
+                    ("Poste serveur", "Cet ordinateur héberge la base et la partage sur le réseau local. Laissez Projet Plus ouvert, ou lancez l'exécutable avec --headless --port 8749."),
+                    ("Poste client", "Indiquez l'adresse du poste serveur, puis « Tester », « Récupérer » pour ouvrir le projet partagé et « Envoyer » après vos modifications. Le portefeuille local garde ses autres projets."),
+                ] {
+                    ui.label(RichText::new(title).font(semibold(11.5)).color(t.ink));
+                    ui.label(RichText::new(text).font(regular(10.0)).color(t.muted));
+                    ui.add_space(6.0);
+                }
+                ui.add_space(6.0);
+                let server = self.server_status();
+                let state = if server.running { format!("Serveur actif sur {}:{}", server.bind, server.port) } else { "Serveur arrêté sur cet ordinateur.".to_string() };
+                Frame::new().fill(Color32::from_rgba_unmultiplied(255, 255, 255, 140)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, t.line)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(state).font(semibold(10.0)).color(t.ink));
+                    ui.label(RichText::new("Le serveur ne fait que partager le fichier de travail : chaque poste garde sa propre copie, que vous synchronisez quand vous le souhaitez.").font(regular(9.2)).color(t.faint));
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Les sauvegardes restent dans le dossier de données choisi.").font(regular(8.8)).color(t.faint));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, "Fermer", None).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.modal = ModalKind::None;
+        }
+    }
+
+    fn toast_ui(&mut self, ctx: &egui::Context, t: &Theme) {
+        let Some(toast) = &self.toast else { return };
+        if toast.at.elapsed() > Duration::from_millis(3200) {
+            self.toast = None;
+            return;
+        }
+        let text = toast.message.clone();
+        egui::Area::new(Id::new("toast"))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -26.0))
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(252, 250, 255, 248))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::same(10))
+                    .stroke(Stroke::new(1.0, t.line))
+                    .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 26, spread: 0, color: Color32::from_rgba_unmultiplied(70, 58, 100, 35) })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 8.0, ui.cursor().top() + 8.0), 8.0, Icon::Check, Color32::from_rgb(90, 170, 140));
+                            ui.add_space(22.0);
+                            ui.label(RichText::new(text).font(regular(10.5)).color(t.ink));
+                        });
+                    });
+            });
+        ctx.request_repaint_after(Duration::from_millis(300));
+    }
+
+    fn keyboard(&mut self, ctx: &egui::Context) {
+        let typing = ctx.wants_keyboard_input();
+        let (cmd, key_k, key_s, key_z, key_y, key_p, key_n, key_f5, key_esc, key_question, shift, next_project, prev_project) = ctx.input(|i| {
+            (
+                i.modifiers.command,
+                i.key_pressed(egui::Key::K),
+                i.key_pressed(egui::Key::S),
+                i.key_pressed(egui::Key::Z),
+                i.key_pressed(egui::Key::Y),
+                i.key_pressed(egui::Key::P),
+                i.key_pressed(egui::Key::N),
+                i.key_pressed(egui::Key::F5),
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::Questionmark),
+                i.modifiers.shift,
+                i.modifiers.command && i.key_pressed(egui::Key::PageDown),
+                i.modifiers.command && i.key_pressed(egui::Key::PageUp),
+            )
+        });
+        if (next_project || prev_project) && self.projects.len() > 1 && !typing {
+            let n = self.projects.len();
+            let idx = if next_project { (self.active_project + 1) % n } else { (self.active_project + n - 1) % n };
+            self.switch_project(idx);
+            self.go(View::Dashboard);
+            return;
+        }
+        if cmd && key_k {
+            self.palette_query.clear();
+            self.palette_sel = 0;
+            self.modal = ModalKind::Palette;
+            return;
+        }
+        if cmd && key_s {
+            self.save_now();
+            return;
+        }
+        if cmd && key_p {
+            self.export_copy();
+            return;
+        }
+        if cmd && key_n {
+            self.apply_action(MenuAction::NewProject);
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            self.fullscreen_request = Some(!self.is_fullscreen);
+            return;
+        }
+        if cmd && key_z {
+            if shift { self.redo(); } else { self.undo(); }
+            return;
+        }
+        if cmd && key_y {
+            self.redo();
+            return;
+        }
+        if key_esc {
+            if self.deck.presenting {
+                self.deck.presenting = false;
+                self.deck.black = false;
+                return;
+            }
+            if self.modal != ModalKind::None {
+                if self.modal == ModalKind::Task {
+                    self.task_draft = None;
+                }
+                self.modal = ModalKind::None;
+                return;
+            }
+            self.menu_open = None;
+            self.settings_menu_open = false;
+            return;
+        }
+        if key_f5 && self.view == View::Presentation {
+            self.deck.presenting = true;
+            self.deck.slide = 0;
+            return;
+        }
+        if self.deck.presenting {
+            let (right, left, space, b) = ctx.input(|i| {
+                (
+                    i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::PageDown),
+                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::PageUp),
+                    i.key_pressed(egui::Key::Space),
+                    i.key_pressed(egui::Key::B),
+                )
+            });
+            if b {
+                self.deck.black = !self.deck.black;
+            }
+            if let Some(d) = self.ws.decks.iter().find(|d| d.id == self.ws.selected_deck_id) {
+                let n = d.slides.len();
+                if (right || space) && n > 0 {
+                    self.deck.slide = (self.deck.slide + 1).min(n.saturating_sub(1));
+                }
+                if left && n > 0 {
+                    self.deck.slide = self.deck.slide.saturating_sub(1);
+                }
+            }
+            return;
+        }
+        if self.modal == ModalKind::Task {
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
+                self.save_task_draft();
+            }
+            return;
+        }
+        if !typing && !cmd {
+            if key_n {
+                self.new_task(Status::Todo);
+            }
+            if key_question {
+                self.modal = ModalKind::Help;
+            }
+        }
+    }
+
+    fn handle_screenshot(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.screenshot_path.clone() else { return };
+        self.frame_count += 1;
+        ctx.request_repaint();
+        if self.frame_count >= 120 && !self.screenshot_requested {
+            ctx.send_viewport_cmd(ViewportCommand::Screenshot(egui::UserData::default()));
+            self.screenshot_requested = true;
+        }
+        let image = ctx.input(|i| {
+            i.events.iter().find_map(|e| {
+                if let egui::Event::Screenshot { image, .. } = e {
+                    Some(image.clone())
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(img) = image {
+            if self.done_screenshot {
+                return;
+            }
+            let (w, h) = (img.width() as u32, img.height() as u32);
+            let mut data = Vec::with_capacity((w * h * 4) as usize);
+            for p in &img.pixels {
+                data.extend_from_slice(&[p.r(), p.g(), p.b(), p.a()]);
+            }
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match image::save_buffer(&path, &data, w, h, image::ColorType::Rgba8) {
+                Ok(()) => {
+                    self.done_screenshot = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+                Err(e) => {
+                    eprintln!("screenshot failed: {e}");
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                    self.done_screenshot = true;
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.keyboard(ctx);
+        if self.screenshot_path.is_none() {
+            self.poll_watch(ctx);
+            self.poll_sync();
+        }
+        if self.server.is_some() || self.sync_busy || !self.watch_pending.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        if let Some(v) = self.fullscreen_request.take() {
+            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(v));
+            self.is_fullscreen = v;
+        }
+        if self.quit_request {
+            self.quit_request = false;
+            if self.dirty && self.screenshot_path.is_none() {
+                self.commit_active();
+                let _ = save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people);
+            }
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if let Some(due) = self.save_due {
+            if Instant::now() >= due && self.dirty {
+                self.save_now();
+            }
+        }
+        let t = self.theme();
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(Color32::TRANSPARENT))
+            .show(ctx, |ui| {
+                let full = ui.max_rect();
+                paint_background(ui.painter(), full, &t);
+                let pad = 12.0;
+                let title_rect = Rect::from_min_max(
+                    Pos2::new(full.left() + pad, full.top() + 8.0),
+                    Pos2::new(full.right() - pad, full.top() + 66.0),
+                );
+                let body_top = title_rect.bottom() + 8.0;
+                let status_h = 26.0;
+                let body_bottom = full.bottom() - pad;
+                let status_rect = Rect::from_min_max(
+                    Pos2::new(full.left() + pad, body_bottom - status_h),
+                    Pos2::new(full.right() - pad, body_bottom),
+                );
+                let side_w = if self.rail_collapsed { 0.0 } else { 252.0 };
+                let content_left = if self.rail_collapsed { full.left() + pad } else { full.left() + pad + side_w + 10.0 };
+                let content_rect = Rect::from_min_max(
+                    Pos2::new(content_left, body_top),
+                    Pos2::new(full.right() - pad, body_bottom),
+                );
+
+                // titlebar
+                glass_panel(ui.painter(), title_rect, &t, 18, false);
+                let title_inner = title_rect.shrink2(Vec2::new(14.0, 8.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(title_inner), |ui| {
+                    ui.set_clip_rect(ui.clip_rect().intersect(title_inner));
+                    self.titlebar(ui, &t);
+                });
+
+                // sidebar
+                if !self.rail_collapsed {
+                    let side_rect = Rect::from_min_max(
+                        Pos2::new(full.left() + pad, body_top),
+                        Pos2::new(full.left() + pad + side_w, body_bottom),
+                    );
+                    glass_panel(ui.painter(), side_rect, &t, 18, false);
+                    let inner = side_rect.shrink2(Vec2::new(13.0, 13.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                        ui.set_clip_rect(ui.clip_rect().intersect(inner));
+                        self.sidebar(ui, &t);
+                    });
+                }
+
+                // content panel
+                glass_panel(ui.painter(), content_rect, &t, 20, false);
+                let content_inner = content_rect.shrink2(Vec2::new(18.0, 12.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(content_inner), |ui| {
+                    ui.set_clip_rect(ui.clip_rect().intersect(content_inner));
+                    let tabs_rect = Rect::from_min_size(content_inner.min, Vec2::new(content_inner.width(), 38.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(tabs_rect), |ui| {
+                        self.tabstrip(ui, &t);
+                    });
+                    let main_rect = Rect::from_min_max(
+                        Pos2::new(content_inner.left(), tabs_rect.bottom() + 6.0),
+                        Pos2::new(content_inner.right(), content_inner.bottom() - 24.0),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(main_rect), |ui| {
+                        ui.set_clip_rect(ui.clip_rect().intersect(main_rect));
+                        ui.set_max_height(main_rect.height());
+                        ui.set_max_width(main_rect.width());
+                        self.build_content(ui, &t);
+                    });
+                    let status_inner = Rect::from_min_max(
+                        Pos2::new(content_inner.left(), content_inner.bottom() - 20.0),
+                        Pos2::new(content_inner.right(), content_inner.bottom()),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(status_inner), |ui| {
+                        self.statusbar(ui, &t);
+                    });
+                });
+                let _ = status_rect;
+
+                self.menu_popup(ctx, &t);
+                self.deck_present_overlay(ctx, &t);
+                self.modals(ctx, &t);
+                self.toast_ui(ctx, &t);
+            });
+        self.handle_screenshot(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.dirty && self.screenshot_path.is_none() {
+            self.commit_active();
+            let _ = save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ menu types
+
+#[derive(Clone)]
+pub enum MenuAction {
+    NewProject,
+    Save,
+    Export,
+    ExportAll,
+    Import,
+    Reset,
+    NewTask,
+    NewDoc,
+    NewDeck,
+    NewFormula,
+    Templates(TemplateKind),
+    GpLinks,
+    SyncHelp,
+    View(View),
+    ToggleRail,
+    Help,
+    About,
+    Appearance,
+    Install,
+    Undo,
+    Redo,
+    Search,
+    Fullscreen,
+    Quit,
+}
+
+pub enum MenuItem {
+    Separator,
+    Entry { label: String, action: MenuAction, shortcut: Option<&'static str>, danger: bool, disabled: bool, checked: bool, icon: Option<Icon> },
+}
+
+impl MenuItem {
+    fn entry(label: &str, action: MenuAction, shortcut: Option<&'static str>, icon: Icon) -> MenuItem {
+        MenuItem::Entry { label: label.into(), action, shortcut, danger: false, disabled: false, checked: false, icon: Some(icon) }
+    }
+    fn danger(mut self) -> Self {
+        if let MenuItem::Entry { danger, .. } = &mut self {
+            *danger = true;
+        }
+        self
+    }
+    fn disabled(mut self, value: bool) -> Self {
+        if let MenuItem::Entry { disabled, .. } = &mut self {
+            *disabled = value;
+        }
+        self
+    }
+    fn checked(mut self, value: bool) -> Self {
+        if let MenuItem::Entry { checked, .. } = &mut self {
+            *checked = value;
+        }
+        self
+    }
+}
+
+#[derive(Clone)]
+pub enum PaletteAction {
+    View(View),
+    Project(usize),
+    Task(String),
+    Page(String),
+    Deck(String),
+    Action(MenuAction),
+}
+
+// ------------------------------------------------------------------ small widgets
+
+pub(crate) fn parse_hex(s: &str) -> Color32 {
+    let s = s.trim_start_matches('#');
+    if s.len() >= 6 {
+        let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(220);
+        let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(220);
+        let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(230);
+        Color32::from_rgb(r, g, b)
+    } else {
+        Color32::from_rgb(230, 226, 240)
+    }
+}
+
+pub fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn small_text(ui: &mut Ui, t: &Theme, label: &str) -> egui::Response {
+    let font = regular(9.8);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font, t.muted);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 16.0, 24.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(7), Color32::from_rgba_unmultiplied(255, 255, 255, 170));
+    }
+    ui.painter().galley(rect.center() - galley.size() * 0.5, galley, t.muted);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn small_primary(ui: &mut Ui, t: &Theme, label: &str) -> egui::Response {
+    let font = semibold(9.8);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font, t.accent.ink);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 26.0), Sense::click());
+    ui.painter().rect_filled(rect, CornerRadius::same(8), t.accent.soft);
+    ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, t.accent.color), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() * 0.5, galley, t.accent.ink);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn icon_button_resp(ui: &mut Ui, t: &Theme, icon: Icon, size: f32, active: bool) -> (Rect, egui::Response) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size + 14.0), Sense::click());
+    if active || resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), if active { t.accent.soft } else { Color32::from_rgba_unmultiplied(255, 255, 255, 150) });
+    }
+    paint_icon(ui.painter(), rect.center(), size * 0.55, icon, if active { t.accent.ink } else { t.muted });
+    (rect, resp.on_hover_cursor(egui::CursorIcon::PointingHand))
+}
+
+fn project_link(ui: &mut Ui, t: &Theme, name: &str, accent: &str, open: usize, active: bool, icon: &str) -> bool {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());
+    if active || resp.hovered() {
+        let fill = if active { Color32::from_rgba_unmultiplied(255, 255, 255, 205) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 90) };
+        ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
+    }
+    let accent = parse_hex(accent);
+    if active {
+        ui.painter().rect_filled(Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 7.0), Vec2::new(3.0, 18.0)), CornerRadius::same(2), accent);
+    }
+    let badge = Rect::from_center_size(Pos2::new(rect.left() + 17.0, rect.center().y), Vec2::splat(20.0));
+    ui.painter().rect_filled(badge, CornerRadius::same(6), Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 110));
+    ui.painter().text(badge.center(), Align2::CENTER_CENTER, icon, regular(10.0), Color32::from_rgb(70, 62, 88));
+    ui.painter().text(Pos2::new(rect.left() + 33.0, rect.center().y), Align2::LEFT_CENTER, truncate(name, 21), if active { semibold(10.5) } else { regular(10.5) }, t.ink);
+    let text = open.to_string();
+    let galley = ui.painter().layout_no_wrap(text, regular(8.8), t.faint);
+    let count_badge = Rect::from_center_size(Pos2::new(rect.right() - 14.0, rect.center().y), Vec2::new(galley.size().x + 11.0, 17.0));
+    ui.painter().rect_filled(count_badge, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 145));
+    ui.painter().galley(count_badge.center() - galley.size() * 0.5, galley, t.faint);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(format!("{name}\n{open} tâche(s) ouverte(s)"))
+        .clicked()
+}
+
+fn nav_item(ui: &mut Ui, t: &Theme, icon: Icon, label: &str, count: Option<&str>, active: bool) -> bool {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 31.0), Sense::click());
+    if active || resp.hovered() {
+        let fill = if active { Color32::from_rgba_unmultiplied(255, 255, 255, 205) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 95) };
+        ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
+    }
+    if active {
+        ui.painter().rect_filled(Rect::from_min_size(rect.left_top() + Vec2::new(1.0, 7.0), Vec2::new(3.0, 17.0)), CornerRadius::same(2), t.accent.deep);
+    }
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), 9.0, icon, if active { t.accent.ink } else { t.muted });
+    ui.painter().text(Pos2::new(rect.left() + 32.0, rect.center().y), Align2::LEFT_CENTER, label, if active { semibold(11.5) } else { regular(11.5) }, if active { t.ink } else { t.ink });
+    if let Some(c) = count {
+        let text = c.to_string();
+        let galley = ui.painter().layout_no_wrap(text.clone(), regular(9.5), t.faint);
+        let badge = Rect::from_center_size(Pos2::new(rect.right() - 18.0, rect.center().y), Vec2::new(galley.size().x + 13.0, 18.0));
+        ui.painter().rect_filled(badge, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+        ui.painter().galley(badge.center() - galley.size() * 0.5, galley, t.faint);
+    }
+    resp.clicked()
+}
+
+fn section_heading(ui: &mut Ui, t: &Theme, label: &str, plus: bool) -> bool {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+    ui.painter().text(Pos2::new(rect.left() + 6.0, rect.center().y), Align2::LEFT_CENTER, label.to_uppercase(), semibold(8.5), t.faint);
+    if !plus {
+        return false;
+    }
+    let plus_rect = Rect::from_center_size(Pos2::new(rect.right() - 13.0, rect.center().y), Vec2::splat(22.0));
+    let plus_resp = ui
+        .interact(plus_rect, Id::new(("sec_plus_hover", label)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if plus_resp.hovered() {
+        ui.painter().rect_filled(plus_rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 135));
+    }
+    paint_icon(ui.painter(), plus_rect.center(), 7.0, Icon::Plus, if plus_resp.hovered() { t.accent.ink } else { t.faint });
+    plus_resp.clicked()
+}
+
+fn section_heading_click(ui: &mut Ui, t: &Theme, label: &str, open: bool, plus: bool) -> (bool, bool) {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 9.0, rect.center().y), 6.0, if open { Icon::ChevronDown } else { Icon::ChevronRight }, t.faint);
+    ui.painter().text(Pos2::new(rect.left() + 19.0, rect.center().y), Align2::LEFT_CENTER, label.to_uppercase(), semibold(8.5), t.faint);
+    let plus_rect = Rect::from_center_size(Pos2::new(rect.right() - 13.0, rect.center().y), Vec2::splat(22.0));
+    let plus_resp = ui
+        .interact(plus_rect, Id::new(("sec_plus", label)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if plus_resp.hovered() {
+        ui.painter().rect_filled(plus_rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 130));
+    }
+    if plus {
+        paint_icon(ui.painter(), plus_rect.center(), 7.0, Icon::Plus, if plus_resp.hovered() { t.accent.ink } else { t.faint });
+    }
+    (resp.clicked(), plus_resp.clicked())
+}
+
+fn page_link(ui: &mut Ui, t: &Theme, emoji: &str, title: &str, active: bool) -> bool {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 27.0), Sense::click());
+    if active || resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), if active { Color32::from_rgba_unmultiplied(255, 255, 255, 190) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 90) });
+    }
+    ui.painter().text(Pos2::new(rect.left() + 8.0, rect.center().y), Align2::LEFT_CENTER, emoji, regular(11.0), t.ink);
+    ui.painter().text(Pos2::new(rect.left() + 27.0, rect.center().y), Align2::LEFT_CENTER, title, regular(10.5), if active { t.ink } else { t.muted });
+    resp.clicked()
+}
+
+fn deck_link(ui: &mut Ui, t: &Theme, title: &str, n: usize, active: bool) -> bool {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 27.0), Sense::click());
+    if active || resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), if active { Color32::from_rgba_unmultiplied(255, 255, 255, 190) } else { Color32::from_rgba_unmultiplied(255, 255, 255, 90) });
+    }
+    ui.painter().text(Pos2::new(rect.left() + 8.0, rect.center().y), Align2::LEFT_CENTER, "📽️", regular(10.5), t.ink);
+    ui.painter().text(Pos2::new(rect.left() + 27.0, rect.center().y), Align2::LEFT_CENTER, title, regular(10.5), if active { t.ink } else { t.muted });
+    ui.painter().text(Pos2::new(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), regular(8.5), t.faint);
+    resp.clicked()
+}
+
+fn page_add(ui: &mut Ui, t: &Theme, label: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 25.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(7), Color32::from_rgba_unmultiplied(255, 255, 255, 100));
+    }
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 11.0, rect.center().y), 6.5, Icon::Plus, t.faint);
+    ui.painter().text(Pos2::new(rect.left() + 22.0, rect.center().y), Align2::LEFT_CENTER, label, regular(9.5), t.faint);
+    resp.clicked()
+}
+
+fn page_add_icon(ui: &mut Ui, t: &Theme, icon: Icon, label: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 25.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(7), Color32::from_rgba_unmultiplied(255, 255, 255, 100));
+    }
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 11.0, rect.center().y), 6.5, icon, t.faint);
+    ui.painter().text(Pos2::new(rect.left() + 22.0, rect.center().y), Align2::LEFT_CENTER, label, regular(9.5), t.faint);
+    resp.clicked()
+}
+
+fn menu_row(ui: &mut Ui, t: &Theme, label: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(7), Color32::from_rgba_unmultiplied(185, 167, 245, 30));
+    }
+    ui.painter().text(Pos2::new(rect.left() + 8.0, rect.center().y), Align2::LEFT_CENTER, label, regular(10.0), t.ink);
+    resp.clicked()
+}
+
+fn tab_button(ui: &mut Ui, t: &Theme, view: View, active: bool) -> bool {
+    let text = view.label();
+    let font = if active { semibold(11.5) } else { regular(11.5) };
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, if active { t.accent.ink } else { t.muted });
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 38.0, 30.0), Sense::click());
+    if active {
+        ui.painter().rect_filled(rect, CornerRadius::same(10), t.accent.soft);
+        ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, Color32::from_rgba_unmultiplied(t.accent.color.r(), t.accent.color.g(), t.accent.color.b(), 160)), StrokeKind::Inside);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 130));
+    }
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), 8.0, view.icon(), if active { t.accent.ink } else { t.faint });
+    ui.painter().galley(Pos2::new(rect.left() + 28.0, rect.center().y - galley.size().y * 0.5), galley, if active { t.accent.ink } else { t.muted });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+pub(crate) fn form_label(ui: &mut Ui, t: &Theme, label: &str) {
+    ui.label(RichText::new(label).font(semibold(10.5)).color(t.muted));
+}
+
+fn section_title(ui: &mut Ui, t: &Theme, title: &str, sub: &str) {
+    ui.label(RichText::new(title).font(semibold(14.0)).color(t.ink));
+    ui.label(RichText::new(sub).font(regular(10.0)).color(t.faint));
+    ui.add_space(6.0);
+}
+
+fn field(ui: &mut Ui, t: &Theme, label: &str, value: &mut String, multiline: bool) {
+    form_label(ui, t, label);
+    if multiline {
+        ui.add(TextEdit::multiline(value).desired_rows(3).desired_width(f32::INFINITY));
+    } else {
+        ui.add(TextEdit::singleline(value).desired_width(f32::INFINITY));
+    }
+}
+
+fn combo_status(ui: &mut Ui, t: &Theme, value: &mut Status, id: &str) {
+    let _ = t;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(value.label())
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for st in Status::ALL {
+                ui.selectable_value(value, st, st.label());
+            }
+        });
+}
+
+fn combo_priority(ui: &mut Ui, _t: &Theme, value: &mut Priority, id: &str) {
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(value.label())
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for p in Priority::ALL {
+                ui.selectable_value(value, p, p.label());
+            }
+        });
+}
+
+// ------------------------------------------------------------------ main
+
+/// Three visibly different projects so the screenshot shows what the person
+/// asked for: several projects managed side by side. Only used by
+/// `--screenshot`; a normal launch opens the person's own projects.
+fn screenshot_projects() -> Vec<Workspace> {
+    let base = seed_workspace();
+    let mut site = base.clone();
+    site.project_name = "Refonte du site vitrine".into();
+    site.accent = PROJECT_ACCENTS[1].to_string();
+    site.client_name = "Maison Lumen".into();
+    site.reference = "WEB-2026-07".into();
+    site.project_description = "Refondre le site public et la prise de contact, avec un lancement avant les fêtes.".into();
+    for (i, task) in site.tasks.iter_mut().enumerate() {
+        if i % 2 == 0 {
+            task.progress = (task.progress + 26).min(100);
+        }
+        if i % 4 == 0 {
+            task.status = Status::Done;
+            task.progress = 100;
+        }
+    }
+    site.tasks.truncate(11);
+
+    let mut plan = base.clone();
+    plan.project_name = "Plan de reprise commerciale".into();
+    plan.accent = PROJECT_ACCENTS[3].to_string();
+    plan.client_name = "Région Ouest".into();
+    plan.reference = "COM-2026-03".into();
+    plan.project_description = "Relancer l'activité commerciale sur le second semestre et former les équipes terrain.".into();
+    plan.tasks.truncate(7);
+    for (i, task) in plan.tasks.iter_mut().enumerate() {
+        task.progress = (task.progress / 2 + i as i32 * 3).min(100);
+        if i == 0 {
+            task.status = Status::Done;
+            task.progress = 100;
+        }
+    }
+    vec![base, site, plan]
+}
+
+/// Original rule (`main.cjs:84-92`): a second launch brings the first
+/// window back and focuses it instead of opening a second workspace.
+#[cfg(target_os = "windows")]
+fn claim_single_instance() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(attributes: *const core::ffi::c_void, initial_owner: i32, name: *const u16) -> *mut core::ffi::c_void;
+        fn GetLastError() -> u32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class_name: *const u16, window_name: *const u16) -> *mut core::ffi::c_void;
+        fn ShowWindow(window: *mut core::ffi::c_void, command: i32) -> i32;
+        fn SetForegroundWindow(window: *mut core::ffi::c_void) -> i32;
+    }
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const SW_RESTORE: i32 = 9;
+
+    let mut name: Vec<u16> = "Local\\ProjetPlusApercuNatif.SingleInstance".encode_utf16().collect();
+    name.push(0);
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if handle.is_null() {
+        return true; // cannot tell, never block the app
+    }
+    if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+        return true;
+    }
+    let mut title: Vec<u16> = WINDOW_TITLE.encode_utf16().collect();
+    title.push(0);
+    let window = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+    if !window.is_null() {
+        unsafe {
+            ShowWindow(window, SW_RESTORE);
+            SetForegroundWindow(window);
+        }
+    }
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
+fn claim_single_instance() -> bool {
+    true
+}
+
+/// The original startup failure (`main.cjs:128-132`) is a native error box
+/// titled “Projet Plus”, then the app quits. It never opens an empty
+/// workspace over the person's data.
+#[cfg(target_os = "windows")]
+fn show_startup_error(text: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(window: *mut core::ffi::c_void, text: *const u16, caption: *const u16, flags: u32) -> i32;
+    }
+    let mut body: Vec<u16> = text.encode_utf16().collect();
+    body.push(0);
+    let mut caption: Vec<u16> = WINDOW_TITLE.encode_utf16().collect();
+    caption.push(0);
+    unsafe { MessageBoxW(std::ptr::null_mut(), body.as_ptr(), caption.as_ptr(), 0x10) };
+}
+
+#[cfg(not(target_os = "windows"))]
+fn show_startup_error(text: &str) {
+    eprintln!("{WINDOW_TITLE}: {text}");
+}
+
+fn main() -> eframe::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let mut screenshot_path = None;
+    let mut initial_view = View::Dashboard;
+    let mut initial_modal: Option<String> = None;
+    let mut headless = false;
+    let mut server_port: u16 = 8749;
+    let mut server_data = default_data_dir();
+    let mut feed_test: Option<String> = None;
+    let mut install_now = false;
+    let mut uninstall_now = false;
+    let mut quiet = false;
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == "--screenshot" && i + 1 < args.len() {
+            screenshot_path = Some(PathBuf::from(&args[i + 1]));
+            i += 2;
+        } else if args[i] == "--feed-test" && i + 1 < args.len() {
+            feed_test = Some(args[i + 1].clone());
+            i += 2;
+        } else if args[i] == "--modal" && i + 1 < args.len() {
+            initial_modal = Some(args[i + 1].clone());
+            i += 2;
+        } else if args[i] == "--headless" || args[i] == "--serve" {
+            headless = true;
+            i += 1;
+        } else if args[i] == "--port" && i + 1 < args.len() {
+            server_port = args[i + 1].parse().unwrap_or(8749);
+            i += 2;
+        } else if args[i] == "--data" && i + 1 < args.len() {
+            server_data = PathBuf::from(&args[i + 1]);
+            i += 2;
+        // Burn's own switches (`FUN_00411c6d`, 0x411c6d, writes `/uninstall` and
+        // `/uninstall /quiet`) are accepted beside the app's `--` spellings.
+        } else if args[i] == "--install" || args[i] == "/install" {
+            install_now = true;
+            i += 1;
+        } else if args[i] == "--uninstall" || args[i] == "/uninstall" {
+            uninstall_now = true;
+            i += 1;
+        } else if args[i] == "--quiet" || args[i] == "/quiet" {
+            quiet = true;
+            i += 1;
+        } else if args[i] == "--view" && i + 1 < args.len() {
+            initial_view = match args[i + 1].as_str() {
+                "projects" => View::Projects,
+                "kanban" => View::Kanban,
+                "gantt" => View::Gantt,
+                "table" => View::Table,
+                "docs" => View::Docs,
+                "presentation" => View::Presentation,
+                "charts" => View::Charts,
+                "watch" => View::Watch,
+                "crm" => View::Crm,
+                _ => View::Dashboard,
+            };
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+
+    if install_now {
+        match install::install() {
+            Ok(path) => println!("Projet Plus installé : {}", path.display()),
+            Err(e) => {
+                if !quiet {
+                    show_startup_error(&format!("Installation impossible : {e}"));
+                }
+                eprintln!("Installation impossible : {e}");
+            }
+        }
+        return Ok(());
+    }
+
+    if uninstall_now {
+        match install::uninstall() {
+            Ok(()) => println!("Projet Plus retiré de ce poste. Vos projets sont conservés."),
+            Err(e) => {
+                if !quiet {
+                    show_startup_error(&format!("Désinstallation impossible : {e}"));
+                }
+                eprintln!("Désinstallation impossible : {e}");
+            }
+        }
+        return Ok(());
+    }
+
+    if let Some(url) = feed_test {
+        match rss::fetch(&url) {
+            Ok(xml) => match rss::parse(&xml) {
+                Ok(parsed) => {
+                    println!("OK · {} article(s) · chaîne « {} »", parsed.items.len(), parsed.title);
+                    for item in parsed.items.iter().take(3) {
+                        println!("- {} · {}", item.title, item.published);
+                    }
+                }
+                Err(e) => println!("ERREUR · {e}"),
+            },
+            Err(e) => println!("ERREUR · {e}"),
+        }
+        return Ok(());
+    }
+
+    // A corrupt portfolio must never be replaced by the seed on the next
+    // save. Screenshot mode intentionally uses demo projects, so it skips
+    // the person's data.
+    if screenshot_path.is_none() {
+        if let Some(error) = model::startup_data_error() {
+            show_startup_error(&error);
+            return Ok(());
+        }
+    }
+
+    if headless {
+        if !NETWORK_SHARING_AVAILABLE {
+            eprintln!("Le partage réseau est indisponible dans cet aperçu.");
+            return Ok(());
+        }
+        sync::run_headless(server_port, server_data);
+    }
+
+    // One workspace at a time, as in the original: the second launch
+    // restores and focuses the first window.
+    if screenshot_path.is_none() && !claim_single_instance() {
+        return Ok(());
+    }
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1360.0, 900.0])
+        .with_min_inner_size([700.0, 450.0])
+        .with_title(WINDOW_TITLE)
+        .with_transparent(false);
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../build/icon.png")) {
+        viewport = viewport.with_icon(icon);
+    }
+    if screenshot_path.is_some() {
+        viewport = viewport.with_active(false);
+        #[cfg(target_os = "windows")]
+        {
+            viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+        }
+    }
+    let native = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Glow,
+        vsync: true,
+        multisampling: 4,
+        ..Default::default()
+    };
+    let shot = screenshot_path.clone();
+    eframe::run_native(
+        WINDOW_TITLE,
+        native,
+        Box::new(move |cc| Ok(Box::new(App::new(cc, shot.clone(), initial_view, initial_modal.clone())))),
+    )
+}
