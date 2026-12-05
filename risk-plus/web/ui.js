@@ -162,6 +162,7 @@
     });
     const installed = window.RiskPlusAndroid || navigator.standalone || matchMedia("(display-mode: standalone)").matches;
     html += '<div class="sidebar-foot"><div class="local-card"><div class="local-title"><span class="local-dot"></span>Données locales</div><div class="local-sub">Sauvegarde automatique sur cet appareil</div><button class="local-btn" data-action="export-json">Enregistrer une copie</button><button class="local-btn" style="margin-top:5px" data-action="nav" data-page="dossiers">Nouveau diagnostic daté</button>';
+    html += '<button class="local-btn" style="margin-top:5px" data-action="import-json">Ouvrir une copie</button>';
     if (!installed) html += '<button class="local-btn" style="margin-top:5px" data-action="install-app">Installer Risk Plus</button>';
     html += '</div><div class="version">Risk Plus 2.0.5</div></div></aside>';
     return html;
@@ -566,9 +567,9 @@
       body = '<form data-form="new-unit" id="modal-form"><div class="field"><label>Nom de l’unité</label><input class="input" name="name" required placeholder="Ex. : Atelier, boutique, livraison…"></div><div class="grid2"><div class="field"><label>Effectif</label><input class="input" type="number" min="0" name="effectif" value="0"></div><div class="field"><label>Lieux</label><input class="input" name="locations" placeholder="Atelier, chambre froide…"></div></div><div class="field"><label>Activités</label><textarea class="textarea" name="activities" placeholder="Ce qui est réalisé dans cette unité…"></textarea></div></form>';
       foot = '<button class="secondary" data-action="close-modal">Annuler</button><button class="primary" data-action="submit-form" data-form="new-unit">Créer l’unité</button>';
     } else if (m.type === "import") {
-      title = "Importer des données"; sub = "Choisissez un fichier exporté depuis Risk Plus, ou collez son contenu.";
-      body = '<form data-form="import" id="modal-form"><div class="field"><label>Fichier JSON</label><input class="input" type="file" accept=".json,application/json" data-action="import-file"></div><div class="field"><label>Ou contenu JSON</label><textarea class="textarea" name="json" style="min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:11px" placeholder="{ &quot;version&quot;: 1, &quot;dossiers&quot;: [ … ] }"></textarea></div><div class="notice info">' + icon("info", 14) + "<div>L’import remplace les dossiers actuellement ouverts. Exportez d’abord une copie si vous voulez conserver l’état actuel.</div></div></form>";
-      foot = '<button class="secondary" data-action="close-modal">Annuler</button><button class="primary" data-action="submit-form" data-form="import">Importer</button>';
+      title = "Ouvrir une copie"; sub = "Choisissez votre sauvegarde Risk Plus dans Fichiers ou dans Téléchargements.";
+      body = '<form data-form="import" id="modal-form"><div class="field"><label for="risk-copy-file">Fichier de sauvegarde</label><input id="risk-copy-file" class="input" type="file" accept=".json,application/json" data-action="import-file"></div><details><summary>Coller le contenu de la copie</summary><div class="field"><label for="risk-copy-json">Contenu JSON</label><textarea id="risk-copy-json" class="textarea" name="json" style="min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:11px"></textarea></div></details><div class="notice info">' + icon("info", 14) + "<div>La copie remplace les dossiers actuellement ouverts. Enregistrez d’abord une copie si vous souhaitez les conserver.</div></div></form>";
+      foot = '<button class="secondary" data-action="close-modal">Annuler</button><button class="primary" data-action="submit-form" data-form="import">Ouvrir la copie</button>';
     } else if (m.type === "search") {
       title = "Résultats de recherche"; sub = "Dossiers, risques et questions qui correspondent à « " + esc(m.query || "") + " ».";
       const groups = m.groups || [];

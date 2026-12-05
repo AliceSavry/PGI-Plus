@@ -139,7 +139,7 @@
             <small id="dossier-path">Dossier local</small>
           </div>
         </div>
-        <button class="side-button" id="side-backup">Sauvegarder</button>
+        <button class="side-button" id="side-backup">Enregistrer une copie</button>
       </div>
       <div class="nav-resizer" id="nav-resizer" title="Glisser pour élargir le menu"></div>
     </aside>
@@ -149,9 +149,11 @@
         <div class="crumbs" id="crumbs">Accueil</div>
         <div class="context-actions">
           <span class="status-pill" id="sync-state">Données locales</span>
-          <button class="ghost-button" id="download-json">Exporter le dossier</button>
+          <button class="ghost-button" id="download-json">Enregistrer une copie</button>
+          <button class="ghost-button" id="file-open">Ouvrir une copie</button>
         </div>
       </div>
+      <p id="file-restore-status" role="status" style="margin:0 1rem"></p>
       <div id="view" class="view"></div>
     </main>
 
@@ -171,9 +173,18 @@
     <div class="quick-head">Outils</div>
     <button data-quick="payment">Saisir un règlement</button>
     <button data-quick="inventory">Inventaire</button>
-    <button data-quick="backup">Sauvegarder</button>
+    <button data-quick="backup">Enregistrer une copie</button>
   </div>
   <div id="tablet-start" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#f4effa;color:#3b3552;z-index:100;padding:2rem;text-align:center">Ouverture de Gestion Plus…</div>
+  <input id="file-restore-input" type="file" accept=".zip,.json,application/zip,application/json" hidden>
+  <dialog id="file-backup-dialog" aria-labelledby="file-backup-title" style="max-width:min(420px,90vw);border:1px solid #d6c9e6;border-radius:12px;padding:1.25rem;color:#3b3552">
+    <h2 id="file-backup-title">Enregistrer une copie</h2>
+    <p id="file-backup-status" role="status"></p>
+    <button class="primary-button" id="file-backup-share" hidden>Enregistrer dans Fichiers…</button>
+    <a class="secondary-button" id="file-backup-download" hidden>Télécharger la copie</a>
+    <form method="dialog" style="margin-top:.75rem"><button class="ghost-button">Fermer</button></form>
+  </dialog>
+  <script src="./files.js"></script>
   <script src="./start.js"></script>
 </body>
 </html>

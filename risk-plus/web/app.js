@@ -153,9 +153,23 @@
     "close-modal": function () { view.modal = null; render(); },
     "modal-back": function (el, event) { if (event.target === el) { view.modal = null; render(); } },
     save: function () { RP.save(); notify("Diagnostic enregistré", "success"); },
-    "export-json": function () {
-      download("risk-plus-" + fileStamp() + ".json", RP.exportText(), "application/json;charset=utf-8");
-      notify("Copie des données téléchargée");
+    "export-json": async function () {
+      const name = "risk-plus-" + fileStamp() + ".json";
+      const text = RP.exportText();
+      const mime = "application/json";
+      if (!window.RiskPlusAndroid && navigator.canShare) {
+        const share = { files: [new File([text], name, { type: mime })] };
+        if (navigator.canShare(share)) {
+          try {
+            await navigator.share(share);
+            return;
+          } catch (error) {
+            if (error.name === "AbortError") return;
+          }
+        }
+      }
+      download(name, text, mime);
+      notify("Copie envoyée aux téléchargements de l’appareil.");
     },
     "import-json": function () { view.modal = { type: "import" }; render(); },
     "install-app": function () {
@@ -324,8 +338,16 @@
     "import-file": function (el) {
       const file = el.files && el.files[0];
       if (!file) return;
+      const form = el.closest("form");
+      const area = form.elements.json;
+      const submit = document.querySelector('[data-action="submit-form"][data-form="import"]');
       const reader = new FileReader();
-      reader.onload = function () { const area = document.querySelector('#modal-form textarea[name="json"]'); if (area) area.value = String(reader.result || ""); };
+      area.value = "";
+      submit.disabled = true;
+      el.disabled = true;
+      reader.onload = function () { area.value = String(reader.result || ""); };
+      reader.onerror = function () { if (form.isConnected) notify("Ce fichier n’a pas pu être lu.", "warn"); };
+      reader.onloadend = function () { submit.disabled = false; el.disabled = false; };
       reader.readAsText(file);
     },
     "submit-form": function (el) { submit(el.dataset.form); },
@@ -472,7 +494,7 @@
       try {
         RP.importWorkspace(data.json);
         view.modal = null; view.page = "dashboard";
-        notify("Données importées");
+        notify("Copie ouverte et enregistrée sur cet appareil.");
       } catch (error) {
         notify("Import impossible : " + error.message, "warn");
       }

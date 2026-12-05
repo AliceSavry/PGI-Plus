@@ -201,9 +201,9 @@
     o.reviews = Array.isArray(o.reviews) ? o.reviews : [];
     return o;
   }
-  function save() {
+  function save(workspace = state) {
     try {
-      localStorage.setItem(STORAGE, JSON.stringify(state));
+      localStorage.setItem(STORAGE, JSON.stringify(workspace));
       lastSaved = new Date();
       return true;
     } catch (error) {
@@ -215,8 +215,9 @@
   function importWorkspace(text) {
     const parsed = JSON.parse(text);
     if (!parsed || !Array.isArray(parsed.dossiers) || !parsed.dossiers.length) throw new Error("Ce fichier ne contient pas de dossiers Risk Plus.");
-    state = normalizeWorkspace(parsed);
-    save();
+    const restored = normalizeWorkspace(parsed);
+    if (!save(restored)) throw new Error("Le stockage sur cet appareil est indisponible ou plein.");
+    state = restored;
     return state;
   }
   function exportText() { return JSON.stringify(state, null, 1); }

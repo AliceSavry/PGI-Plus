@@ -33,11 +33,20 @@ with zipfile.ZipFile(output / "application.zip", "w", zipfile.ZIP_DEFLATED) as a
     ):
         archive.write(source / name, name)
     archive.write(here / "bridge.py", "bridge.py")
+    archive.write(here / "portable.py", "portable.py")
 
 for name in ("style.css", "gestion-plus-icon.png"):
     shutil.copyfile(source / "web" / name, output / name)
-shutil.copyfile(here / "start.js", output / "start.js")
+for name in ("files.js", "start.js"):
+    shutil.copyfile(here / name, output / name)
 javascript = (source / "web/app.js").read_text(encoding="utf-8")
+javascript = javascript.replace('() => makeBackup()', '() => window.gestionPlusFiles.saveCopy()')
+javascript = javascript.replace('window.location.href = "/api/export/json";', 'window.gestionPlusFiles.saveCopy();')
+javascript = javascript.replace('if (what === "backup") makeBackup();',
+                                'if (what === "backup") window.gestionPlusFiles.saveCopy();')
+javascript = javascript.replace('Créer une sauvegarde locale', 'Enregistrer une copie')
+javascript = javascript.replace('Les données restent dans un dossier portable', 'Enregistrez un fichier pour rouvrir votre dossier sur cet appareil ou sur un autre')
+javascript = javascript.replace('                  <a class="secondary-button" href="/api/export/json">Télécharger le dossier JSON</a>\n', '')
 (output / "app.js").write_text(javascript.replace("/api/", "./api/"), encoding="utf-8")
 
 html = (source / "web/index.html").read_text(encoding="utf-8")
@@ -45,7 +54,21 @@ html = html.replace('href="/style.css"', 'href="./style.css"')
 html = html.replace('href="/gestion-plus-icon.png">', '''href="./gestion-plus-icon.png">
   <link rel="apple-touch-icon" href="./gestion-plus-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">''')
+html = html.replace('id="side-backup">Sauvegarder', 'id="side-backup">Enregistrer une copie')
+html = html.replace('data-quick="backup">Sauvegarder', 'data-quick="backup">Enregistrer une copie')
+html = html.replace('id="download-json">Exporter le dossier</button>', '''id="download-json">Enregistrer une copie</button>
+          <button class="ghost-button" id="file-open">Ouvrir une copie</button>''')
+html = html.replace('<div id="view"', '<p id="file-restore-status" role="status" style="margin:0 1rem"></p>\n      <div id="view"')
 html = html.replace('<script src="/app.js"></script>', '''<div id="tablet-start" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#f4effa;color:#3b3552;z-index:100;padding:2rem;text-align:center">Ouverture de Gestion Plus…</div>
+  <input id="file-restore-input" type="file" accept=".zip,.json,application/zip,application/json" hidden>
+  <dialog id="file-backup-dialog" aria-labelledby="file-backup-title" style="max-width:min(420px,90vw);border:1px solid #d6c9e6;border-radius:12px;padding:1.25rem;color:#3b3552">
+    <h2 id="file-backup-title">Enregistrer une copie</h2>
+    <p id="file-backup-status" role="status"></p>
+    <button class="primary-button" id="file-backup-share" hidden>Enregistrer dans Fichiers…</button>
+    <a class="secondary-button" id="file-backup-download" hidden>Télécharger la copie</a>
+    <form method="dialog" style="margin-top:.75rem"><button class="ghost-button">Fermer</button></form>
+  </dialog>
+  <script src="./files.js"></script>
   <script src="./start.js"></script>''')
 (output / "index.html").write_text(html, encoding="utf-8")
 

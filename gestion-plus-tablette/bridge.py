@@ -7,14 +7,16 @@ from io import BytesIO
 import json
 import os
 from types import SimpleNamespace
+import zipfile
 
 os.environ["GESTION_PLUS_DATA"] = "/gestion-plus-local"
 
 import model
+import portable
 from webapp import WebHandler
 
 
-path = model.data_path()
+path = portable.active_path()
 if os.path.isfile(path):
     dossier = model.Dossier(path=path)
 else:
@@ -46,8 +48,24 @@ class BrowserRequest(WebHandler):
 
 
 def handle(path, method, content_type, body):
+    global dossier
     request = BrowserRequest(path, method, content_type, bytes(body.to_py()))
-    if method not in ("GET", "HEAD", "POST", "PUT", "DELETE"):
+    if path == "/api/dossier/sauvegarde" and method == "GET":
+        try:
+            request._send(200, portable.export_backup(dossier), "application/zip")
+        except (ValueError, OSError) as exc:
+            request._error(400, str(exc))
+    elif path == "/api/dossier/restauration" and method == "POST":
+        try:
+            dossier = portable.restore_backup(dossier, request.rfile.read())
+        except (ValueError, TypeError, KeyError, AttributeError, OSError,
+                RuntimeError, EOFError, zipfile.BadZipFile) as exc:
+            message = (str(exc) if type(exc) is ValueError
+                       else "Ce fichier de sauvegarde n’a pas pu être ouvert.")
+            request._error(400, message)
+        else:
+            request._json(200, {"ok": True})
+    elif method not in ("GET", "HEAD", "POST", "PUT", "DELETE"):
         request._error(405, "Méthode non prise en charge.")
     elif method in ("POST", "PUT", "DELETE") and path.startswith("/api/suite/"):
         request._error(400, "Les liaisons par fichier sont disponibles dans Gestion Plus sur ordinateur.")

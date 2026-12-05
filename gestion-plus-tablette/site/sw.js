@@ -1,8 +1,8 @@
 /* The build inserts the version and the list of application resources. */
 const PREFIX = "pgi-plus-gestion-plus-tablette-";
-const CACHE = PREFIX + "1.1.8";
+const CACHE = PREFIX + "1.1.8-copies";
 const SCOPE = self.registration.scope;
-const FILES = new Set(["app.js", "application.zip", "gestion-plus-icon.png", "index.html", "manifest.webmanifest", "runtime/LICENSE", "runtime/libopenssl-1.1.1w.zip", "runtime/pyodide-lock.json", "runtime/pyodide.asm.js", "runtime/pyodide.asm.wasm", "runtime/pyodide.js", "runtime/python_stdlib.zip", "runtime/ssl-1.0.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl", "start.js", "style.css"].map((file) => new URL(file, SCOPE).href));
+const FILES = new Set(["app.js", "application.zip", "files.js", "gestion-plus-icon.png", "index.html", "manifest.webmanifest", "runtime/LICENSE", "runtime/libopenssl-1.1.1w.zip", "runtime/pyodide-lock.json", "runtime/pyodide.asm.js", "runtime/pyodide.asm.wasm", "runtime/pyodide.js", "runtime/python_stdlib.zip", "runtime/ssl-1.0.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl", "start.js", "style.css"].map((file) => new URL(file, SCOPE).href));
 const INDEX = new URL("index.html", SCOPE).href;
 const API_URL = new URL("api/", SCOPE).href;
 const RUNTIME = new URL("runtime/", SCOPE).href;
@@ -66,7 +66,14 @@ async function respond(request, clientId) {
     const path = "/api/" + request.url.slice(API_URL.length).split("?", 1)[0] + url.search;
     const input = new Uint8Array(await request.arrayBuffer());
     const payload = JSON.parse(handle(path, request.method, request.headers.get("Content-Type") || "", input));
-    if (writing && payload.status < 400) await syncData(py, false);
+    if (writing && payload.status < 400) {
+      try {
+        await syncData(py, false);
+      } catch (error) {
+        runtime = undefined;
+        throw error;
+      }
+    }
     const body = request.method === "HEAD" || [204, 304].includes(payload.status)
       ? null : Uint8Array.from(atob(payload.body), (char) => char.charCodeAt(0));
     return new Response(body, { status: payload.status, headers: payload.headers });

@@ -165,7 +165,7 @@ export function AppChrome({
           setNewProjectOpen(true);
         },
       },
-      { label: "Ouvrir un projet…", icon: "download", onClick: onOpenProject },
+      { label: process.env.NEXT_PUBLIC_PROJET_PLUS_BASE ? "Ouvrir une copie…" : "Ouvrir un projet…", icon: "download", onClick: onOpenProject },
       { separator: true },
       {
         label: "Importer depuis Notion, Word, PDF…",
@@ -174,7 +174,7 @@ export function AppChrome({
       },
       { separator: true },
       { label: "Enregistrer", icon: "check", shortcut: "Ctrl S", onClick: onSave },
-      { label: "Exporter une copie", icon: "download", onClick: onExport },
+      { label: process.env.NEXT_PUBLIC_PROJET_PLUS_BASE ? "Enregistrer une copie" : "Exporter une copie", icon: "download", onClick: onExport },
       { label: "Imprimer / PDF", icon: "doc", shortcut: "Ctrl P", onClick: onPrint },
       { separator: true },
       {

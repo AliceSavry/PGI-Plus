@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "pgi-plus-risk-plus-web-";
-const CACHE = CACHE_PREFIX + "2.0.5";
+const CACHE = CACHE_PREFIX + "2.0.5-copies";
 const INDEX = new URL("index.html", self.registration.scope).href;
 const ASSETS = new Set([
   INDEX, "styles.css", "data.js", "core.js", "ui.js", "app.js",

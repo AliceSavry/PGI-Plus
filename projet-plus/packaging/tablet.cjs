@@ -36,7 +36,7 @@ async function build() {
     .map((entry) => path.relative(output, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/'));
   const source = `
 const PREFIX = 'pgi-plus-projet-plus-tablette-';
-const CACHE = PREFIX + ${JSON.stringify(version)};
+const CACHE = PREFIX + ${JSON.stringify(`${version}-copies`)};
 const scope = self.registration.scope;
 const FILES = new Set(${JSON.stringify(files.sort())}.map(path => new URL(path, scope).href));
 const INDEX = new URL('espace/index.html', scope).href;

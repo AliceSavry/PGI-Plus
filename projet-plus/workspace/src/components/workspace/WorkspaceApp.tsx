@@ -335,6 +335,15 @@ export function WorkspaceApp() {
       reader.onload = () => {
         try {
           const next = normalizeWorkspaceState(JSON.parse(String(reader.result)));
+          if (process.env.NEXT_PUBLIC_PROJET_PLUS_BASE && !window.confirm(
+            `Ouvrir « ${next.projectName} » et remplacer le projet actif ? Pour conserver le projet actuel, enregistrez-en une copie avant de continuer.`,
+          )) return;
+          try {
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            notify("Le stockage sur cet appareil est indisponible ou plein.");
+            return;
+          }
           dataRef.current = next;
           setDataState(next);
           undoStack.current = [];
@@ -353,7 +362,7 @@ export function WorkspaceApp() {
     [notify],
   );
 
-  const exportProject = useCallback(() => {
+  const exportProject = useCallback(async () => {
     const project = dataRef.current;
     const slug =
       project.projectName
@@ -362,16 +371,27 @@ export function WorkspaceApp() {
         .replace(/[\u0300-\u036f]/g, "")
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/(^-|-$)/g, "") || "projet";
-    const blob = new Blob([JSON.stringify(project, null, 2)], {
-      type: "application/json;charset=utf-8",
+    const file = new File([JSON.stringify(project, null, 2)], `${slug}.projetplus.json`, {
+      type: "application/json",
     });
-    const url = URL.createObjectURL(blob);
+    const share = { files: [file] };
+    if (process.env.NEXT_PUBLIC_PROJET_PLUS_BASE && navigator.canShare?.(share)) {
+      try {
+        await navigator.share(share);
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    const url = URL.createObjectURL(file);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `${slug}.projetplus.json`;
+    anchor.download = file.name;
+    document.body.appendChild(anchor);
     anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify("Une copie du projet a été exportée.");
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    notify("Copie envoyée aux téléchargements de l’appareil.");
   }, [notify]);
 
   const resetWorkspace = useCallback(() => {

@@ -66,7 +66,14 @@ async function respond(request, clientId) {
     const path = "/api/" + request.url.slice(API_URL.length).split("?", 1)[0] + url.search;
     const input = new Uint8Array(await request.arrayBuffer());
     const payload = JSON.parse(handle(path, request.method, request.headers.get("Content-Type") || "", input));
-    if (writing && payload.status < 400) await syncData(py, false);
+    if (writing && payload.status < 400) {
+      try {
+        await syncData(py, false);
+      } catch (error) {
+        runtime = undefined;
+        throw error;
+      }
+    }
     const body = request.method === "HEAD" || [204, 304].includes(payload.status)
       ? null : Uint8Array.from(atob(payload.body), (char) => char.charCodeAt(0));
     return new Response(body, { status: payload.status, headers: payload.headers });

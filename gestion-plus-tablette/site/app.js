@@ -469,9 +469,9 @@
     $("#refresh").addEventListener("click", () => refreshAll());
     $("#new-sale").addEventListener("click", () => openNewDocument("sale", 1));
     $("#open-settings").addEventListener("click", () => navigate("settings"));
-    $("#side-backup").addEventListener("click", () => makeBackup());
+    $("#side-backup").addEventListener("click", () => window.gestionPlusFiles.saveCopy());
     $("#download-json").addEventListener("click", () => {
-      window.location.href = "./api/export/json";
+      window.gestionPlusFiles.saveCopy();
     });
     $("#quick-menu").addEventListener("click", (event) => {
       event.stopPropagation();
@@ -496,7 +496,7 @@
         else if (what === "item") openItemForm(null);
         else if (what === "payment") navigate("commitments");
         else if (what === "inventory") openInventoryForm();
-        else if (what === "backup") makeBackup();
+        else if (what === "backup") window.gestionPlusFiles.saveCopy();
       });
     });
     const search = $("#global-search");
@@ -3103,12 +3103,11 @@
       } else {
         $("#settings-content").innerHTML = `
           <div class="settings-grid">
-            <div class="card"><div class="card-head"><div><h2>Sauvegarde et exports</h2><p>Les données restent dans un dossier portable</p></div></div>
+            <div class="card"><div class="card-head"><div><h2>Sauvegarde et exports</h2><p>Enregistrez un fichier pour rouvrir votre dossier sur cet appareil ou sur un autre</p></div></div>
               <div class="card-body">
                 <div class="data-actions">
-                  <button class="secondary-button" id="settings-backup">Créer une sauvegarde locale</button>
+                  <button class="secondary-button" id="settings-backup">Enregistrer une copie</button>
                   <button class="secondary-button" id="csv-all">Exporter toutes les bases (Excel)</button>
-                  <a class="secondary-button" href="./api/export/json">Télécharger le dossier JSON</a>
                   <button class="secondary-button" id="csv-partners">Exporter les tiers (Excel)</button>
                   <button class="secondary-button" id="csv-items">Exporter les articles (Excel)</button>
                   <button class="secondary-button" id="csv-docs">Exporter les pièces (Excel)</button>
@@ -3140,7 +3139,7 @@
               </div></div>
             </aside>
           </div>`;
-        $("#settings-backup").addEventListener("click", () => makeBackup());
+        $("#settings-backup").addEventListener("click", () => window.gestionPlusFiles.saveCopy());
         $("#csv-partners").addEventListener("click", () => { window.location.href = "./api/export/xlsx?table=partners"; });
         $("#csv-items").addEventListener("click", () => { window.location.href = "./api/export/xlsx?table=items"; });
         $("#csv-docs").addEventListener("click", () => { window.location.href = "./api/export/xlsx?table=documents"; });
