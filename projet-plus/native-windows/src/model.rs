@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,12 +34,31 @@ impl Status {
             Status::Done => "Terminé",
         }
     }
+    /// The original's four fixed labels, used until a dossier renames a column
+    /// (the requested Kanban extension). The status key never changes.
+    pub fn default_names() -> [String; 4] {
+        [
+            "Idées".to_string(),
+            "À faire".to_string(),
+            "En cours".to_string(),
+            "Terminé".to_string(),
+        ]
+    }
     pub fn from_key(s: &str) -> Status {
         match s {
             "backlog" => Status::Backlog,
             "doing" => Status::Doing,
             "done" => Status::Done,
             _ => Status::Todo,
+        }
+    }
+    pub fn from_key_opt(s: &str) -> Option<Status> {
+        match s {
+            "backlog" => Some(Status::Backlog),
+            "todo" => Some(Status::Todo),
+            "doing" => Some(Status::Doing),
+            "done" => Some(Status::Done),
+            _ => None,
         }
     }
     pub fn order(self) -> usize {
@@ -178,6 +198,10 @@ pub struct Task {
     pub product_id: String,
     pub quote_id: String,
     pub updated_at: i64,
+    /// Nested step: empty for a root step (a milestone on the timeline),
+    /// otherwise the id of the step this one belongs to. The original has a
+    /// flat task list; this field is the requested extension.
+    pub parent: String,
 }
 
 impl Task {
@@ -201,10 +225,26 @@ impl Task {
             product_id: String::new(),
             quote_id: String::new(),
             updated_at: now_ms(),
+            parent: String::new(),
         }
     }
     pub fn duration(&self) -> i64 {
         (parse_date(&self.end) - parse_date(&self.start) + 1).max(0)
+    }
+    /// A new phase below `parent`. It starts as Todo, with the parent's owner,
+    /// tag and priority, and short dates clamped inside the parent; budgets
+    /// stay 0 because the milestone carries the project budget (requested
+    /// nested-step defaults).
+    pub fn subtask_of(parent: &Task) -> Task {
+        let mut t = Task::new(Status::Todo);
+        t.parent = parent.id.clone();
+        t.assignee = parent.assignee.clone();
+        t.tag = parent.tag.clone();
+        t.priority = parent.priority;
+        t.start = parent.start.clone();
+        let short_end = add_days(&parent.start, 2);
+        t.end = if short_end.as_str() > parent.end.as_str() { parent.end.clone() } else { short_end };
+        t
     }
 }
 
@@ -343,6 +383,9 @@ pub struct CrmQuote {
     pub id: String,
     pub number: String,
     pub client_id: String,
+    /// Project this quote belongs to (rebuild addition). Empty for a quote
+    /// that was not created for a particular project.
+    pub project_id: String,
     pub title: String,
     pub status: QuoteStatus,
     pub date: String,
@@ -368,6 +411,350 @@ impl Default for QuoteStatus {
 pub fn next_quote_number(existing: usize) -> String {
     format!("GP-2026-{:03}", 44 + existing)
 }
+
+// --- facturation par tranches -------------------------------------------------
+//
+// The original workspace has a client/product/quote CRM but no invoice module
+// at all (a search of resources/workspace returns 0 occurrences of "facture",
+// "tranche" or "Gestion Plus"). The person asked for milestone billing as an
+// extension, so the rules below are the rebuild's own design; the quote total
+// they build on is the original `qty * price * (1 - discount / 100)`.
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrancheTrigger {
+    Progress,
+    Date,
+    Manual,
+}
+
+impl TrancheTrigger {
+    pub const ALL: [TrancheTrigger; 3] = [TrancheTrigger::Progress, TrancheTrigger::Date, TrancheTrigger::Manual];
+    pub fn key(self) -> &'static str {
+        match self {
+            TrancheTrigger::Progress => "progress",
+            TrancheTrigger::Date => "date",
+            TrancheTrigger::Manual => "manual",
+        }
+    }
+    pub fn from_key(s: &str) -> TrancheTrigger {
+        match s {
+            "date" => TrancheTrigger::Date,
+            "manual" => TrancheTrigger::Manual,
+            _ => TrancheTrigger::Progress,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            TrancheTrigger::Progress => "Avancement",
+            TrancheTrigger::Date => "Date",
+            TrancheTrigger::Manual => "Manuel",
+        }
+    }
+}
+
+/// One payment stage of a project. `percent` and `amount_fixed` are
+/// exclusive: a percentage is evaluated against the contract base, a fixed
+/// amount is billed as-is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tranche {
+    pub id: String,
+    pub label: String,
+    pub percent: f64,
+    pub amount_fixed: f64,
+    pub trigger: TrancheTrigger,
+    pub threshold: i32,
+    pub due_date: String,
+    /// The person can release a stage before its trigger is reached.
+    pub released: bool,
+    /// Invoice created from this stage, in the shared Gestion Plus ledger.
+    pub invoice_id: String,
+}
+
+impl Tranche {
+    pub fn new(label: &str, percent: f64) -> Tranche {
+        Tranche {
+            id: new_id("tr"),
+            label: label.into(),
+            percent: percent.max(0.0),
+            amount_fixed: 0.0,
+            trigger: TrancheTrigger::Progress,
+            threshold: 0,
+            due_date: String::new(),
+            released: false,
+            invoice_id: String::new(),
+        }
+    }
+    pub fn amount(&self, base: f64) -> f64 {
+        if self.percent > 0.0 {
+            base * self.percent / 100.0
+        } else {
+            self.amount_fixed
+        }
+    }
+    pub fn mode_label(&self) -> String {
+        if self.percent > 0.0 {
+            format!("{} %", trim_num(self.percent))
+        } else {
+            format_money(self.amount_fixed.round() as i64)
+        }
+    }
+    pub fn trigger_label(&self) -> String {
+        match self.trigger {
+            TrancheTrigger::Progress => {
+                if self.threshold <= 0 {
+                    "Dès le démarrage du projet".into()
+                } else {
+                    format!("Dès {} % d'avancement", self.threshold.clamp(0, 100))
+                }
+            }
+            TrancheTrigger::Date => {
+                if self.due_date.trim().is_empty() {
+                    "À une date (non fixée)".into()
+                } else {
+                    format!("Le {}", fmt_short(&self.due_date))
+                }
+            }
+            TrancheTrigger::Manual => "Libérée à la main".into(),
+        }
+    }
+}
+
+/// Numbers without a trailing `.0`, for percentages and inline labels.
+pub fn trim_num(v: f64) -> String {
+    if (v - v.round()).abs() < 0.0001 {
+        format!("{}", v.round() as i64)
+    } else {
+        format!("{v:.2}").trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrancheStatus {
+    Planned,
+    Ready,
+    Invoiced,
+    Paid,
+}
+
+impl TrancheStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            TrancheStatus::Planned => "Planifiée",
+            TrancheStatus::Ready => "À facturer",
+            TrancheStatus::Invoiced => "Facturée",
+            TrancheStatus::Paid => "Payée",
+        }
+    }
+    pub fn color(self) -> &'static str {
+        match self {
+            TrancheStatus::Planned => "#6F7F91",
+            TrancheStatus::Ready => "#B5732C",
+            TrancheStatus::Invoiced => "#3E6BB5",
+            TrancheStatus::Paid => "#1B9A68",
+        }
+    }
+    pub fn soft(self) -> &'static str {
+        match self {
+            TrancheStatus::Planned => "#EDF2F7",
+            TrancheStatus::Ready => "#FFF1E2",
+            TrancheStatus::Invoiced => "#EAF1FF",
+            TrancheStatus::Paid => "#E7F7F0",
+        }
+    }
+}
+
+/// A stage is billable when its trigger is reached (or it was released), then
+/// follows the invoice's own state. `Progress` compares the project indicator
+/// `Workspace::progress()` (round(mean of the root steps)).
+pub fn tranche_status(t: &Tranche, progress: i32, invoice: Option<&CrmInvoice>, today: &str) -> TrancheStatus {
+    if let Some(inv) = invoice {
+        return if inv.paid { TrancheStatus::Paid } else { TrancheStatus::Invoiced };
+    }
+    if t.released {
+        return TrancheStatus::Ready;
+    }
+    let reached = match t.trigger {
+        TrancheTrigger::Progress => progress >= t.threshold.clamp(0, 100),
+        TrancheTrigger::Date => !t.due_date.trim().is_empty() && t.due_date.as_str() <= today,
+        TrancheTrigger::Manual => false,
+    };
+    if reached {
+        TrancheStatus::Ready
+    } else {
+        TrancheStatus::Planned
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InvoiceStatus {
+    Issued,
+    Paid,
+}
+
+impl InvoiceStatus {
+    pub fn key(self) -> &'static str {
+        match self {
+            InvoiceStatus::Issued => "emise",
+            InvoiceStatus::Paid => "payee",
+        }
+    }
+    pub fn from_key(s: &str) -> InvoiceStatus {
+        if s == "payee" {
+            InvoiceStatus::Paid
+        } else {
+            InvoiceStatus::Issued
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            InvoiceStatus::Issued => "Émise",
+            InvoiceStatus::Paid => "Encaissée",
+        }
+    }
+    pub fn color(self) -> &'static str {
+        match self {
+            InvoiceStatus::Issued => "#3E6BB5",
+            InvoiceStatus::Paid => "#1B9A68",
+        }
+    }
+    pub fn soft(self) -> &'static str {
+        match self {
+            InvoiceStatus::Issued => "#EAF1FF",
+            InvoiceStatus::Paid => "#E7F7F0",
+        }
+    }
+}
+
+/// An invoice in the shared Gestion Plus ledger. It keeps the project name as a
+/// snapshot, so renaming or deleting the project never rewrites accounting.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CrmInvoice {
+    pub id: String,
+    pub number: String,
+    pub client_id: String,
+    pub project_id: String,
+    pub project_name: String,
+    pub tranche_id: String,
+    pub label: String,
+    pub amount: f64,
+    pub date: String,
+    pub due_date: String,
+    pub paid: bool,
+    pub notes: String,
+}
+
+impl CrmInvoice {
+    pub fn status(&self) -> InvoiceStatus {
+        if self.paid {
+            InvoiceStatus::Paid
+        } else {
+            InvoiceStatus::Issued
+        }
+    }
+}
+
+/// One shared database for Projet Plus and Gestion Plus: the same client
+/// directory feeds project links, quotes and invoices. This is the person's
+/// explicit request, not a feature of the original (which keeps clients and
+/// quotes inside each workspace).
+#[derive(Clone, Debug, Default)]
+pub struct GestionDb {
+    pub clients: Vec<CrmClient>,
+    pub products: Vec<CrmProduct>,
+    pub quotes: Vec<CrmQuote>,
+    pub invoices: Vec<CrmInvoice>,
+    /// Last invoice sequence used. Kept separately from the invoice list so a
+    /// deleted number is never handed out again.
+    pub invoice_seq: u32,
+}
+
+impl GestionDb {
+    pub fn seed() -> GestionDb {
+        GestionDb {
+            clients: seed_crm_clients(),
+            products: seed_crm_products(),
+            quotes: seed_crm_quotes(),
+            invoices: seed_crm_invoices(),
+            invoice_seq: 1,
+        }
+    }
+    pub fn client(&self, id: &str) -> Option<&CrmClient> {
+        self.clients.iter().find(|c| c.id == id)
+    }
+    pub fn product(&self, id: &str) -> Option<&CrmProduct> {
+        self.products.iter().find(|p| p.id == id)
+    }
+    pub fn quote(&self, id: &str) -> Option<&CrmQuote> {
+        self.quotes.iter().find(|q| q.id == id)
+    }
+    pub fn invoice(&self, id: &str) -> Option<&CrmInvoice> {
+        self.invoices.iter().find(|i| i.id == id)
+    }
+    pub fn client_name(&self, id: &str) -> String {
+        self.client(id).map(|c| c.name.clone()).unwrap_or_else(|| "Client supprimé".into())
+    }
+    pub fn accepted_revenue(&self) -> f64 {
+        self.quotes.iter().filter(|q| q.status == QuoteStatus::Accepted).map(CrmQuote::total).sum()
+    }
+    pub fn pipeline(&self) -> f64 {
+        self.quotes
+            .iter()
+            .filter(|q| q.status == QuoteStatus::Sent || q.status == QuoteStatus::Draft)
+            .map(CrmQuote::total)
+            .sum()
+    }
+    pub fn pending(&self) -> usize {
+        self.quotes.iter().filter(|q| q.status == QuoteStatus::Sent).count()
+    }
+    pub fn quotes_for_client(&self, id: &str) -> usize {
+        self.quotes.iter().filter(|q| q.client_id == id).count()
+    }
+    pub fn revenue_for_client(&self, id: &str) -> f64 {
+        self.quotes
+            .iter()
+            .filter(|q| q.client_id == id && q.status == QuoteStatus::Accepted)
+            .map(CrmQuote::total)
+            .sum()
+    }
+    pub fn next_quote_number(&self) -> String {
+        next_quote_number(self.quotes.len())
+    }
+    /// `FAC-2026-001`, then the persisted last sequence + 1. The sequence is
+    /// stored beside the invoices, so deleting the highest number cannot make
+    /// the next invoice reuse it.
+    pub fn next_invoice_number(&self) -> String {
+        let max_existing = self
+            .invoices
+            .iter()
+            .filter_map(|i| i.number.rsplit('-').next().and_then(|n| n.parse::<u32>().ok()))
+            .max()
+            .unwrap_or(0);
+        let last = self.invoice_seq.max(max_existing);
+        format!("FAC-2026-{:03}", last + 1)
+    }
+    /// Allocate the next number and advance the stored sequence.
+    pub fn take_invoice_number(&mut self) -> String {
+        let number = self.next_invoice_number();
+        self.invoice_seq = number.rsplit('-').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(self.invoice_seq + 1);
+        number
+    }
+    pub fn invoiced_total(&self) -> f64 {
+        self.invoices.iter().map(|i| i.amount).sum()
+    }
+    pub fn paid_total(&self) -> f64 {
+        self.invoices.iter().filter(|i| i.paid).map(|i| i.amount).sum()
+    }
+    pub fn outstanding_total(&self) -> f64 {
+        self.invoices.iter().filter(|i| !i.paid).map(|i| i.amount).sum()
+    }
+    pub fn invoices_for_project(&self, project_id: &str) -> Vec<&CrmInvoice> {
+        self.invoices.iter().filter(|i| i.project_id == project_id).collect()
+    }
+    pub fn invoices_for_client(&self, client_id: &str) -> usize {
+        self.invoices.iter().filter(|i| i.client_id == client_id).count()
+    }
+}
+
 
 // --- veille & curation ---------------------------------------------------------
 
@@ -479,6 +866,50 @@ pub struct Page {
     pub body: String,
 }
 
+/// One PDF imported into the dossier's PDFCraft workspace. The file itself is
+/// read once and never modified; only its title and extracted page text are
+/// stored in the project database, so a moved or deleted source file does not
+/// make the dossier unreadable.
+#[derive(Clone, Debug, Default)]
+pub struct PdfDoc {
+    pub id: String,
+    pub title: String,
+    pub file_name: String,
+    pub path: String,
+    pub imported_at: i64,
+    pub bytes: usize,
+    pub note: String,
+    pub pages: Vec<crate::pdf::PdfPage>,
+}
+
+impl PdfDoc {
+    pub fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+    pub fn character_count(&self) -> usize {
+        self.pages.iter().map(|p| p.text.chars().count()).sum()
+    }
+    pub fn empty_page_count(&self) -> usize {
+        self.pages.iter().filter(|p| p.text.trim().is_empty()).count()
+    }
+    pub fn from_extracted(path: &std::path::Path, extracted: crate::pdf::ExtractedPdf) -> PdfDoc {
+        let file_name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| extracted.title.clone());
+        PdfDoc {
+            id: new_id("pdf"),
+            title: extracted.title,
+            file_name,
+            path: path.to_string_lossy().to_string(),
+            imported_at: now_ms(),
+            bytes: extracted.bytes,
+            note: extracted.warnings.join(" "),
+            pages: extracted.pages,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Slide {
     pub id: String,
@@ -564,10 +995,16 @@ pub fn project_accent(index: usize) -> String {
 
 #[derive(Clone, Debug)]
 pub struct Workspace {
+    /// Stable identity used by shared invoices. A project can be renamed
+    /// without breaking its accounting history.
+    pub id: String,
     pub project_name: String,
     pub accent: String,
     pub project_description: String,
     pub manager_id: String,
+    /// Linked client from the shared Gestion Plus directory, and its name kept
+    /// in step for the portfolio and the header chips.
+    pub client_id: String,
     pub client_name: String,
     pub reference: String,
     pub gp_url: String,
@@ -583,14 +1020,198 @@ pub struct Workspace {
     pub selected_feed_id: String,
     pub gridbooks: Vec<crate::grid::GridBook>,
     pub selected_grid_id: String,
-    pub clients: Vec<CrmClient>,
-    pub products: Vec<CrmProduct>,
-    pub quotes: Vec<CrmQuote>,
+    /// Quote that fixes the contractual base of the billing schedule.
+    pub billing_quote_id: String,
+    pub tranches: Vec<Tranche>,
+    /// Kanban column names, in `Status::ALL` order. The four status keys stay
+    /// fixed; only the visible names are renamed by clicking a column heading.
+    pub status_names: [String; 4],
+    /// PDFs read by the PDFCraft workspace of this dossier.
+    pub pdfs: Vec<PdfDoc>,
+    pub selected_pdf_id: String,
 }
 
 impl Workspace {
     pub fn task(&self, id: &str) -> Option<&Task> {
         self.tasks.iter().find(|t| t.id == id)
+    }
+
+    // --- requested Kanban rename -------------------------------------------
+    // The original has four fixed labels in one constant (chunk 0x5218). The
+    // rebuild keeps the same status keys and lets a dossier rename the visible
+    // column; renaming never rewrites a task's status.
+
+    pub fn status_name(&self, st: Status) -> &str {
+        let name = self.status_names.get(st.order()).map(String::as_str).unwrap_or("");
+        if name.trim().is_empty() {
+            st.label()
+        } else {
+            name
+        }
+    }
+
+    pub fn rename_status(&mut self, st: Status, name: &str) -> Result<(), String> {
+        let cleaned = self.validate_status_name(st, name)?;
+        self.status_names[st.order()] = cleaned;
+        Ok(())
+    }
+
+    /// Check a column name without changing anything; returns the trimmed name.
+    pub fn validate_status_name(&self, st: Status, name: &str) -> Result<String, String> {
+        let cleaned = name.trim();
+        if cleaned.is_empty() {
+            return Err("Le nom d'une catégorie ne peut pas être vide.".into());
+        }
+        if cleaned.chars().count() > 24 {
+            return Err("Le nom d'une catégorie est limité à 24 caractères.".into());
+        }
+        if Status::ALL
+            .iter()
+            .any(|other| *other != st && self.status_name(*other).eq_ignore_ascii_case(cleaned))
+        {
+            return Err("Une autre catégorie porte déjà ce nom.".into());
+        }
+        Ok(cleaned.to_string())
+    }
+
+    pub fn pdf(&self, id: &str) -> Option<&PdfDoc> {
+        self.pdfs.iter().find(|p| p.id == id)
+    }
+    pub fn pdf_mut(&mut self, id: &str) -> Option<&mut PdfDoc> {
+        self.pdfs.iter_mut().find(|p| p.id == id)
+    }
+
+    /// Contractual base: the linked quote's total when there is one, otherwise
+    /// the sum of the root-step budgets. Documented in MECHANICS.md.
+    pub fn billing_base(&self, quote: Option<&CrmQuote>) -> f64 {
+        match quote {
+            Some(q) if q.total() > 0.0 => q.total(),
+            _ => self.total_budget() as f64,
+        }
+    }
+    pub fn tranche_status(&self, t: &Tranche, db: &GestionDb) -> TrancheStatus {
+        tranche_status(t, self.progress(), db.invoice(&t.invoice_id), &today_str())
+    }
+    pub fn tranche_amount(&self, t: &Tranche, quote: Option<&CrmQuote>) -> f64 {
+        t.amount(self.billing_base(quote))
+    }
+    pub fn planned_tranche_total(&self, quote: Option<&CrmQuote>) -> f64 {
+        self.tranches.iter().map(|t| t.amount(self.billing_base(quote))).sum()
+    }
+    pub fn planned_percent(&self) -> f64 {
+        self.tranches.iter().filter(|t| t.percent > 0.0).map(|t| t.percent).sum()
+    }
+    pub fn invoiced_for_project(&self, db: &GestionDb) -> f64 {
+        db.invoices_for_project(&self.id).iter().map(|i| i.amount).sum()
+    }
+    pub fn paid_for_project(&self, db: &GestionDb) -> f64 {
+        db.invoices_for_project(&self.id).iter().filter(|i| i.paid).map(|i| i.amount).sum()
+    }
+    pub fn ready_tranche_count(&self, db: &GestionDb) -> usize {
+        self.tranches
+            .iter()
+            .filter(|t| self.tranche_status(t, db) == TrancheStatus::Ready)
+            .count()
+    }
+    // --- nested steps ------------------------------------------------------
+    //
+    // The person asked for sub-steps inside every step, with one Gantt for the
+    // whole project or only the selected step's Gantt. The original workspace
+    // is a flat task list, so the parent link and the rules below are the
+    // rebuild's own design (see MECHANICS.md, "Nested steps").
+
+    /// A root step is a task with no parent, or whose parent no longer exists.
+    pub fn is_root(&self, task: &Task) -> bool {
+        task.parent.is_empty() || !self.tasks.iter().any(|p| p.id == task.parent)
+    }
+    pub fn root_tasks(&self) -> Vec<&Task> {
+        self.tasks.iter().filter(|t| self.is_root(t)).collect()
+    }
+    pub fn children(&self, parent: &str) -> Vec<&Task> {
+        self.tasks.iter().filter(|t| t.parent == parent && t.id != parent).collect()
+    }
+    pub fn has_children(&self, id: &str) -> bool {
+        self.tasks.iter().any(|t| t.parent == id && t.id != id)
+    }
+    pub fn child_count(&self, id: &str) -> usize {
+        self.children(id).len()
+    }
+    /// Every id below `id`, depth first, each id once (guards a malformed file
+    /// that would otherwise contain a parent cycle).
+    pub fn descendant_ids(&self, id: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack: Vec<String> = self.children(id).iter().map(|t| t.id.clone()).collect();
+        while let Some(cur) = stack.pop() {
+            if cur == id || out.contains(&cur) {
+                continue;
+            }
+            out.push(cur.clone());
+            for child in self.children(&cur) {
+                stack.push(child.id.clone());
+            }
+        }
+        out
+    }
+    /// True when `child` sits somewhere below `ancestor`.
+    pub fn is_descendant(&self, child: &str, ancestor: &str) -> bool {
+        if child == ancestor {
+            return true;
+        }
+        let mut cur = self.task(child).map(|t| t.parent.clone()).unwrap_or_default();
+        let mut guard = 0;
+        while !cur.is_empty() && guard < 64 {
+            if cur == ancestor {
+                return true;
+            }
+            cur = self.task(&cur).map(|t| t.parent.clone()).unwrap_or_default();
+            guard += 1;
+        }
+        false
+    }
+    /// Depth from the root (0 for a root step), capped so a cycle cannot hang
+    /// the layout.
+    pub fn task_depth(&self, id: &str) -> usize {
+        let mut depth = 0;
+        let mut cur = self.task(id).map(|t| t.parent.clone()).unwrap_or_default();
+        while !cur.is_empty() && depth < 12 {
+            depth += 1;
+            cur = self.task(&cur).map(|t| t.parent.clone()).unwrap_or_default();
+        }
+        depth
+    }
+    /// Span of every descendant, used by "align the step on its sub-steps".
+    pub fn subtree_span(&self, id: &str) -> Option<(String, String)> {
+        let mut start: Option<String> = None;
+        let mut end: Option<String> = None;
+        for child in self.descendant_ids(id) {
+            if let Some(t) = self.task(&child) {
+                start = Some(match start {
+                    Some(s) if s <= t.start => s,
+                    _ => t.start.clone(),
+                });
+                end = Some(match end {
+                    Some(e) if e >= t.end => e,
+                    _ => t.end.clone(),
+                });
+            }
+        }
+        match (start, end) {
+            (Some(s), Some(e)) => Some((s, e)),
+            _ => None,
+        }
+    }
+    /// Mean progress of the direct sub-steps, rounded like every other mean in
+    /// the app. Used by the "report the mean" action; the stored progress of a
+    /// step is never changed silently.
+    pub fn children_avg_progress(&self, id: &str) -> Option<i32> {
+        let kids = self.children(id);
+        if kids.is_empty() {
+            return None;
+        }
+        Some((kids.iter().map(|t| t.progress as f64).sum::<f64>() / kids.len() as f64).round() as i32)
+    }
+    pub fn children_budget_sum(&self, id: &str) -> i64 {
+        self.children(id).iter().map(|t| t.budget).sum()
     }
     pub fn page(&self, id: &str) -> Option<&Page> {
         self.pages.iter().find(|p| p.id == id)
@@ -610,32 +1231,8 @@ impl Workspace {
     pub fn gp_link_count(&self) -> usize {
         self.tasks.iter().filter(|t| !t.gp.is_empty()).count()
     }
-    pub fn crm_client(&self, id: &str) -> Option<&CrmClient> {
-        self.clients.iter().find(|c| c.id == id)
-    }
-    pub fn crm_product(&self, id: &str) -> Option<&CrmProduct> {
-        self.products.iter().find(|p| p.id == id)
-    }
-    pub fn crm_quote(&self, id: &str) -> Option<&CrmQuote> {
-        self.quotes.iter().find(|q| q.id == id)
-    }
-    /// Revenue of accepted quotes (CrmView.tsx:67-69).
-    pub fn crm_accepted_revenue(&self) -> f64 {
-        self.quotes.iter().filter(|q| q.status == QuoteStatus::Accepted).map(CrmQuote::total).sum()
-    }
-    /// Value of quotes still in play, sent or draft (CrmView.tsx:71-73).
-    pub fn crm_pipeline(&self) -> f64 {
-        self.quotes
-            .iter()
-            .filter(|q| q.status == QuoteStatus::Sent || q.status == QuoteStatus::Draft)
-            .map(CrmQuote::total)
-            .sum()
-    }
-    pub fn crm_pending(&self) -> usize {
-        self.quotes.iter().filter(|q| q.status == QuoteStatus::Sent).count()
-    }
     /// The original stores the three ids on a task and reads them back
-    /// (WorkspaceApp.tsx:850-925). Deleting a record only detaches tasks.
+    /// (WorkspaceApp.tsx:850-925). Deleting a shared record only detaches tasks.
     pub fn crm_tasks_for_client(&self, id: &str) -> Vec<&Task> {
         self.tasks.iter().filter(|t| t.client_id == id).collect()
     }
@@ -648,23 +1245,13 @@ impl Workspace {
     pub fn crm_linked_task_count(&self) -> usize {
         self.tasks.iter().filter(|t| !t.client_id.is_empty() || !t.quote_id.is_empty()).count()
     }
-    pub fn crm_quotes_for_client(&self, id: &str) -> usize {
-        self.quotes.iter().filter(|q| q.client_id == id).count()
-    }
-    pub fn crm_revenue_for_client(&self, id: &str) -> f64 {
-        self.quotes
-            .iter()
-            .filter(|q| q.client_id == id && q.status == QuoteStatus::Accepted)
-            .map(CrmQuote::total)
-            .sum()
-    }
-    pub fn next_quote_number(&self) -> String {
-        next_quote_number(self.quotes.len())
-    }
     pub fn attachment_count(&self) -> usize {
         self.tasks.iter().map(|t| t.attachments.len()).sum()
     }
     pub fn avg_progress_status(&self, st: Status) -> i32 {
+        // The Kanban column mean covers the cards actually shown in that
+        // column, sub-steps included; the dashboard's own indicators are
+        // computed on root steps only.
         let v: Vec<&Task> = self.tasks.iter().filter(|t| t.status == st).collect();
         if v.is_empty() {
             0
@@ -684,20 +1271,27 @@ impl Workspace {
         }
     }
     pub fn total_budget(&self) -> i64 {
-        self.tasks.iter().map(|t| t.budget).sum()
+        self.tasks.iter().filter(|t| self.is_root(t)).map(|t| t.budget).sum()
     }
     pub fn consumed_budget(&self) -> i64 {
-        (self.tasks.iter().map(|t| t.budget as f64 * t.progress as f64 / 100.0).sum::<f64>()).round() as i64
+        (self
+            .tasks
+            .iter()
+            .filter(|t| self.is_root(t))
+            .map(|t| t.budget as f64 * t.progress as f64 / 100.0)
+            .sum::<f64>())
+        .round() as i64
     }
     pub fn progress(&self) -> i32 {
-        if self.tasks.is_empty() {
+        let roots = self.root_tasks();
+        if roots.is_empty() {
             0
         } else {
-            (self.tasks.iter().map(|t| t.progress as f64).sum::<f64>() / self.tasks.len() as f64).round() as i32
+            (roots.iter().map(|t| t.progress as f64).sum::<f64>() / roots.len() as f64).round() as i32
         }
     }
     pub fn done_count(&self) -> usize {
-        self.tasks.iter().filter(|t| t.status == Status::Done).count()
+        self.tasks.iter().filter(|t| t.status == Status::Done && self.is_root(t)).count()
     }
     /// True when at least one predecessor is still open.
     /// Original: DashboardView.tsx `blockedTasks`, GanttView.tsx `blockedTasks`.
@@ -709,10 +1303,10 @@ impl Workspace {
                 .any(|id| self.task(id).map(|p| p.status != Status::Done).unwrap_or(false))
     }
     pub fn blocked_count(&self) -> usize {
-        self.tasks.iter().filter(|t| self.is_blocked(t)).count()
+        self.tasks.iter().filter(|t| self.is_root(t) && self.is_blocked(t)).count()
     }
     pub fn overdue_count(&self) -> usize {
-        self.tasks.iter().filter(|t| t.status != Status::Done && t.end.as_str() < DEMO_TODAY).count()
+        self.tasks.iter().filter(|t| self.is_root(t) && t.status != Status::Done && t.end.as_str() < DEMO_TODAY).count()
     }
     /// "Points d'attention" = open and (under 40 %, overdue, or blocked).
     /// Original: DashboardView.tsx line 63 (`risky`).
@@ -720,7 +1314,8 @@ impl Workspace {
         self.tasks
             .iter()
             .filter(|t| {
-                t.status != Status::Done
+                self.is_root(t)
+                    && t.status != Status::Done
                     && (t.progress < 40 || t.end.as_str() < DEMO_TODAY || self.is_blocked(t))
             })
             .count()
@@ -729,28 +1324,28 @@ impl Workspace {
     /// fraction of each task's span, in percent.
     /// Original: DashboardView.tsx lines 89-96 (`plannedAt`).
     pub fn planned_at(&self, date: &str) -> f64 {
-        if self.tasks.is_empty() {
+        let roots = self.root_tasks();
+        if roots.is_empty() {
             return 0.0;
         }
-        let total: f64 = self
-            .tasks
+        let total: f64 = roots
             .iter()
             .map(|t| {
                 let span = days_between(&t.start, &t.end).max(1) as f64;
                 (days_between(&t.start, date) as f64 / span).clamp(0.0, 1.0)
             })
             .sum();
-        total / self.tasks.len() as f64 * 100.0
+        total / roots.len() as f64 * 100.0
     }
-    /// Actual completion curve at a date: each task contributes its progress
-    /// weighted by the elapsed share of its start→today span.
+    /// Actual completion curve at a date: each root step contributes its
+    /// progress weighted by the elapsed share of its start→today span.
     /// Original: DashboardView.tsx lines 97-104 (`actualAt`).
     pub fn actual_at(&self, date: &str) -> f64 {
-        if self.tasks.is_empty() {
+        let roots = self.root_tasks();
+        if roots.is_empty() {
             return 0.0;
         }
-        let total: f64 = self
-            .tasks
+        let total: f64 = roots
             .iter()
             .map(|t| {
                 let span = days_between(&t.start, DEMO_TODAY).max(1) as f64;
@@ -758,7 +1353,7 @@ impl Workspace {
                     * (days_between(&t.start, date) as f64 / span).clamp(0.0, 1.0)
             })
             .sum();
-        total / self.tasks.len() as f64 * 100.0
+        total / roots.len() as f64 * 100.0
     }
     /// "+N points cette semaine": today's actual minus seven days ago.
     /// Original: DashboardView.tsx line 121 (`weeklyGain`).
@@ -766,13 +1361,13 @@ impl Workspace {
         (self.actual_at(DEMO_TODAY) - self.actual_at(&add_days(DEMO_TODAY, -7))).round() as i32
     }
     pub fn open_count(&self) -> usize {
-        self.tasks.iter().filter(|t| t.status != Status::Done).count()
+        self.tasks.iter().filter(|t| self.is_root(t) && t.status != Status::Done).count()
     }
     pub fn count_status(&self, st: Status) -> usize {
-        self.tasks.iter().filter(|t| t.status == st).count()
+        self.tasks.iter().filter(|t| self.is_root(t) && t.status == st).count()
     }
     pub fn next_deadlines(&self) -> Vec<&Task> {
-        let mut v: Vec<&Task> = self.tasks.iter().filter(|t| t.status != Status::Done).collect();
+        let mut v: Vec<&Task> = self.tasks.iter().filter(|t| self.is_root(t) && t.status != Status::Done).collect();
         v.sort_by(|a, b| a.end.cmp(&b.end));
         v.into_iter().take(5).collect()
     }
@@ -780,7 +1375,7 @@ impl Workspace {
         let mut v: Vec<(Person, usize)> = people
             .iter()
             .map(|p| {
-                let n = self.tasks.iter().filter(|t| t.assignee == p.id && t.status != Status::Done).count();
+                let n = self.tasks.iter().filter(|t| self.is_root(t) && t.assignee == p.id && t.status != Status::Done).count();
                 (p.clone(), n)
             })
             .collect();
@@ -930,6 +1525,7 @@ fn t(id: &str, title: &str, status: Status, priority: Priority, assignee: &str, 
         product_id: String::new(),
         quote_id: String::new(),
         updated_at: now_ms() - n * 3_600_000,
+        parent: String::new(),
     }
 }
 
@@ -1076,6 +1672,7 @@ pub fn seed_crm_quotes() -> Vec<CrmQuote> {
             id: "q1".into(),
             number: "GP-2026-041".into(),
             client_id: "c2".into(),
+            project_id: "prj-main".into(),
             title: "Déploiement Projet Plus — 15 utilisateurs".into(),
             status: QuoteStatus::Accepted,
             date: "2026-11-06".into(),
@@ -1091,6 +1688,7 @@ pub fn seed_crm_quotes() -> Vec<CrmQuote> {
             id: "q2".into(),
             number: "GP-2026-042".into(),
             client_id: "c1".into(),
+            project_id: String::new(),
             title: "Projet Plus + Risk Plus pour l'agence".into(),
             status: QuoteStatus::Sent,
             date: "2026-11-19".into(),
@@ -1105,6 +1703,7 @@ pub fn seed_crm_quotes() -> Vec<CrmQuote> {
             id: "q3".into(),
             number: "GP-2026-043".into(),
             client_id: "c3".into(),
+            project_id: String::new(),
             title: "Audit et formation pour Studio Lumen".into(),
             status: QuoteStatus::Draft,
             date: "2026-11-25".into(),
@@ -1118,12 +1717,90 @@ pub fn seed_crm_quotes() -> Vec<CrmQuote> {
     ]
 }
 
+/// One paid deposit already in the shared ledger, so the Factures tab and the
+/// project schedule show a realistic starting point. The 20 % stage of the
+/// seed project (15 250 € contract) is 3 050 €.
+pub fn seed_crm_invoices() -> Vec<CrmInvoice> {
+    vec![CrmInvoice {
+        id: "inv1".into(),
+        number: "FAC-2026-001".into(),
+        client_id: "c2".into(),
+        project_id: "prj-main".into(),
+        project_name: "Lancement Projet Plus".into(),
+        tranche_id: "tr1".into(),
+        label: "Acompte de démarrage".into(),
+        amount: 3_050.0,
+        date: "2026-11-09".into(),
+        due_date: "2026-12-09".into(),
+        paid: true,
+        notes: "Acompte de 20 % encaissé au lancement.".into(),
+    }]
+}
+
+/// Seed payment schedule of the example project: 20 % already paid, 30 % due
+/// at 30 % progress (the seed is at 37 %, so it is ready to bill), then 30 % at
+/// 70 % and 20 % at 100 %. Percentages add up to 100 % of the 15 250 € quote.
+pub fn seed_tranches() -> Vec<Tranche> {
+    vec![
+        Tranche {
+            id: "tr1".into(),
+            label: "Acompte de démarrage".into(),
+            percent: 20.0,
+            amount_fixed: 0.0,
+            trigger: TrancheTrigger::Progress,
+            threshold: 0,
+            due_date: "2026-11-09".into(),
+            released: false,
+            invoice_id: "inv1".into(),
+        },
+        Tranche {
+            id: "tr2".into(),
+            label: "Conception validée".into(),
+            percent: 30.0,
+            amount_fixed: 0.0,
+            trigger: TrancheTrigger::Progress,
+            threshold: 30,
+            due_date: String::new(),
+            released: false,
+            invoice_id: String::new(),
+        },
+        Tranche {
+            id: "tr3".into(),
+            label: "Mise en production".into(),
+            percent: 30.0,
+            amount_fixed: 0.0,
+            trigger: TrancheTrigger::Progress,
+            threshold: 70,
+            due_date: String::new(),
+            released: false,
+            invoice_id: String::new(),
+        },
+        Tranche {
+            id: "tr4".into(),
+            label: "Solde à la livraison".into(),
+            percent: 20.0,
+            amount_fixed: 0.0,
+            trigger: TrancheTrigger::Progress,
+            threshold: 100,
+            due_date: String::new(),
+            released: false,
+            invoice_id: String::new(),
+        },
+    ]
+}
+
 pub fn seed_workspace() -> Workspace {
     let mut tasks = vec![
         t("t1", "Cadrage du projet et objectifs", Status::Done, Priority::Haute, "u1", "Produit", "2026-11-02", "2026-11-06", 100, 4200, &[], "Périmètre validé avec la direction : Kanban, Gantt, pages, bases de données et graphiques."),
         t("t2", "Ateliers besoins utilisateurs", Status::Done, Priority::Moyenne, "u1", "Recherche", "2026-11-04", "2026-11-10", 100, 3600, &["t1"], "12 entretiens, 3 parcours clés identifiés."),
         t("t3", "MVP du tableau Kanban", Status::Done, Priority::Haute, "u3", "Développement", "2026-11-09", "2026-11-18", 100, 9800, &["t1"], "Colonnes, glisser-déposer et filtres livrés."),
         t("t4", "Design system et composants", Status::Doing, Priority::Haute, "u2", "Design", "2026-11-12", "2026-11-25", 72, 8400, &["t2"], "Tokens de couleur, typographie et états des composants."),
+        // The nested-steps example: three phases inside a milestone. Their
+        // budgets stay at 0 because the root step carries the project budget,
+        // so indicators are not counted twice.
+        t("t4a", "Tokens, couleurs et typographie", Status::Done, Priority::Moyenne, "u2", "Design", "2026-11-12", "2026-11-14", 100, 0, &[], "Palette pastel, échelles typographiques et rayons livrés."),
+        t("t4b", "Composants de base et états", Status::Doing, Priority::Haute, "u2", "Design", "2026-11-15", "2026-11-21", 80, 0, &["t4a"], "Boutons, champs, cartes et états de survol en cours."),
+        t("t4c", "Documentation du design system", Status::Backlog, Priority::Basse, "u4", "Design", "2026-11-20", "2026-11-25", 20, 0, &["t4a"], "Guide d'usage et exemples pour l'équipe."),
         t("t5", "Éditeur de pages et modèles", Status::Doing, Priority::Haute, "u4", "Produit", "2026-11-16", "2026-11-28", 58, 11200, &["t2"], "Édition riche, autosauvegarde et insertion de blocs."),
         t("t6", "Base de données et formules", Status::Doing, Priority::Urgente, "u6", "Développement", "2026-11-18", "2026-12-01", 44, 12600, &["t3"], "Colonnes calculées, agrégats et filtres."),
         t("t7", "Timeline et antériorités", Status::Doing, Priority::Moyenne, "u3", "Produit", "2026-11-23", "2026-12-04", 26, 10400, &["t4"], "Glisser les barres, gérer les dépendances et le chemin critique."),
@@ -1136,6 +1813,12 @@ pub fn seed_workspace() -> Workspace {
         t("t14", "Lancement du pilote", Status::Todo, Priority::Urgente, "u1", "Produit", "2026-12-17", "2026-12-20", 0, 4800, &["t9", "t10", "t12"], "Ouverture à trois équipes, suivi quotidien la première semaine."),
         t("t15", "Rétrospective et suite", Status::Backlog, Priority::Moyenne, "u1", "Produit", "2026-12-21", "2026-12-22", 0, 1800, &["t14"], "Bilan du pilote, métriques et backlog de la prochaine version."),
     ];
+    // Nested steps: three design phases below "Design system et composants".
+    for (id, parent) in [("t4a", "t4"), ("t4b", "t4"), ("t4c", "t4")] {
+        if let Some(task) = tasks.iter_mut().find(|x| x.id == id) {
+            task.parent = parent.into();
+        }
+    }
     // Documents rattachés aux étapes, et passerelles vers Gestion Plus.
     // The original records client/product/quote ids on nine seed tasks
     // (workspace-data.ts:893-903).
@@ -1180,7 +1863,7 @@ pub fn seed_workspace() -> Workspace {
             title: "Bienvenue dans Projet Plus".into(),
             emoji: "👋".into(),
             updated_at: now_ms() - 1440000,
-            body: "# Un espace simple pour vos projets\nCe projet rassemble tableaux, plannings, pages et données au même endroit. Tout se modifie directement.\n\n- Commencez par le tableau Kanban pour voir ce qui avance.\n- Ouvrez la timeline pour vérifier les dépendances et les échéances.\n- Utilisez les formules pour calculer vos coûts.\n\n> Astuce : les modifications sont enregistrées automatiquement sur cet ordinateur.\n\n## Ce que contient cet espace\nLe projet « Lancement Projet Plus » est un exemple complet : 15 tâches, 6 personnes, un budget et un planning.\n\n## Prochaines étapes\n- [x] Créer le tableau Kanban\n- [x] Planifier la timeline\n- [ ] Ajouter les formules de budget\n- [ ] Partager l'espace avec l'équipe".into(),
+            body: "# Un espace simple pour vos projets\nCe projet rassemble tableaux, plannings, pages et données au même endroit. Tout se modifie directement.\n\n- Commencez par le tableau Kanban pour voir ce qui avance.\n- Ouvrez la timeline pour vérifier les dépendances et les échéances.\n- Utilisez les formules pour calculer vos coûts.\n\n> Astuce : les modifications sont enregistrées automatiquement sur cet ordinateur.\n\n## Ce que contient cet espace\nLe projet « Lancement Projet Plus » est un exemple complet : 15 étapes, 3 sous-étapes, 6 personnes, un budget et un planning.\n\n## Prochaines étapes\n- [x] Créer le tableau Kanban\n- [x] Planifier la timeline\n- [ ] Ajouter les formules de budget\n- [ ] Partager l'espace avec l'équipe".into(),
         },
         Page {
             id: "p2".into(),
@@ -1265,11 +1948,13 @@ pub fn seed_workspace() -> Workspace {
         s.widths.insert(0, 70.0);
     }
     Workspace {
+        id: "prj-main".into(),
         project_name: "Lancement Projet Plus".into(),
         accent: PROJECT_ACCENTS[0].to_string(),
         project_description: "Concevoir, tester et lancer la première version de Projet Plus avec trois équipes pilotes.".into(),
         manager_id: "u1".into(),
-        client_name: "Atelier Horizon".into(),
+        client_id: "c2".into(),
+        client_name: "Groupe Méridian".into(),
         reference: "PRJ-2026-014".into(),
         gp_url: "https://gestionplus.local".into(),
         tasks,
@@ -1287,9 +1972,11 @@ pub fn seed_workspace() -> Workspace {
         selected_feed_id: "fl-produit".into(),
         selected_grid_id: budget.id.clone(),
         gridbooks: vec![budget, pilotage],
-        clients: seed_crm_clients(),
-        products: seed_crm_products(),
-        quotes: seed_crm_quotes(),
+        billing_quote_id: "q1".into(),
+        tranches: seed_tranches(),
+        status_names: Status::default_names(),
+        pdfs: Vec::new(),
+        selected_pdf_id: String::new(),
     }
 }
 
@@ -1309,10 +1996,12 @@ pub fn blank_workspace(title: &str) -> Workspace {
     grid.id = "g-blank".into();
     grid.sheet_mut().name = "Feuille 1".into();
     Workspace {
+        id: new_id("prj"),
         project_name: title.into(),
         accent: PROJECT_ACCENTS[1].to_string(),
         project_description: "Décrivez l'objectif de votre projet en quelques mots.".into(),
         manager_id: "u1".into(),
+        client_id: String::new(),
         client_name: String::new(),
         reference: String::new(),
         gp_url: "https://gestionplus.local".into(),
@@ -1328,9 +2017,11 @@ pub fn blank_workspace(title: &str) -> Workspace {
         selected_feed_id: "fl-projet".into(),
         selected_grid_id: grid.id.clone(),
         gridbooks: vec![grid],
-        clients: vec![],
-        products: vec![],
-        quotes: vec![],
+        billing_quote_id: String::new(),
+        tranches: vec![],
+        status_names: Status::default_names(),
+        pdfs: Vec::new(),
+        selected_pdf_id: String::new(),
     }
 }
 
@@ -1974,7 +2665,7 @@ fn unesc(s: &str) -> String {
 }
 
 pub fn serialize_workspace(w: &Workspace) -> String {
-    let mut s = String::from("PPLUS5\n");
+    let mut s = String::from("PPLUS8\n");
     s.push_str(&format!(
         "PROJECT\t{}\t{}\t{}\t{}\t{}\n",
         esc(&w.project_name),
@@ -1983,10 +2674,31 @@ pub fn serialize_workspace(w: &Workspace) -> String {
         esc(&w.client_name),
         esc(&w.reference)
     ));
+    s.push_str(&format!("PROJECTID\t{}\n", esc(&w.id)));
+    s.push_str(&format!("PROJECTCLIENT\t{}\n", esc(&w.client_id)));
+    for (st, name) in Status::ALL.iter().zip(w.status_names.iter()) {
+        s.push_str(&format!("STATUSNAME\t{}\t{}\n", st.key(), esc(name)));
+    }
+    s.push_str(&format!("PDFSEL\t{}\n", esc(&w.selected_pdf_id)));
+    s.push_str(&format!("BILLINGQ\t{}\n", esc(&w.billing_quote_id)));
     s.push_str(&format!("ACCENT\t{}\n", esc(&w.accent)));
     s.push_str(&format!("GPURL\t{}\n", esc(&w.gp_url)));
     s.push_str(&format!("SELECTED\t{}\t{}\t{}\n", esc(&w.selected_page_id), esc(&w.selected_deck_id), esc(&w.selected_feed_id)));
     s.push_str(&format!("GRIDSEL\t{}\n", esc(&w.selected_grid_id)));
+    for t in &w.tranches {
+        s.push_str(&format!(
+            "TRANCHE\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            esc(&t.id),
+            esc(&t.label),
+            t.percent,
+            t.amount_fixed,
+            t.trigger.key(),
+            t.threshold,
+            esc(&t.due_date),
+            if t.released { 1 } else { 0 },
+            esc(&t.invoice_id)
+        ));
+    }
     for t in &w.tasks {
         s.push_str(&format!(
             "TASK\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
@@ -1997,6 +2709,9 @@ pub fn serialize_workspace(w: &Workspace) -> String {
             "TASKX\t{}\t{}\t{}\t{}\t{}\t{}\n",
             esc(&t.id), t.updated_at, esc(&t.gp.client), esc(&t.gp.produit), esc(&t.gp.devis), esc(&t.gp.url)
         ));
+        if !t.parent.trim().is_empty() {
+            s.push_str(&format!("TASKP\t{}\t{}\n", esc(&t.id), esc(&t.parent)));
+        }
         for a in &t.attachments {
             s.push_str(&format!("ATTACH\t{}\t{}\t{}\n", esc(&t.id), a.kind.key(), esc(&a.id)));
         }
@@ -2006,6 +2721,21 @@ pub fn serialize_workspace(w: &Workspace) -> String {
     }
     for p in &w.pages {
         s.push_str(&format!("PAGE\t{}\t{}\t{}\t{}\t{}\n", esc(&p.id), esc(&p.emoji), p.updated_at, esc(&p.title), esc(&p.body)));
+    }
+    for d in &w.pdfs {
+        s.push_str(&format!(
+            "PDFDOC\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            esc(&d.id),
+            esc(&d.title),
+            esc(&d.file_name),
+            esc(&d.path),
+            d.imported_at,
+            d.bytes,
+            esc(&d.note)
+        ));
+        for page in &d.pages {
+            s.push_str(&format!("PDFPAGE\t{}\t{}\t{}\n", esc(&d.id), page.number, esc(&page.text)));
+        }
     }
     for f in &w.formulas {
         s.push_str(&format!("FORMULA\t{}\t{}\t{}\t{}\n", esc(&f.id), esc(&f.name), esc(&f.expression), esc(&f.format)));
@@ -2033,47 +2763,129 @@ pub fn serialize_workspace(w: &Workspace) -> String {
         }
     }
     s.push_str(&format!("WATCH\t{}\t{}\n", esc(&w.watch_objective), esc(&w.watch_cadence)));
-    for c in &w.clients {
-        s.push_str(&format!(
-            "CLIENT\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            esc(&c.id), esc(&c.name), esc(&c.contact), esc(&c.email), esc(&c.phone), esc(&c.city), esc(&c.segment), esc(&c.color)
-        ));
-    }
-    for p in &w.products {
-        s.push_str(&format!(
-            "PRODUCT\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            esc(&p.id), esc(&p.name), esc(&p.category), p.price, esc(&p.unit), esc(&p.description)
-        ));
-    }
-    for q in &w.quotes {
-        s.push_str(&format!(
-            "QUOTE\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            esc(&q.id), esc(&q.number), esc(&q.client_id), esc(&q.title), q.status.key(), esc(&q.date), esc(&q.valid_until), esc(&q.notes)
-        ));
-        for line in &q.lines {
-            s.push_str(&format!(
-                "QUOTELINE\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                esc(&q.id), esc(&line.id), esc(&line.product_id), esc(&line.label), line.qty, line.unit_price, line.discount
-            ));
-        }
-    }
     s
 }
 
+/// Gestion Plus records found inside an old single-project file, before the
+/// shared database existed. They are merged into the common directory on load.
+#[derive(Clone, Debug, Default)]
+pub struct LegacyCrm {
+    pub clients: Vec<CrmClient>,
+    pub products: Vec<CrmProduct>,
+    pub quotes: Vec<CrmQuote>,
+    pub invoices: Vec<CrmInvoice>,
+    pub invoice_seq: u32,
+}
+
+impl LegacyCrm {
+    pub fn is_empty(&self) -> bool {
+        self.clients.is_empty() && self.products.is_empty() && self.quotes.is_empty() && self.invoices.is_empty()
+    }
+}
+
 pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
+    parse_workspace(data).map(|(w, _)| w)
+}
+
+fn push_crm_line(f: &[&str], crm: &mut LegacyCrm) -> bool {
+    match f.first().copied() {
+        Some("INVSEQ") if f.len() >= 2 => crm.invoice_seq = f[1].parse().unwrap_or(0),
+        Some("CLIENT") if f.len() >= 9 => crm.clients.push(CrmClient {
+            id: unesc(f[1]),
+            name: unesc(f[2]),
+            contact: unesc(f[3]),
+            email: unesc(f[4]),
+            phone: unesc(f[5]),
+            city: unesc(f[6]),
+            segment: unesc(f[7]),
+            color: unesc(f[8]),
+        }),
+        Some("PRODUCT") if f.len() >= 7 => crm.products.push(CrmProduct {
+            id: unesc(f[1]),
+            name: unesc(f[2]),
+            category: unesc(f[3]),
+            price: f[4].parse().unwrap_or(0.0),
+            unit: unesc(f[5]),
+            description: unesc(f[6]),
+        }),
+        Some("QUOTE") if f.len() >= 9 => {
+            // PPLUS7 adds the owning project before the title; PPLUS4-6 files
+            // start straight at the title.
+            let (project_id, title, status, date, valid_until, notes) = if f.len() >= 10 {
+                (unesc(f[4]), unesc(f[5]), QuoteStatus::from_key(f[6]), unesc(f[7]), unesc(f[8]), unesc(f[9]))
+            } else {
+                (String::new(), unesc(f[4]), QuoteStatus::from_key(f[5]), unesc(f[6]), unesc(f[7]), unesc(f[8]))
+            };
+            crm.quotes.push(CrmQuote {
+                id: unesc(f[1]),
+                number: unesc(f[2]),
+                client_id: unesc(f[3]),
+                project_id,
+                title,
+                status,
+                date,
+                valid_until,
+                notes,
+                lines: vec![],
+            });
+        }
+        Some("QUOTELINE") if f.len() >= 8 => {
+            let quote_id = unesc(f[1]);
+            if let Some(q) = crm.quotes.iter_mut().find(|q| q.id == quote_id) {
+                q.lines.push(QuoteLine {
+                    id: unesc(f[2]),
+                    product_id: unesc(f[3]),
+                    label: unesc(f[4]),
+                    qty: f[5].parse().unwrap_or(1).max(0),
+                    unit_price: f[6].parse().unwrap_or(0.0),
+                    discount: f[7].parse().unwrap_or(0.0),
+                });
+            }
+        }
+        Some("INVOICE") if f.len() >= 13 => crm.invoices.push(CrmInvoice {
+            id: unesc(f[1]),
+            number: unesc(f[2]),
+            client_id: unesc(f[3]),
+            project_id: unesc(f[4]),
+            project_name: unesc(f[5]),
+            tranche_id: unesc(f[6]),
+            label: unesc(f[7]),
+            amount: f[8].parse().unwrap_or(0.0),
+            date: unesc(f[9]),
+            due_date: unesc(f[10]),
+            paid: f[11] == "1",
+            notes: unesc(f[12]),
+        }),
+        _ => return false,
+    }
+    true
+}
+
+/// Parse one project and the Gestion Plus records an old file used to carry.
+pub fn parse_workspace(data: &str) -> Option<(Workspace, LegacyCrm)> {
     let mut w = seed_workspace();
+    // A legacy file must not inherit the seed's billing links or schedule.
+    w.id = new_id("prj");
+    w.client_id.clear();
+    w.billing_quote_id.clear();
+    w.tranches.clear();
+    w.status_names = Status::default_names();
+    w.pdfs.clear();
+    w.selected_pdf_id.clear();
     let mut ok = false;
     let mut tasks = Vec::new();
     let mut pages = Vec::new();
+    let mut pdf_meta: Vec<PdfDoc> = Vec::new();
+    let mut pdf_pages: Vec<(String, i64, String)> = Vec::new();
+    let mut selected_pdf = String::new();
     let mut formulas = Vec::new();
     let mut decks: Vec<Deck> = Vec::new();
     let mut feeds: Vec<Feed> = Vec::new();
     let mut task_meta: Vec<(String, i64, GpLink)> = Vec::new();
+    let mut task_parents: Vec<(String, String)> = Vec::new();
     let mut attaches: Vec<(String, Attachment)> = Vec::new();
     let mut task_links: Vec<(String, String, String, String)> = Vec::new();
-    let mut clients: Vec<CrmClient> = Vec::new();
-    let mut products: Vec<CrmProduct> = Vec::new();
-    let mut quotes: Vec<CrmQuote> = Vec::new();
+    let mut crm = LegacyCrm::default();
     let mut gridbooks: Vec<crate::grid::GridBook> = Vec::new();
     let mut selected_page = String::new();
     let mut selected_deck = String::new();
@@ -2081,8 +2893,11 @@ pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
     let mut selected_grid = String::new();
     for line in data.lines() {
         let f: Vec<&str> = line.split('\t').collect();
+        if push_crm_line(&f, &mut crm) {
+            continue;
+        }
         match f.first().copied() {
-            Some("PPLUS1") | Some("PPLUS2") | Some("PPLUS3") | Some("PPLUS4") | Some("PPLUS5") => {}
+            Some("PPLUS1") | Some("PPLUS2") | Some("PPLUS3") | Some("PPLUS4") | Some("PPLUS5") | Some("PPLUS6") | Some("PPLUS7") | Some("PPLUS8") => {}
             Some("PROJECT") if f.len() >= 3 => {
                 w.project_name = unesc(f[1]);
                 w.project_description = unesc(f[2]);
@@ -2097,6 +2912,42 @@ pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
                 }
                 ok = true;
             }
+            Some("PROJECTID") if f.len() >= 2 => w.id = unesc(f[1]),
+            Some("PROJECTCLIENT") if f.len() >= 2 => w.client_id = unesc(f[1]),
+            Some("STATUSNAME") if f.len() >= 3 => {
+                if let Some(st) = Status::from_key_opt(f[1]) {
+                    let name = unesc(f[2]);
+                    if !name.trim().is_empty() {
+                        w.status_names[st.order()] = name;
+                    }
+                }
+            }
+            Some("PDFSEL") if f.len() >= 2 => selected_pdf = unesc(f[1]),
+            Some("PDFDOC") if f.len() >= 8 => pdf_meta.push(PdfDoc {
+                id: unesc(f[1]),
+                title: unesc(f[2]),
+                file_name: unesc(f[3]),
+                path: unesc(f[4]),
+                imported_at: f[5].parse().unwrap_or(0),
+                bytes: f[6].parse().unwrap_or(0),
+                note: unesc(f[7]),
+                pages: Vec::new(),
+            }),
+            Some("PDFPAGE") if f.len() >= 4 => {
+                pdf_pages.push((unesc(f[1]), f[2].parse().unwrap_or(0), unesc(f[3])));
+            }
+            Some("BILLINGQ") if f.len() >= 2 => w.billing_quote_id = unesc(f[1]),
+            Some("TRANCHE") if f.len() >= 10 => w.tranches.push(Tranche {
+                id: unesc(f[1]),
+                label: unesc(f[2]),
+                percent: f[3].parse::<f64>().unwrap_or(0.0).max(0.0),
+                amount_fixed: f[4].parse::<f64>().unwrap_or(0.0).max(0.0),
+                trigger: TrancheTrigger::from_key(f[5]),
+                threshold: f[6].parse().unwrap_or(0).clamp(0, 100),
+                due_date: unesc(f[7]),
+                released: f[8] != "0",
+                invoice_id: unesc(f[9]),
+            }),
             Some("ACCENT") if f.len() >= 2 => w.accent = unesc(f[1]),
             Some("GPURL") if f.len() >= 2 => w.gp_url = unesc(f[1]),
             Some("GRIDSEL") if f.len() >= 2 => selected_grid = unesc(f[1]),
@@ -2152,8 +3003,10 @@ pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
                     product_id: String::new(),
                     quote_id: String::new(),
                     updated_at: 0,
+                    parent: String::new(),
                 });
             }
+            Some("TASKP") if f.len() >= 3 => task_parents.push((unesc(f[1]), unesc(f[2]))),
             Some("TASKX") if f.len() >= 7 => task_meta.push((
                 unesc(f[1]),
                 f[2].parse().unwrap_or(0),
@@ -2226,48 +3079,6 @@ pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
                 w.watch_objective = unesc(f[1]);
                 w.watch_cadence = unesc(f[2]);
             }
-            Some("CLIENT") if f.len() >= 9 => clients.push(CrmClient {
-                id: unesc(f[1]),
-                name: unesc(f[2]),
-                contact: unesc(f[3]),
-                email: unesc(f[4]),
-                phone: unesc(f[5]),
-                city: unesc(f[6]),
-                segment: unesc(f[7]),
-                color: unesc(f[8]),
-            }),
-            Some("PRODUCT") if f.len() >= 7 => products.push(CrmProduct {
-                id: unesc(f[1]),
-                name: unesc(f[2]),
-                category: unesc(f[3]),
-                price: f[4].parse().unwrap_or(0.0),
-                unit: unesc(f[5]),
-                description: unesc(f[6]),
-            }),
-            Some("QUOTE") if f.len() >= 9 => quotes.push(CrmQuote {
-                id: unesc(f[1]),
-                number: unesc(f[2]),
-                client_id: unesc(f[3]),
-                title: unesc(f[4]),
-                status: QuoteStatus::from_key(f[5]),
-                date: unesc(f[6]),
-                valid_until: unesc(f[7]),
-                notes: unesc(f[8]),
-                lines: vec![],
-            }),
-            Some("QUOTELINE") if f.len() >= 8 => {
-                let quote_id = unesc(f[1]);
-                if let Some(q) = quotes.iter_mut().find(|q| q.id == quote_id) {
-                    q.lines.push(QuoteLine {
-                        id: unesc(f[2]),
-                        product_id: unesc(f[3]),
-                        label: unesc(f[4]),
-                        qty: f[5].parse().unwrap_or(1).max(0),
-                        unit_price: f[6].parse().unwrap_or(0.0),
-                        discount: f[7].parse().unwrap_or(0.0),
-                    });
-                }
-            }
             _ => {}
         }
     }
@@ -2300,9 +3111,44 @@ pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
         }
     }
     w.tasks = tasks;
+    // Parent links are applied last, once every task exists. A missing parent
+    // is ignored, so a damaged file loses the nesting but never a task.
+    let ids: Vec<String> = w.tasks.iter().map(|t| t.id.clone()).collect();
+    for (id, parent) in task_parents {
+        if id != parent && ids.contains(&parent) {
+            if let Some(task) = w.tasks.iter_mut().find(|t| t.id == id) {
+                task.parent = parent;
+            }
+        }
+    }
+    // A malformed file could describe a cycle (A inside B inside A). Keep the
+    // flat order and break the link rather than hide every step in the tree.
+    for i in 0..w.tasks.len() {
+        let id = w.tasks[i].id.clone();
+        let parent = w.tasks[i].parent.clone();
+        if !parent.is_empty() && w.is_descendant(&parent, &id) {
+            w.tasks[i].parent.clear();
+        }
+    }
     if !pages.is_empty() {
         w.pages = pages;
     }
+    if !pdf_meta.is_empty() {
+        for doc in &mut pdf_meta {
+            doc.pages = pdf_pages
+                .iter()
+                .filter(|(id, _, _)| id == &doc.id)
+                .map(|(_, number, text)| crate::pdf::PdfPage { number: (*number).max(1) as usize, text: text.clone() })
+                .collect();
+            doc.pages.sort_by_key(|p| p.number);
+        }
+        w.pdfs = pdf_meta;
+    }
+    w.selected_pdf_id = if w.pdfs.iter().any(|p| p.id == selected_pdf) {
+        selected_pdf
+    } else {
+        w.pdfs.first().map(|p| p.id.clone()).unwrap_or_default()
+    };
     w.formulas = formulas;
     if !decks.is_empty() {
         for d in &mut decks {
@@ -2344,12 +3190,11 @@ pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
     w.selected_page_id = if w.pages.iter().any(|p| p.id == selected_page) { selected_page } else { w.pages.first().map(|p| p.id.clone()).unwrap_or_default() };
     w.selected_deck_id = if w.decks.iter().any(|d| d.id == selected_deck) { selected_deck } else { w.decks.first().map(|d| d.id.clone()).unwrap_or_default() };
     w.selected_feed_id = if w.feeds.iter().any(|x| x.id == selected_feed) { selected_feed } else { w.feeds.first().map(|x| x.id.clone()).unwrap_or_default() };
-    // PPLUS1-3 never stored Gestion Plus records; an empty vector is the
-    // honest result, rather than seeding records the person never had.
-    w.clients = clients;
-    w.products = products;
-    w.quotes = quotes;
-    Some(w)
+    // PPLUS1-3 never stored Gestion Plus records; the shared loader then sees
+    // an empty legacy set and does not invent any. PPLUS4-6 records are
+    // returned so the loader can merge them into one common directory.
+    w.tranches.retain(|t| !t.id.trim().is_empty());
+    Some((w, crm))
 }
 
 pub fn serialize_settings(a: &Appearance, i: &Install, people: &[Person]) -> String {
@@ -2407,28 +3252,193 @@ pub fn load_settings(data: &str) -> Option<(Appearance, Install, Vec<Person>)> {
 
 /// Multi-project store (rebuild addition). `workspace.ppplus` remains the
 /// active project's file so the local server and older builds can still read
-/// it; `projects.ppplus` holds every project and which one was open.
-pub fn serialize_projects(projects: &[Workspace], active: usize) -> String {
-    let mut s = String::from("PPLUSM1\n");
+/// it; `projects.ppplus` holds every project, which one was open, and the one
+/// shared Gestion Plus database used by both spaces.
+pub fn serialize_projects(projects: &[Workspace], active: usize, gestion: &GestionDb) -> String {
+    let mut s = String::from("PPLUSM2\n");
     s.push_str(&format!("ACTIVE\t{}\n", active));
+    s.push_str("GESTION\t1\n");
+    s.push_str(&serialize_gestion_records(gestion));
     for w in projects {
         s.push_str(&format!("WS\t{}\n", esc(&serialize_workspace(w))));
     }
     s
 }
 
-pub fn deserialize_projects(data: &str) -> Option<(Vec<Workspace>, usize)> {
+/// The shared records alone, so the push/pull transport can carry the common
+/// database beside the active project (the server stores the body as-is).
+pub fn serialize_gestion_records(gestion: &GestionDb) -> String {
+    let mut s = format!("INVSEQ\t{}\n", gestion.invoice_seq);
+    for c in &gestion.clients {
+        s.push_str(&format!(
+            "CLIENT\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            esc(&c.id), esc(&c.name), esc(&c.contact), esc(&c.email), esc(&c.phone), esc(&c.city), esc(&c.segment), esc(&c.color)
+        ));
+    }
+    for p in &gestion.products {
+        s.push_str(&format!(
+            "PRODUCT\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            esc(&p.id), esc(&p.name), esc(&p.category), p.price, esc(&p.unit), esc(&p.description)
+        ));
+    }
+    for q in &gestion.quotes {
+        s.push_str(&format!(
+            "QUOTE\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            esc(&q.id),
+            esc(&q.number),
+            esc(&q.client_id),
+            esc(&q.project_id),
+            esc(&q.title),
+            q.status.key(),
+            esc(&q.date),
+            esc(&q.valid_until),
+            esc(&q.notes)
+        ));
+        for line in &q.lines {
+            s.push_str(&format!(
+                "QUOTELINE\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                esc(&q.id), esc(&line.id), esc(&line.product_id), esc(&line.label), line.qty, line.unit_price, line.discount
+            ));
+        }
+    }
+    for inv in &gestion.invoices {
+        s.push_str(&format!(
+            "INVOICE\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            esc(&inv.id),
+            esc(&inv.number),
+            esc(&inv.client_id),
+            esc(&inv.project_id),
+            esc(&inv.project_name),
+            esc(&inv.tranche_id),
+            esc(&inv.label),
+            inv.amount,
+            esc(&inv.date),
+            esc(&inv.due_date),
+            if inv.paid { 1 } else { 0 },
+            esc(&inv.notes)
+        ));
+    }
+    s
+}
+
+/// Merge the per-project CRM records of PPLUS4-6 into one shared directory,
+/// remapping every reference. Duplicates are recognised by client/product
+/// name and quote number, so the five seed clients do not become fifteen.
+fn merge_legacy_gestion(projects: &mut [Workspace], legacy: Vec<(usize, LegacyCrm)>) -> GestionDb {
+    let mut db = GestionDb::default();
+    let mut client_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); projects.len()];
+    let mut product_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); projects.len()];
+    let mut quote_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); projects.len()];
+    for (idx, old) in &legacy {
+        if *idx >= projects.len() {
+            continue;
+        }
+        for c in &old.clients {
+            let key = c.name.trim().to_lowercase();
+            let new_id = if let Some(existing) = db.clients.iter().find(|x| x.name.trim().to_lowercase() == key) {
+                existing.id.clone()
+            } else {
+                let mut copy = c.clone();
+                if copy.id.trim().is_empty() || db.clients.iter().any(|x| x.id == copy.id) {
+                    copy.id = new_id("c");
+                }
+                let id = copy.id.clone();
+                db.clients.push(copy);
+                id
+            };
+            client_maps[*idx].insert(c.id.clone(), new_id);
+        }
+        for p in &old.products {
+            let key = p.name.trim().to_lowercase();
+            let new_id = if let Some(existing) = db.products.iter().find(|x| x.name.trim().to_lowercase() == key) {
+                existing.id.clone()
+            } else {
+                let mut copy = p.clone();
+                if copy.id.trim().is_empty() || db.products.iter().any(|x| x.id == copy.id) {
+                    copy.id = new_id("pr");
+                }
+                let id = copy.id.clone();
+                db.products.push(copy);
+                id
+            };
+            product_maps[*idx].insert(p.id.clone(), new_id);
+        }
+        for q in &old.quotes {
+            let key = if q.number.trim().is_empty() { q.id.clone() } else { q.number.trim().to_lowercase() };
+            let new_id = if let Some(existing) = db
+                .quotes
+                .iter()
+                .find(|x| {
+                    if key == q.id {
+                        x.id == q.id
+                    } else {
+                        x.number.trim().to_lowercase() == key
+                    }
+                })
+                .map(|x| x.id.clone())
+            {
+                existing
+            } else {
+                let mut copy = q.clone();
+                copy.client_id = client_maps[*idx].get(&q.client_id).cloned().unwrap_or_else(|| q.client_id.clone());
+                copy.project_id = projects[*idx].id.clone();
+                for line in &mut copy.lines {
+                    line.product_id = product_maps[*idx].get(&line.product_id).cloned().unwrap_or_else(|| line.product_id.clone());
+                }
+                if copy.id.trim().is_empty() || db.quotes.iter().any(|x| x.id == copy.id) {
+                    copy.id = new_id("q");
+                }
+                let id = copy.id.clone();
+                db.quotes.push(copy);
+                id
+            };
+            quote_maps[*idx].insert(q.id.clone(), new_id);
+        }
+    }
+    for (idx, w) in projects.iter_mut().enumerate() {
+        for task in &mut w.tasks {
+            if let Some(id) = client_maps[idx].get(&task.client_id) {
+                task.client_id = id.clone();
+            }
+            if let Some(id) = product_maps[idx].get(&task.product_id) {
+                task.product_id = id.clone();
+            }
+            if let Some(id) = quote_maps[idx].get(&task.quote_id) {
+                task.quote_id = id.clone();
+            }
+        }
+        if let Some(id) = client_maps[idx].get(&w.client_id) {
+            w.client_id = id.clone();
+        }
+        if let Some(id) = quote_maps[idx].get(&w.billing_quote_id) {
+            w.billing_quote_id = id.clone();
+        }
+    }
+    db
+}
+
+pub fn deserialize_projects(data: &str) -> Option<(Vec<Workspace>, usize, GestionDb)> {
     let mut projects = Vec::new();
     let mut active = 0usize;
+    let mut legacy: Vec<(usize, LegacyCrm)> = Vec::new();
+    let mut shared = LegacyCrm::default();
+    let mut saw_gestion = false;
     for line in data.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if push_crm_line(&fields, &mut shared) {
+            saw_gestion = true;
+            continue;
+        }
         let (tag, rest) = match line.split_once('\t') {
             Some(x) => x,
             None => continue,
         };
         match tag {
             "ACTIVE" => active = rest.trim().parse().unwrap_or(0),
+            "GESTION" => saw_gestion = true,
             "WS" => {
-                if let Some(w) = deserialize_workspace(&unesc(rest)) {
+                if let Some((w, old)) = parse_workspace(&unesc(rest)) {
+                    legacy.push((projects.len(), old));
                     projects.push(w);
                 }
             }
@@ -2438,16 +3448,76 @@ pub fn deserialize_projects(data: &str) -> Option<(Vec<Workspace>, usize)> {
     if projects.is_empty() {
         return None;
     }
+    let mut db = if !shared.is_empty() {
+        GestionDb {
+            clients: shared.clients,
+            products: shared.products,
+            quotes: shared.quotes,
+            invoices: shared.invoices,
+            invoice_seq: shared.invoice_seq,
+        }
+    } else {
+        merge_legacy_gestion(&mut projects, legacy)
+    };
+    let _ = saw_gestion;
     for (i, w) in projects.iter_mut().enumerate() {
         if w.accent.trim().is_empty() {
             w.accent = project_accent(i);
         }
     }
+    reconcile_gestion(&mut projects, &mut db);
     let active = active.min(projects.len() - 1);
-    Some((projects, active))
+    Some((projects, active, db))
 }
 
-pub fn load_projects() -> (Vec<Workspace>, usize, Appearance, Install, Vec<Person>) {
+/// Repair the links between the shared directory and the projects: drop
+/// references to records that no longer exist, adopt an old free-text client
+/// name when it matches a shared client, and drop invoice ids whose invoice is
+/// gone.
+pub fn reconcile_gestion(projects: &mut [Workspace], db: &mut GestionDb) {
+    let max_existing = db
+        .invoices
+        .iter()
+        .filter_map(|i| i.number.rsplit('-').next().and_then(|n| n.parse::<u32>().ok()))
+        .max()
+        .unwrap_or(0);
+    db.invoice_seq = db.invoice_seq.max(max_existing);
+    for w in projects.iter_mut() {
+        if !w.client_id.is_empty() {
+            match db.client(&w.client_id) {
+                Some(c) => w.client_name = c.name.clone(),
+                None => w.client_id.clear(),
+            }
+        }
+        if w.client_id.is_empty() && !w.client_name.trim().is_empty() {
+            let key = w.client_name.trim().to_lowercase();
+            if let Some(c) = db.clients.iter().find(|c| c.name.trim().to_lowercase() == key) {
+                w.client_id = c.id.clone();
+                w.client_name = c.name.clone();
+            }
+        }
+        if !w.billing_quote_id.is_empty() && db.quote(&w.billing_quote_id).is_none() {
+            w.billing_quote_id.clear();
+        }
+        for t in &mut w.tranches {
+            if !t.invoice_id.is_empty() && db.invoice(&t.invoice_id).is_none() {
+                t.invoice_id.clear();
+                t.released = true;
+            }
+        }
+    }
+    let known_clients: Vec<String> = db.clients.iter().map(|c| c.id.clone()).collect();
+    for inv in &mut db.invoices {
+        if let Some(project) = projects.iter().find(|p| p.id == inv.project_id) {
+            inv.project_name = project.project_name.clone();
+        }
+        if !inv.client_id.is_empty() && !known_clients.contains(&inv.client_id) {
+            inv.client_id.clear();
+        }
+    }
+}
+
+pub fn load_projects() -> (Vec<Workspace>, usize, Appearance, Install, Vec<Person>, GestionDb) {
     load_projects_from(&app_dir())
 }
 
@@ -2498,24 +3568,34 @@ pub fn startup_data_error_in(dir: &Path) -> Option<String> {
     None
 }
 
-pub fn load_projects_from(app: &Path) -> (Vec<Workspace>, usize, Appearance, Install, Vec<Person>) {
+pub fn load_projects_from(app: &Path) -> (Vec<Workspace>, usize, Appearance, Install, Vec<Person>, GestionDb) {
     let settings = fs::read_to_string(app.join("settings.ppplus"))
         .ok()
         .and_then(|s| load_settings(&s));
     let (a, i, p) = settings.unwrap_or_else(|| (Appearance::default(), Install::default(), people()));
     let data_dir = if i.data_dir.trim().is_empty() { app.to_path_buf() } else { PathBuf::from(i.data_dir.trim()) };
-    let mut loaded = fs::read_to_string(data_dir.join("projects.ppplus"))
+    let portfolio = fs::read_to_string(data_dir.join("projects.ppplus"))
         .ok()
         .and_then(|s| deserialize_projects(&s));
-    if loaded.is_none() {
-        // First run after the multi-project update: the existing workspace
-        // becomes the first project instead of being lost.
-        let one = fs::read_to_string(data_dir.join("workspace.ppplus"))
-            .ok()
-            .and_then(|s| deserialize_workspace(&s));
-        loaded = Some((vec![one.unwrap_or_else(seed_workspace)], 0));
-    }
-    let (mut projects, active) = loaded.unwrap_or_else(|| (vec![seed_workspace()], 0));
+    let (mut projects, active, mut gestion) = match portfolio {
+        Some((projects, active, db)) => (projects, active, db),
+        None => {
+            // First run after the multi-project update: the existing workspace
+            // becomes the first project instead of being lost, and its old
+            // per-project CRM records become the shared directory.
+            match fs::read_to_string(data_dir.join("workspace.ppplus"))
+                .ok()
+                .and_then(|s| parse_workspace(&s))
+            {
+                Some((mut one, old)) => {
+                    let mut db = merge_legacy_gestion(std::slice::from_mut(&mut one), vec![(0, old)]);
+                    reconcile_gestion(std::slice::from_mut(&mut one), &mut db);
+                    (vec![one], 0, db)
+                }
+                None => (vec![seed_workspace()], 0, GestionDb::seed()),
+            }
+        }
+    };
     if projects.is_empty() {
         projects.push(seed_workspace());
     }
@@ -2524,33 +3604,44 @@ pub fn load_projects_from(app: &Path) -> (Vec<Workspace>, usize, Appearance, Ins
             w.accent = project_accent(idx);
         }
     }
+    if gestion.clients.is_empty() && gestion.products.is_empty() && gestion.quotes.is_empty() && gestion.invoices.is_empty() {
+        // A brand-new portfolio from the seed gets the example directory; a
+        // migrated empty portfolio stays empty.
+        if projects.iter().any(|w| w.id == "prj-main") {
+            gestion = GestionDb::seed();
+            reconcile_gestion(&mut projects, &mut gestion);
+        }
+    }
     let active = active.min(projects.len() - 1);
-    (projects, active, a, i, p)
+    (projects, active, a, i, p, gestion)
 }
 
-pub fn save_projects(projects: &[Workspace], active: usize, a: &Appearance, i: &Install, people: &[Person]) -> Result<(), String> {
+pub fn save_projects(projects: &[Workspace], active: usize, a: &Appearance, i: &Install, people: &[Person], gestion: &GestionDb) -> Result<(), String> {
     let dir = if i.data_dir.trim().is_empty() { default_data_dir() } else { PathBuf::from(i.data_dir.trim()) };
-    save_projects_to(&dir, &app_dir(), projects, active, a, i, people)
+    save_projects_to(&dir, &app_dir(), projects, active, a, i, people, gestion)
 }
 
 /// Same as `save_projects`, with the data and settings folders made explicit
 /// (used by the tests and by a portable data folder).
-pub fn save_projects_to(dir: &Path, app: &Path, projects: &[Workspace], active: usize, a: &Appearance, i: &Install, people: &[Person]) -> Result<(), String> {
+pub fn save_projects_to(dir: &Path, app: &Path, projects: &[Workspace], active: usize, a: &Appearance, i: &Install, people: &[Person], gestion: &GestionDb) -> Result<(), String> {
     if projects.is_empty() {
         return Err("Aucun projet à enregistrer.".into());
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    fs::write(dir.join("projects.ppplus"), serialize_projects(projects, active)).map_err(|e| e.to_string())?;
-    // Keep the active project in the single-project file for the local server.
+    fs::write(dir.join("projects.ppplus"), serialize_projects(projects, active, gestion)).map_err(|e| e.to_string())?;
+    // Keep the active project in the single-project file for the local server,
+    // with the shared Gestion Plus records so a client pull carries them too.
     let current = projects.get(active).unwrap_or(&projects[0]);
-    fs::write(dir.join("workspace.ppplus"), serialize_workspace(current)).map_err(|e| e.to_string())?;
+    let mut current_data = serialize_workspace(current);
+    current_data.push_str(&serialize_gestion_records(gestion));
+    fs::write(dir.join("workspace.ppplus"), current_data).map_err(|e| e.to_string())?;
     fs::create_dir_all(app).map_err(|e| e.to_string())?;
     fs::write(app.join("settings.ppplus"), serialize_settings(a, i, people)).map_err(|e| e.to_string())?;
     Ok(())
 }
 
 pub fn load_all() -> (Workspace, Appearance, Install, Vec<Person>) {
-    let (projects, active, a, i, p) = load_projects();
+    let (projects, active, a, i, p, _g) = load_projects();
     (projects.get(active).cloned().unwrap_or_else(seed_workspace), a, i, p)
 }
 
@@ -2562,6 +3653,100 @@ pub fn save_all(w: &Workspace, a: &Appearance, i: &Install, people: &[Person]) -
     fs::create_dir_all(&app).map_err(|e| e.to_string())?;
     fs::write(app.join("settings.ppplus"), serialize_settings(a, i, people)).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+pub fn export_json(w: &Workspace) -> String {
+    fn q(s: &str) -> String {
+        let mut o = String::from("\"");
+        for c in s.chars() {
+            match c {
+                '"' => o.push_str("\\\""),
+                '\\' => o.push_str("\\\\"),
+                '\n' => o.push_str("\\n"),
+                '\r' => o.push_str("\\r"),
+                '\t' => o.push_str("\\t"),
+                c if (c as u32) < 32 => o.push(' '),
+                c => o.push(c),
+            }
+        }
+        o.push('"');
+        o
+    }
+    let mut s = String::from("{\n  \"projectName\": ");
+    s.push_str(&q(&w.project_name));
+    s.push_str(",\n  \"projectDescription\": ");
+    s.push_str(&q(&w.project_description));
+    s.push_str(",\n  \"manager\": ");
+    s.push_str(&q(&w.manager_id));
+    s.push_str(",\n  \"client\": ");
+    s.push_str(&q(&w.client_name));
+    s.push_str(",\n  \"reference\": ");
+    s.push_str(&q(&w.reference));
+    s.push_str(",\n  \"gestionPlusUrl\": ");
+    s.push_str(&q(&w.gp_url));
+    s.push_str(",\n  \"watchObjective\": ");
+    s.push_str(&q(&w.watch_objective));
+    s.push_str(",\n  \"tasks\": [\n");
+    for (i, t) in w.tasks.iter().enumerate() {
+        s.push_str(&format!(
+            "    {{\"id\": {}, \"title\": {}, \"status\": {}, \"priority\": {}, \"assignee\": {}, \"tag\": {}, \"start\": {}, \"end\": {}, \"progress\": {}, \"budget\": {}, \"deps\": [{}], \"notes\": {}, \"attachments\": [{}], \"gp\": {{\"client\": {}, \"produit\": {}, \"devis\": {}, \"url\": {}}}, \"parent\": {}}}",
+            q(&t.id), q(&t.title), q(t.status.key()), q(t.priority.label()), q(&t.assignee), q(&t.tag),
+            q(&t.start), q(&t.end), t.progress, t.budget,
+            t.deps.iter().map(|d| q(d)).collect::<Vec<_>>().join(", "), q(&t.notes),
+            t.attachments.iter().map(|a| format!("{{\"kind\": {}, \"id\": {}}}", q(a.kind.key()), q(&a.id))).collect::<Vec<_>>().join(", "),
+            q(&t.gp.client), q(&t.gp.produit), q(&t.gp.devis), q(&t.gp.url), q(&t.parent)
+        ));
+        if i + 1 < w.tasks.len() { s.push(','); }
+        s.push('\n');
+    }
+    s.push_str("  ],\n  \"pages\": [\n");
+    for (i, p) in w.pages.iter().enumerate() {
+        s.push_str(&format!("    {{\"id\": {}, \"title\": {}, \"emoji\": {}, \"body\": {}}}", q(&p.id), q(&p.title), q(&p.emoji), q(&p.body)));
+        if i + 1 < w.pages.len() { s.push(','); }
+        s.push('\n');
+    }
+    s.push_str("  ],\n  \"formulas\": [\n");
+    for (i, f) in w.formulas.iter().enumerate() {
+        s.push_str(&format!("    {{\"id\": {}, \"name\": {}, \"expression\": {}, \"format\": {}}}", q(&f.id), q(&f.name), q(&f.expression), q(&f.format)));
+        if i + 1 < w.formulas.len() { s.push(','); }
+        s.push('\n');
+    }
+    s.push_str("  ],\n  \"decks\": [\n");
+    for (di, d) in w.decks.iter().enumerate() {
+        s.push_str(&format!("    {{\"id\": {}, \"title\": {}, \"theme\": {}, \"slides\": [\n", q(&d.id), q(&d.title), q(&d.theme)));
+        for (si, sl) in d.slides.iter().enumerate() {
+            s.push_str(&format!("      {{\"layout\": {}, \"title\": {}, \"body\": {}, \"notes\": {}}}", q(&sl.layout), q(&sl.title), q(&sl.body), q(&sl.notes)));
+            if si + 1 < d.slides.len() { s.push(','); }
+            s.push('\n');
+        }
+        s.push_str("    ]}");
+        if di + 1 < w.decks.len() { s.push(','); }
+        s.push('\n');
+    }
+    s.push_str("  ],\n  \"feeds\": [\n");
+    for (fi, feed) in w.feeds.iter().enumerate() {
+        s.push_str(&format!(
+            "    {{\"id\": {}, \"title\": {}, \"url\": {}, \"category\": {}, \"lastSync\": {}, \"items\": [\n",
+            q(&feed.id), q(&feed.title), q(&feed.url), q(&feed.category), feed.last_sync
+        ));
+        for (ii, item) in feed.items.iter().enumerate() {
+            s.push_str(&format!(
+                "      {{\"title\": {}, \"link\": {}, \"summary\": {}, \"published\": {}, \"status\": {}, \"score\": {}, \"note\": {}}}",
+                q(&item.title), q(&item.link), q(&item.summary), q(&item.published), q(item.status.key()), item.score, q(&item.note)
+            ));
+            if ii + 1 < feed.items.len() { s.push(','); }
+            s.push('\n');
+        }
+        s.push_str("    ]}");
+        if fi + 1 < w.feeds.len() { s.push(','); }
+        s.push('\n');
+    }
+    s.push_str("  ],\n  \"watchObjective\": ");
+    s.push_str(&q(&w.watch_objective));
+    s.push_str(",\n  \"watchCadence\": ");
+    s.push_str(&q(&w.watch_cadence));
+    s.push_str("\n}\n");
+    s
 }
 
 // --- formula evaluator ---------------------------------------------------------
@@ -2893,11 +4078,44 @@ mod tests {
     }
 
     #[test]
+    fn kanban_names_and_pdfs_round_trip() {
+        let mut ws = seed_workspace();
+        assert_eq!(ws.status_name(Status::Todo), "À faire");
+        assert!(ws.rename_status(Status::Todo, "Backlog client").is_ok());
+        assert_eq!(ws.status_name(Status::Todo), "Backlog client");
+        assert!(ws.rename_status(Status::Todo, "Terminé").is_err());
+        assert!(ws.rename_status(Status::Todo, "   ").is_err());
+        ws.pdfs.push(PdfDoc {
+            id: "pdf-test".into(),
+            title: "Note importée".into(),
+            file_name: "note.pdf".into(),
+            path: "C:\\temp\\note.pdf".into(),
+            imported_at: 42,
+            bytes: 1200,
+            note: "Page 2 sans texte.".into(),
+            pages: vec![
+                crate::pdf::PdfPage { number: 1, text: "Bonjour\n\nDeuxième paragraphe.".into() },
+                crate::pdf::PdfPage { number: 2, text: String::new() },
+            ],
+        });
+        ws.selected_pdf_id = "pdf-test".into();
+        let s = serialize_workspace(&ws);
+        assert!(s.starts_with("PPLUS8"));
+        let back = deserialize_workspace(&s).expect("parse");
+        assert_eq!(back.status_name(Status::Todo), "Backlog client");
+        assert_eq!(back.pdfs.len(), 1);
+        assert_eq!(back.pdfs[0].pages.len(), 2);
+        assert_eq!(back.pdfs[0].pages[1].text, "");
+        assert_eq!(back.selected_pdf_id, "pdf-test");
+    }
+
+    #[test]
     fn round_trip_workspace() {
         let ws = seed_workspace();
         let s = serialize_workspace(&ws);
         let back = deserialize_workspace(&s).expect("parse");
         assert_eq!(back.tasks.len(), ws.tasks.len());
+        assert_eq!(back.tasks.iter().filter(|t| t.parent == "t4").count(), 3);
         assert_eq!(back.pages.len(), ws.pages.len());
         assert_eq!(back.decks.len(), ws.decks.len());
         assert_eq!(back.project_name, ws.project_name);
@@ -2911,11 +4129,12 @@ mod tests {
         assert_eq!(back.tasks[3].gp.client, ws.tasks[3].gp.client);
         assert_eq!(back.gp_url, ws.gp_url);
         assert_eq!(back.watch_objective, ws.watch_objective);
-        assert_eq!(back.clients.len(), ws.clients.len());
-        assert_eq!(back.products.len(), ws.products.len());
-        assert_eq!(back.quotes.len(), ws.quotes.len());
-        assert_eq!(back.quotes[0].lines.len(), ws.quotes[0].lines.len());
         assert_eq!(back.tasks[3].client_id, ws.tasks[3].client_id);
+        assert_eq!(back.client_id, ws.client_id);
+        assert_eq!(back.billing_quote_id, ws.billing_quote_id);
+        assert_eq!(back.tranches.len(), ws.tranches.len());
+        assert_eq!(back.tranches[1].threshold, 30);
+        assert_eq!(back.tranches[1].percent, 30.0);
         assert_eq!(back.gridbooks.len(), ws.gridbooks.len());
         assert_eq!(back.selected_grid_id, ws.selected_grid_id);
         assert_eq!(back.gridbooks[0].sheets.len(), 3);
@@ -2953,29 +4172,186 @@ mod tests {
     #[test]
     fn gestion_plus_seed_formulas_and_links() {
         let ws = seed_workspace();
-        assert_eq!(ws.clients.len(), 5);
-        assert_eq!(ws.products.len(), 6);
-        assert_eq!(ws.quotes.len(), 3);
+        let db = GestionDb::seed();
+        assert_eq!(db.clients.len(), 5);
+        assert_eq!(db.products.len(), 6);
+        assert_eq!(db.quotes.len(), 3);
         // qty * unitPrice * (1 - discount / 100), summed per quote.
-        assert_eq!(ws.quotes[0].total(), 15_250.0);
-        assert_eq!(ws.quotes[1].total(), 8_255.0);
-        assert_eq!(ws.quotes[2].total(), 5_730.0);
-        assert_eq!(ws.crm_accepted_revenue(), 15_250.0);
-        assert_eq!(ws.crm_pipeline(), 13_985.0);
-        assert_eq!(ws.crm_pending(), 1);
-        assert_eq!(ws.next_quote_number(), "GP-2026-047");
+        assert_eq!(db.quotes[0].total(), 15_250.0);
+        assert_eq!(db.quotes[1].total(), 8_255.0);
+        assert_eq!(db.quotes[2].total(), 5_730.0);
+        assert_eq!(db.accepted_revenue(), 15_250.0);
+        assert_eq!(db.pipeline(), 13_985.0);
+        assert_eq!(db.pending(), 1);
+        assert_eq!(db.next_quote_number(), "GP-2026-047");
         assert_eq!(ws.crm_tasks_for_quote("q1").len(), 4);
         assert_eq!(ws.crm_tasks_for_client("c2").len(), 5);
         // Nine seed tasks carry client/product/quote ids (workspace-data.ts:893).
         assert_eq!(ws.crm_linked_task_count(), 9);
-        let back = deserialize_workspace(&serialize_workspace(&ws)).expect("parse");
-        assert_eq!(back.clients[0].name, "Atelier Nova");
-        assert_eq!(back.products[2].price, 7_500.0);
-        assert_eq!(back.quotes[0].status, QuoteStatus::Accepted);
-        assert_eq!(back.quotes[0].lines[1].discount, 10.0);
-        assert_eq!(back.tasks[3].client_id, "c1");
-        assert_eq!(back.tasks[3].quote_id, "q2");
-        assert_eq!(back.crm_accepted_revenue(), 15_250.0);
+        let data = serialize_projects(&[ws.clone()], 0, &db);
+        let (back, _, back_db) = deserialize_projects(&data).expect("parse");
+        assert_eq!(back_db.clients[0].name, "Atelier Nova");
+        assert_eq!(back_db.products[2].price, 7_500.0);
+        assert_eq!(back_db.quotes[0].status, QuoteStatus::Accepted);
+        assert_eq!(back_db.quotes[0].lines[1].discount, 10.0);
+        assert_eq!(back[0].tasks[3].client_id, "c1");
+        assert_eq!(back[0].tasks[3].quote_id, "q2");
+        assert_eq!(back_db.accepted_revenue(), 15_250.0);
+        // One database: every project points at the same client record.
+        assert_eq!(back[0].client_id, "c2");
+        assert_eq!(back_db.client(&back[0].client_id).map(|c| c.name.as_str()), Some("Groupe Méridian"));
+    }
+
+    #[test]
+    fn one_shared_directory_feeds_every_project() {
+        let mut db = GestionDb::seed();
+        db.clients.push(CrmClient { id: "c9".into(), name: "Client Partagé".into(), ..CrmClient::new() });
+        let mut first = seed_workspace();
+        first.client_id = "c9".into();
+        first.client_name = "Client Partagé".into();
+        let mut second = blank_workspace("Projet B");
+        second.id = "prj-b".into();
+        second.client_id = "c1".into();
+        second.client_name = "Atelier Nova".into();
+        let data = serialize_projects(&[first, second], 0, &db);
+        let (projects, _, back) = deserialize_projects(&data).expect("shared parse");
+        assert_eq!(back.clients.len(), 6);
+        // Both projects point into the same directory, not into private copies.
+        assert_eq!(back.client(&projects[0].client_id).map(|c| c.name.as_str()), Some("Client Partagé"));
+        assert_eq!(back.client(&projects[1].client_id).map(|c| c.name.as_str()), Some("Atelier Nova"));
+        assert_eq!(projects[1].client_id, "c1");
+        // The paid deposit and its stage survive together.
+        assert_eq!(back.invoices.len(), 1);
+        assert_eq!(projects[0].tranches[0].invoice_id, "inv1");
+        assert_eq!(projects[0].tranche_status(&projects[0].tranches[0], &back), TrancheStatus::Paid);
+    }
+
+    #[test]
+    fn legacy_per_project_crm_is_merged_without_duplicates() {
+        let legacy = |extra: &str| {
+            let data = format!(
+                "PPLUS6\nPROJECT\tAncien projet\tDescription\tu1\tAtelier Nova\tR1\nTASK\tt1\tÉtape\tdoing\tHaute\tu1\tProduit\t2026-11-02\t2026-11-06\t50\t1000\t\t\nTASKLINK\tt1\tc1\tpr1\tq1\nCLIENT\tc1\tAtelier Nova\tClaire\tc@a.fr\t0100000000\tLyon\tAgence\t#d8d3f0\nPRODUCT\tpr1\tLicence\tLogiciel\t4900\tan\tOffre\nQUOTE\tq1\tGP-2026-041\tc1\tTitre\taccepte\t2026-11-06\t2026-12-06\tNotes\n{extra}"
+            );
+            esc(&data)
+        };
+        let data = format!(
+            "PPLUSM1\nACTIVE\t0\nWS\t{}\nWS\t{}\n",
+            legacy(""),
+            legacy("CLIENT\tc2\tDeuxième client\tPaul\tp@b.fr\t0200000000\tParis\tPME\t#cfe3d4\n")
+        );
+        let (projects, _, db) = deserialize_projects(&data).expect("legacy parse");
+        // Atelier Nova and the licence exist once even though both projects
+        // carried a copy; the second project's own client is preserved.
+        assert_eq!(db.clients.len(), 2);
+        assert_eq!(db.products.len(), 1);
+        assert_eq!(db.quotes.len(), 1);
+        assert_eq!(db.quotes[0].project_id, projects[0].id);
+        assert_eq!(projects[0].tasks[0].client_id, "c1");
+        assert_eq!(projects[1].tasks[0].client_id, "c1");
+        assert_eq!(projects[1].tasks[0].quote_id, "q1");
+        assert_eq!(projects[1].client_id, db.clients[0].id);
+        assert_eq!(projects[1].client_name, "Atelier Nova");
+    }
+
+    #[test]
+    fn tranches_follow_progress_contract_and_invoice_state() {
+        let ws = seed_workspace();
+        let db = GestionDb::seed();
+        let quote = db.quote("q1");
+        let base = ws.billing_base(quote);
+        assert_eq!(base, 15_250.0);
+        // 20 / 30 / 30 / 20 of the 15 250 € accepted quote.
+        assert_eq!(ws.tranches[0].amount(base), 3_050.0);
+        assert_eq!(ws.tranches[1].amount(base), 4_575.0);
+        assert_eq!(ws.planned_tranche_total(quote), 15_250.0);
+        assert_eq!(ws.tranche_status(&ws.tranches[0], &db), TrancheStatus::Paid);
+        // Project progress is 37 %, so the 30 % stage is ready and 70 % is not.
+        assert_eq!(ws.progress(), 37);
+        assert_eq!(ws.tranche_status(&ws.tranches[1], &db), TrancheStatus::Ready);
+        assert_eq!(ws.tranche_status(&ws.tranches[2], &db), TrancheStatus::Planned);
+        assert_eq!(ws.tranche_status(&ws.tranches[3], &db), TrancheStatus::Planned);
+        assert_eq!(ws.ready_tranche_count(&db), 1);
+        // A manual release makes a planned stage billable.
+        let mut released = ws.tranches[2].clone();
+        released.released = true;
+        assert_eq!(tranche_status(&released, 37, None, today_str().as_str()), TrancheStatus::Ready);
+        // A past date triggers it too.
+        let mut dated = ws.tranches[2].clone();
+        dated.trigger = TrancheTrigger::Date;
+        dated.due_date = "2000-01-01".into();
+        assert_eq!(tranche_status(&dated, 0, None, "2026-12-06"), TrancheStatus::Ready);
+        // An issued invoice shows "Facturée"; paying it moves to "Payée".
+        let mut invoice = db.invoices[0].clone();
+        invoice.paid = false;
+        invoice.id = "inv-x".into();
+        assert_eq!(tranche_status(&ws.tranches[1], 37, Some(&invoice), "2026-12-06"), TrancheStatus::Invoiced);
+        invoice.paid = true;
+        assert_eq!(tranche_status(&ws.tranches[1], 37, Some(&invoice), "2026-12-06"), TrancheStatus::Paid);
+        // Without a quote, the summed root budgets are the fallback base.
+        assert_eq!(ws.billing_base(None), 99_600.0);
+    }
+
+    #[test]
+    fn invoice_numbers_continue_and_totals_add_up() {
+        let mut db = GestionDb::seed();
+        assert_eq!(db.next_invoice_number(), "FAC-2026-002");
+        db.invoices.push(CrmInvoice {
+            id: "inv9".into(),
+            number: "FAC-2026-009".into(),
+            client_id: "c2".into(),
+            project_id: "prj-main".into(),
+            project_name: "Lancement Projet Plus".into(),
+            tranche_id: "tr2".into(),
+            label: "Conception validée".into(),
+            amount: 4_575.0,
+            date: "2026-12-06".into(),
+            due_date: "2027-01-05".into(),
+            paid: false,
+            notes: String::new(),
+        });
+        assert_eq!(db.next_invoice_number(), "FAC-2026-010");
+        assert_eq!(db.invoiced_total(), 7_625.0);
+        assert_eq!(db.paid_total(), 3_050.0);
+        assert_eq!(db.outstanding_total(), 4_575.0);
+        assert_eq!(db.invoices_for_project("prj-main").len(), 2);
+        assert_eq!(db.invoices_for_client("c2"), 2);
+        // Allocation advances a stored sequence; deleting the highest invoice
+        // must not hand its number out again.
+        assert_eq!(db.take_invoice_number(), "FAC-2026-010");
+        assert_eq!(db.next_invoice_number(), "FAC-2026-011");
+        db.invoices.retain(|i| i.number != "FAC-2026-009");
+        assert_eq!(db.next_invoice_number(), "FAC-2026-011");
+        // The sequence survives the shared-store round-trip.
+        let data = serialize_projects(&[seed_workspace()], 0, &db);
+        let (_, _, back) = deserialize_projects(&data).expect("sequence parse");
+        assert_eq!(back.invoice_seq, 10);
+        assert_eq!(back.next_invoice_number(), "FAC-2026-011");
+    }
+
+    #[test]
+    fn old_free_text_client_is_adopted_when_it_matches() {
+        let mut db = GestionDb::seed();
+        let mut ws = blank_workspace("Projet");
+        ws.client_id.clear();
+        ws.client_name = "Atelier Nova".into();
+        let mut projects = vec![ws];
+        reconcile_gestion(&mut projects, &mut db);
+        assert_eq!(projects[0].client_id, "c1");
+        assert_eq!(projects[0].client_name, "Atelier Nova");
+    }
+
+    #[test]
+    fn sync_payload_carries_the_shared_database() {
+        let mut body = serialize_workspace(&seed_workspace());
+        let db = GestionDb::seed();
+        body.push_str(&serialize_gestion_records(&db));
+        let (ws, shared) = parse_workspace(&body).expect("sync parse");
+        assert_eq!(ws.project_name, "Lancement Projet Plus");
+        assert_eq!(shared.clients.len(), 5);
+        assert_eq!(shared.quotes.len(), 3);
+        assert_eq!(shared.invoices.len(), 1);
+        assert_eq!(shared.clients[0].name, "Atelier Nova");
+        assert_eq!(shared.invoices[0].number, "FAC-2026-001");
     }
 
     #[test]
@@ -2992,8 +4368,8 @@ mod tests {
         // Editing one project must not change the other.
         let mut first_changed = first.clone();
         first_changed.tasks[0].progress = 99;
-        let data = serialize_projects(&[first_changed.clone(), second.clone()], 1);
-        let (back, active) = deserialize_projects(&data).expect("multi parse");
+        let data = serialize_projects(&[first_changed.clone(), second.clone()], 1, &GestionDb::seed());
+        let (back, active, _db) = deserialize_projects(&data).expect("multi parse");
         assert_eq!(active, 1);
         assert_eq!(back.len(), 2);
         assert_eq!(back[0].tasks[0].progress, 99);
@@ -3023,18 +4399,28 @@ mod tests {
         let app = Appearance::default();
         let install = Install { data_dir: dir.to_string_lossy().to_string(), ..Install::default() };
         let crew = people();
-        save_projects_to(&dir, &dir, &[first.clone(), second.clone()], 1, &app, &install, &crew).expect("save");
-        let (mut reopened, active, _a, _i, _p) = load_projects_from(&dir);
+        let db = GestionDb::seed();
+        save_projects_to(&dir, &dir, &[first.clone(), second.clone()], 1, &app, &install, &crew, &db).expect("save");
+        let (mut reopened, active, _a, _i, _p, reopened_db) = load_projects_from(&dir);
         assert_eq!(active, 1);
         assert_eq!(reopened.len(), 2);
+        assert_eq!(reopened_db.clients.len(), 5);
+        assert_eq!(reopened_db.invoices.len(), 1);
+        // The file the local server exposes to clients carries the common
+        // Gestion Plus records as well as the active project.
+        let served = std::fs::read_to_string(dir.join("workspace.ppplus")).expect("served file");
+        assert!(served.contains("INVOICE\tinv1"));
+        assert!(served.contains("CLIENT\tc2\tGroupe Méridian"));
         assert_eq!(reopened[0].project_name, "Projet A");
         assert_eq!(reopened[1].project_name, "Projet B");
         assert_eq!(reopened[1].tasks.len(), 1);
         assert_eq!(reopened[1].tasks[0].title, "Tâche propre au projet B");
-        assert_eq!(reopened[0].tasks.len(), 15);
+        assert_eq!(reopened[0].tasks.len(), 18);
+        assert_eq!(reopened[0].root_tasks().len(), 15);
+        assert_eq!(reopened[0].children("t4").len(), 3);
         // Switch back and restart: the active index survives too.
-        save_projects_to(&dir, &dir, &reopened, 0, &app, &install, &crew).expect("save 2");
-        let (again, active, _a, _i, _p) = load_projects_from(&dir);
+        save_projects_to(&dir, &dir, &reopened, 0, &app, &install, &crew, &reopened_db).expect("save 2");
+        let (again, active, _a, _i, _p, _db) = load_projects_from(&dir);
         assert_eq!(active, 0);
         assert_eq!(again[1].tasks.len(), 1);
         reopened.clear();
@@ -3048,7 +4434,7 @@ mod tests {
             .join("target")
             .join(format!("pplus-guard-{}", now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("projects.ppplus"), serialize_projects(&[seed_workspace()], 0)).unwrap();
+        std::fs::write(dir.join("projects.ppplus"), serialize_projects(&[seed_workspace()], 0, &GestionDb::seed())).unwrap();
         assert!(startup_data_error_in(&dir).is_none(), "a valid portfolio opens normally");
         std::fs::write(dir.join("projects.ppplus"), "PPLUSM1\nACTIVE\t0\nWS\tbroken").unwrap();
         let error = startup_data_error_in(&dir).expect("a corrupt portfolio must be refused");
@@ -3065,7 +4451,11 @@ mod tests {
         let data = serialize_workspace(&seed_workspace());
         let ws = deserialize_workspace(&data).expect("single parse");
         assert_eq!(ws.project_name, "Lancement Projet Plus");
-        assert_eq!(ws.tasks.len(), 15);
+        assert_eq!(ws.tasks.len(), 18);
+        assert_eq!(ws.root_tasks().len(), 15);
+        assert_eq!(ws.children("t4").len(), 3);
+        assert_eq!(ws.task_depth("t4b"), 1);
+        assert!(ws.is_descendant("t4b", "t4"));
         assert_eq!(ws.accent, PROJECT_ACCENTS[0]);
     }
 
@@ -3083,6 +4473,63 @@ mod tests {
             assert!(d.slides.len() >= 4, "{} doit avoir des diapositives", d.name);
         }
         assert!(formula_presets().len() >= 3);
+    }
+
+    #[test]
+    fn nested_steps_are_stored_and_counted_once() {
+        let ws = seed_workspace();
+        assert_eq!(ws.children("t4").len(), 3);
+        assert_eq!(ws.child_count("t4"), 3);
+        assert_eq!(ws.children_avg_progress("t4"), Some(67));
+        assert_eq!(ws.subtree_span("t4"), Some(("2026-11-12".into(), "2026-11-25".into())));
+        assert_eq!(ws.descendant_ids("t4").len(), 3);
+        // Project indicators are computed on the 15 root steps, never on both
+        // a step and its sub-steps.
+        assert_eq!(ws.tasks.len(), 18);
+        assert_eq!(ws.root_tasks().len(), 15);
+        assert_eq!(ws.progress(), 37);
+        assert_eq!(ws.total_budget(), 99_600);
+        let back = deserialize_workspace(&serialize_workspace(&ws)).expect("nested parse");
+        assert_eq!(back.task("t4b").unwrap().parent, "t4");
+        assert_eq!(back.children("t4").len(), 3);
+        // A file describing a two-step cycle keeps every task and breaks the
+        // loop instead of hiding the steps in the tree.
+        let broken = serialize_workspace(&ws)
+            .replace("TASKP\tt4a\tt4", "TASKP\tt4a\tt4b")
+            .replace("TASKP\tt4b\tt4", "TASKP\tt4b\tt4a");
+        let repaired = deserialize_workspace(&broken).expect("cyclic parse");
+        assert_eq!(repaired.tasks.len(), 18);
+        for task in &repaired.tasks {
+            let mut cur = task.parent.clone();
+            let mut guard = 0;
+            while !cur.is_empty() && guard < 20 {
+                assert_ne!(cur, task.id, "cycle left on {}", task.id);
+                cur = repaired.task(&cur).map(|t| t.parent.clone()).unwrap_or_default();
+                guard += 1;
+            }
+            assert!(guard < 20, "unbounded parent chain on {}", task.id);
+        }
+    }
+
+    #[test]
+    fn subtask_defaults_follow_the_parent() {
+        let ws = seed_workspace();
+        let parent = ws.task("t4").unwrap();
+        let child = Task::subtask_of(parent);
+        assert_eq!(child.parent, "t4");
+        assert_eq!(child.status, Status::Todo);
+        assert_eq!(child.assignee, parent.assignee);
+        assert_eq!(child.tag, parent.tag);
+        assert_eq!(child.priority, parent.priority);
+        assert_eq!(child.start, "2026-11-12");
+        assert_eq!(child.end, "2026-11-14");
+        assert_eq!(child.progress, 0);
+        assert_eq!(child.budget, 0);
+        // Inside a finished step, a new phase is still open.
+        let done = ws.task("t1").unwrap();
+        let phase = Task::subtask_of(done);
+        assert_eq!(phase.status, Status::Todo);
+        assert_eq!(phase.end, "2026-11-04");
     }
 
     #[test]

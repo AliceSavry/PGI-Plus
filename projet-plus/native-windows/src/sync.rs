@@ -180,7 +180,11 @@ fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-fn respond(stream: &mut TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+/// The original 1.0.0 launcher (`application/main.py`, `WorkspaceHandler.end_headers`)
+/// sends `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+/// `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY` on every response.
+/// The rebuild's TCP server keeps the same four headers.
+fn response_head(code: u16, kind: &str, length: usize) -> String {
     let reason = match code {
         200 => "OK",
         400 => "Bad Request",
@@ -188,11 +192,13 @@ fn respond(stream: &mut TcpStream, code: u16, kind: &str, body: &[u8]) -> std::i
         500 => "Internal Server Error",
         _ => "OK",
     };
-    let head = format!(
-        "HTTP/1.1 {code} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(head.as_bytes())?;
+    format!(
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
+    )
+}
+
+fn respond(stream: &mut TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+    stream.write_all(response_head(code, kind, body.len()).as_bytes())?;
     stream.write_all(body)?;
     stream.flush()
 }
@@ -356,6 +362,21 @@ mod tests {
     use crate::model::{seed_workspace, serialize_workspace};
 
     #[test]
+    fn responses_carry_the_original_launcher_headers() {
+        let head = response_head(200, "text/plain; charset=utf-8", 2);
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert!(head.contains("Content-Length: 2\r\n"), "{head}");
+        for expected in [
+            "Cache-Control: no-store\r\n",
+            "X-Content-Type-Options: nosniff\r\n",
+            "Referrer-Policy: no-referrer\r\n",
+            "X-Frame-Options: DENY\r\n",
+        ] {
+            assert!(head.contains(expected), "missing {expected:?} in {head}");
+        }
+    }
+
+    #[test]
     fn server_round_trip() {
         let dir = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir()).join(format!("tests-tmp-sync-{}", now_ms()));
         let _ = fs::create_dir_all(&dir);
@@ -365,12 +386,14 @@ mod tests {
         let handle = start_server(InstallMode::Local, port, dir.clone());
         std::thread::sleep(Duration::from_millis(220));
         assert!(health("127.0.0.1", port).is_ok(), "health: {}", handle.status().message);
-        let text = serialize_workspace(&seed_workspace());
+        let mut text = serialize_workspace(&seed_workspace());
+        text.push_str(&crate::model::serialize_gestion_records(&crate::model::GestionDb::seed()));
         let pushed = push_workspace("127.0.0.1", port, &text);
         assert!(pushed.is_ok(), "push: {:?} / état: {:?}", pushed, handle.status());
         let got = fetch_workspace("127.0.0.1", port).expect("fetch");
-        assert!(got.starts_with("PPLUS5"));
+        assert!(got.starts_with("PPLUS8"));
         assert!(got.contains("Lancement Projet Plus"));
+        assert!(got.contains("INVOICE\tinv1"), "the shared ledger travels with the project");
         handle.stop();
         let _ = fs::remove_dir_all(&dir);
     }

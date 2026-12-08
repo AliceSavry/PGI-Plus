@@ -9,12 +9,19 @@ mod grid;
 mod grid_view;
 mod install;
 mod model;
+mod pdf;
+mod pdf_view;
 mod rss;
 mod sync;
+mod billing;
 mod deckcraft;
 mod theme;
 mod views;
 mod wordcraft;
+#[path = "../../../risk-plus/native/src/json.rs"]
+mod json;
+#[path = "../../../risk-plus/native/src/updates.rs"]
+mod updates;
 
 use model::*;
 use theme::*;
@@ -36,14 +43,29 @@ pub enum View {
     Gantt,
     Table,
     Docs,
+    Pdf,
     Presentation,
     Charts,
     Watch,
     Crm,
+    Billing,
 }
 
 impl View {
-    pub const ALL: [View; 10] = [View::Projects, View::Dashboard, View::Kanban, View::Gantt, View::Table, View::Docs, View::Presentation, View::Charts, View::Watch, View::Crm];
+    pub const ALL: [View; 12] = [
+        View::Projects,
+        View::Dashboard,
+        View::Kanban,
+        View::Gantt,
+        View::Table,
+        View::Docs,
+        View::Pdf,
+        View::Presentation,
+        View::Charts,
+        View::Watch,
+        View::Crm,
+        View::Billing,
+    ];
     pub fn id(self) -> &'static str {
         match self {
             View::Projects => "projects",
@@ -52,10 +74,12 @@ impl View {
             View::Gantt => "gantt",
             View::Table => "table",
             View::Docs => "docs",
+            View::Pdf => "pdf",
             View::Presentation => "presentation",
             View::Charts => "charts",
             View::Watch => "watch",
             View::Crm => "crm",
+            View::Billing => "billing",
         }
     }
     pub fn label(self) -> &'static str {
@@ -66,10 +90,12 @@ impl View {
             View::Gantt => "Gantt",
             View::Table => "Gridcraft",
             View::Docs => "Wordcraft",
+            View::Pdf => "PDFCraft",
             View::Presentation => "Deckcraft",
             View::Charts => "Graphiques",
             View::Watch => "Veille",
             View::Crm => "Gestion Plus",
+            View::Billing => "Facturation",
         }
     }
     pub fn icon(self) -> Icon {
@@ -80,20 +106,25 @@ impl View {
             View::Gantt => Icon::Timeline,
             View::Table => Icon::Table,
             View::Docs => Icon::Doc,
+            View::Pdf => Icon::Pdf,
             View::Presentation => Icon::Presentation,
             View::Charts => Icon::Chart,
             View::Watch => Icon::Rss,
             View::Crm => Icon::Building,
+            View::Billing => Icon::Euro,
         }
     }
 }
 
-/// The three tabs of the Gestion Plus workspace (CrmView.tsx:21).
+/// The four tabs of the shared Gestion Plus workspace. The original CrmView
+/// has clients, products and quotes (CrmView.tsx:21); invoices are the
+/// requested shared billing addition.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CrmTab {
     Clients,
     Products,
     Quotes,
+    Invoices,
 }
 
 impl CrmTab {
@@ -102,6 +133,7 @@ impl CrmTab {
             CrmTab::Clients => "Clients",
             CrmTab::Products => "Produits",
             CrmTab::Quotes => "Devis",
+            CrmTab::Invoices => "Factures",
         }
     }
 }
@@ -126,6 +158,7 @@ pub enum ModalKind {
     About,
     Help,
     Import,
+    PdfImport,
     ConfirmReset,
     Templates,
     GpLinks,
@@ -135,6 +168,7 @@ pub enum ModalKind {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TaskTab {
     Details,
+    Sub,
     Deps,
     Docs,
     Gp,
@@ -178,6 +212,10 @@ pub struct KanbanState {
     pub compose_text: String,
     pub drag: Option<String>,
     pub hover_column: Option<Status>,
+    /// Inline rename of one category (click its name in the column header).
+    pub renaming: Option<Status>,
+    pub rename_text: String,
+    pub rename_focus: bool,
 }
 
 #[derive(Clone)]
@@ -196,6 +234,11 @@ pub struct GanttState {
     pub drag: Option<GanttDrag>,
     pub scroll_x: f32,
     pub pan_from: Option<(f32, f32)>,
+    /// Empty = the whole project. Otherwise the step whose own Gantt is shown
+    /// (the step and everything below it).
+    pub scope: String,
+    /// Steps whose sub-steps are folded in the list.
+    pub collapsed: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -220,6 +263,36 @@ pub struct TableState {
     pub sort_col: usize,
     pub asc: bool,
     pub search: String,
+}
+
+/// Basic file-browser state for the PDFCraft import dialog. egui has no native
+/// file picker, so the rebuild lists folders and .pdf files itself.
+#[derive(Clone)]
+pub struct PdfFileEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+pub struct PdfState {
+    pub selected_page: usize,
+    pub browser_dir: PathBuf,
+    pub browser_path: String,
+    pub entries: Vec<PdfFileEntry>,
+    pub error: Option<String>,
+}
+
+impl Default for PdfState {
+    fn default() -> Self {
+        PdfState {
+            selected_page: 0,
+            browser_dir: pdf_view::default_pdf_dir(),
+            browser_path: String::new(),
+            entries: Vec::new(),
+            error: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -394,7 +467,8 @@ pub struct NewProjectState {
 pub struct ProjectEditDraft {
     pub name: String,
     pub description: String,
-    pub client: String,
+    pub client_id: String,
+    pub client_name: String,
     pub reference: String,
     pub accent: String,
 }
@@ -405,12 +479,42 @@ pub struct Toast {
     pub at: Instant,
 }
 
+/// The small form below the payment schedule. `editing` holds the id of the
+/// stage being changed; empty means a new stage.
+#[derive(Clone)]
+pub struct TrancheDraft {
+    pub label: String,
+    pub percent_mode: bool,
+    pub value: f64,
+    pub trigger: TrancheTrigger,
+    pub threshold: i32,
+    pub due_date: String,
+    pub editing: Option<String>,
+}
+
+impl Default for TrancheDraft {
+    fn default() -> Self {
+        TrancheDraft {
+            label: "Nouvelle tranche".into(),
+            percent_mode: true,
+            value: 30.0,
+            trigger: TrancheTrigger::Progress,
+            threshold: 60,
+            due_date: today_str(),
+            editing: None,
+        }
+    }
+}
+
 pub struct App {
     /// The project currently open. `projects[active_project]` is kept in sync
     /// with this field, so every editor keeps working on one Workspace while
     /// the portfolio and the sidebar can show all of them.
     pub ws: Workspace,
     pub projects: Vec<Workspace>,
+    /// One shared Gestion Plus database for every project: clients, catalogue,
+    /// quotes and invoices are never duplicated per project.
+    pub gestion: GestionDb,
     pub active_project: usize,
     pub portfolio_search: String,
     pub portfolio_attention_only: bool,
@@ -431,6 +535,12 @@ pub struct App {
     pub import_path: String,
     pub menu_open: Option<&'static str>,
     pub menu_pos: Option<Pos2>,
+    /// Position of the titlebar dossier switcher (None = closed). The person
+    /// asked to move between dossiers directly, with the open one saved first.
+    pub project_menu_pos: Option<Pos2>,
+    /// True for the frame that opened the dossier menu, so its opening click
+    /// does not immediately close it.
+    pub project_menu_just_opened: bool,
     pub settings_menu_open: bool,
     pub docs_section_open: bool,
     pub decks_section_open: bool,
@@ -444,6 +554,7 @@ pub struct App {
     pub gantt: GanttState,
     pub table: TableState,
     pub grid: GridState,
+    pub pdf: PdfState,
     pub docs: DocsState,
     pub word: WordState,
     pub deck: DeckState,
@@ -459,6 +570,10 @@ pub struct App {
     pub crm_quote_client: String,
     pub crm_quote_title: String,
     pub crm_line_product: String,
+    /// Shared invoice ledger filter.
+    pub crm_invoice_query: String,
+    pub tranche_draft: TrancheDraft,
+    pub billing_delete_armed: Option<String>,
     pub watch_pending: Vec<String>,
     pub watch_rx: Option<Receiver<(String, Result<String, String>)>>,
     pub sync_rx: Option<Receiver<(SyncKind, Result<String, String>)>>,
@@ -475,13 +590,14 @@ pub struct App {
     pub fullscreen_request: Option<bool>,
     pub is_fullscreen: bool,
     pub quit_request: bool,
+    updates: updates::UpdateCheck,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot_path: Option<PathBuf>, initial_view: View, initial_modal: Option<String>) -> App {
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot_path: Option<PathBuf>, initial_view: View, initial_modal: Option<String>, pdf_import: Option<PathBuf>) -> App {
         install_fonts(&cc.egui_ctx);
-        let (projects, active_project, appearance, install, people) = if screenshot_path.is_some() {
-            (screenshot_projects(), 0, Appearance::default(), Install::default(), people())
+        let (projects, active_project, appearance, install, people, gestion) = if screenshot_path.is_some() {
+            (screenshot_projects(), 0, Appearance::default(), Install::default(), people(), GestionDb::seed())
         } else {
             load_projects()
         };
@@ -489,6 +605,7 @@ impl App {
         let mut app = App {
             ws,
             projects,
+            gestion,
             active_project,
             portfolio_search: String::new(),
             portfolio_attention_only: false,
@@ -509,6 +626,8 @@ impl App {
             import_path: String::new(),
             menu_open: None,
             menu_pos: None,
+            project_menu_pos: None,
+            project_menu_just_opened: false,
             settings_menu_open: false,
             docs_section_open: true,
             decks_section_open: true,
@@ -527,10 +646,14 @@ impl App {
                 compose_text: String::new(),
                 drag: None,
                 hover_column: None,
+                renaming: None,
+                rename_text: String::new(),
+                rename_focus: false,
             },
-            gantt: GanttState { px_day: 32.0, hide_done: false, drag: None, scroll_x: 0.0, pan_from: None },
+            gantt: GanttState { px_day: 32.0, hide_done: false, drag: None, scroll_x: 0.0, pan_from: None, scope: String::new(), collapsed: Vec::new() },
             table: TableState { sort_col: 0, asc: true, search: String::new() },
             grid: GridState::default(),
+            pdf: PdfState::default(),
             docs: DocsState { editing: false, draft: String::new() },
             word: WordState::default(),
             deck: DeckState::default(),
@@ -555,6 +678,9 @@ impl App {
             crm_quote_client: String::new(),
             crm_quote_title: String::new(),
             crm_line_product: String::new(),
+            crm_invoice_query: String::new(),
+            tranche_draft: TrancheDraft::default(),
+            billing_delete_armed: None,
             watch_pending: Vec::new(),
             watch_rx: None,
             sync_rx: None,
@@ -564,6 +690,11 @@ impl App {
             server_notice: String::new(),
             confirm_reset: false,
             screenshot_path,
+            updates: updates::UpdateCheck::new(updates::Channel {
+                product: "Projet Plus", prefix: "projet-plus-natif-v",
+                asset: "ProjetPlus-Natif-Windows.exe",
+                download: "https://alicesavry.github.io/PGI-Plus/#projet-plus-natif",
+            }),
             frame_count: 0,
             screenshot_requested: false,
             done_screenshot: false,
@@ -592,6 +723,16 @@ impl App {
                     d.tab = TaskTab::Deps;
                 }
             }
+            Some("tasksub") => {
+                app.open_task("t4");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Sub;
+                }
+            }
+            Some("ganttsub") => {
+                app.view = View::Gantt;
+                app.gantt.scope = "t4".into();
+            }
             Some("crm-new-client") => {
                 app.view = View::Crm;
                 app.crm_tab = CrmTab::Clients;
@@ -605,7 +746,7 @@ impl App {
             Some("crm-new-quote") => {
                 app.view = View::Crm;
                 app.crm_tab = CrmTab::Quotes;
-                app.crm_quote_client = app.ws.clients.first().map(|c| c.id.clone()).unwrap_or_default();
+                app.crm_quote_client = app.gestion.clients.first().map(|c| c.id.clone()).unwrap_or_default();
                 app.crm_form = Some(CrmForm::Quote);
             }
             Some("crm-clients") => {
@@ -619,8 +760,13 @@ impl App {
             Some("crm-quotes") => {
                 app.view = View::Crm;
                 app.crm_tab = CrmTab::Quotes;
-                app.crm_selected_quote = app.ws.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+                app.crm_selected_quote = app.gestion.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
             }
+            Some("crm-invoices") => {
+                app.view = View::Crm;
+                app.crm_tab = CrmTab::Invoices;
+            }
+            Some("billing") => app.view = View::Billing,
             Some("settings") => {
                 app.settings_tab = SettingsTab::Appearance;
                 app.modal = ModalKind::Settings;
@@ -673,10 +819,25 @@ impl App {
                 app.modal = ModalKind::Templates;
             }
             Some("watch") => app.view = View::Watch,
+            Some("pdf") => app.view = View::Pdf,
+            Some("pdfimport") => app.open_pdf_import(),
+            Some("dossiers") => {
+                app.project_menu_pos = Some(Pos2::new(470.0, 70.0));
+                app.project_menu_just_opened = true;
+            }
+            Some("kanban-rename") => {
+                app.view = View::Kanban;
+                app.kanban.renaming = Some(Status::Todo);
+                app.kanban.rename_text = app.ws.status_name(Status::Todo).to_string();
+                app.kanban.rename_focus = true;
+            }
             _ => {}
         }
         if app.screenshot_path.is_none() {
             app.maybe_start_server();
+        }
+        if let Some(path) = pdf_import {
+            app.pdf_import_path(&path);
         }
         app
     }
@@ -704,8 +865,11 @@ impl App {
         let dir = self.data_dir_path();
         let _ = std::fs::create_dir_all(&dir);
         let file = dir.join("workspace.ppplus");
-        // The server always exposes the project that is currently open.
-        let _ = std::fs::write(&file, serialize_workspace(&self.ws));
+        // The server always exposes the project that is currently open, with
+        // the shared Gestion Plus database alongside it.
+        let mut body = serialize_workspace(&self.ws);
+        body.push_str(&serialize_gestion_records(&self.gestion));
+        let _ = std::fs::write(&file, body);
         let handle = sync::start_server(self.install.mode, self.install.port, dir);
         let status = handle.status();
         self.server_notice = status.message.clone();
@@ -747,7 +911,10 @@ impl App {
         }
         let host = self.install.host.clone();
         let port = self.install.port;
-        let payload = serialize_workspace(&self.ws);
+        // The transport carries the active project and the one shared
+        // Gestion Plus database together; the server stores the body as-is.
+        let mut payload = serialize_workspace(&self.ws);
+        payload.push_str(&serialize_gestion_records(&self.gestion));
         let (tx, rx) = std::sync::mpsc::channel();
         self.sync_rx = Some(rx);
         self.sync_busy = true;
@@ -773,14 +940,25 @@ impl App {
                         self.server_notice = format!("Connexion réussie : {body}");
                         self.toast("Le poste serveur répond.");
                     }
-                    (SyncKind::Pull, Ok(body)) => match deserialize_workspace(&body) {
-                        Some(ws) => {
+                    (SyncKind::Pull, Ok(body)) => match parse_workspace(&body) {
+                        Some((ws, shared)) => {
                             self.snapshot();
                             self.ws = ws;
+                            self.commit_active();
+                            if !shared.is_empty() {
+                                self.absorb_gestion(GestionDb {
+                                    clients: shared.clients,
+                                    products: shared.products,
+                                    quotes: shared.quotes,
+                                    invoices: shared.invoices,
+                                    invoice_seq: shared.invoice_seq,
+                                });
+                                self.ws = self.projects[self.active_project].clone();
+                            }
                             self.mark_changed();
                             self.save_now();
-                            self.server_notice = "Projet actif récupéré depuis le serveur.".into();
-                            self.toast("Le projet actif a été récupéré depuis le poste serveur.");
+                            self.server_notice = "Projet actif et base Gestion Plus récupérés depuis le serveur.".into();
+                            self.toast("Le projet actif et la base commune ont été récupérés depuis le poste serveur.");
                         }
                         None => {
                             self.server_notice = "Base reçue illisible.".into();
@@ -847,13 +1025,30 @@ impl App {
         self.crm_form = None;
         self.crm_delete_armed = None;
         self.crm_query.clear();
-        self.crm_selected_quote = self.ws.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+        self.crm_selected_quote = self.gestion.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+        self.gantt.scope.clear();
+        self.gantt.collapsed.clear();
+        self.kanban.renaming = None;
+        self.pdf.selected_page = 0;
+        self.project_menu_pos = None;
         self.dirty = true;
+        let mut save_error: Option<String> = None;
         if self.screenshot_path.is_none() {
-            self.save_now();
+            self.commit_active();
+            match save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people, &self.gestion) {
+                Ok(()) => {
+                    self.dirty = false;
+                    self.save_due = None;
+                    self.last_saved = Some(Instant::now());
+                }
+                Err(e) => save_error = Some(e),
+            }
         }
         let name = self.ws.project_name.clone();
-        self.toast(format!("Projet « {name} » ouvert."));
+        match save_error {
+            Some(e) => self.toast(format!("Dossier « {name} » ouvert, mais l'enregistrement a échoué : {e}")),
+            None => self.toast(format!("Dossier « {name} » ouvert — le dossier précédent est enregistré sur place.")),
+        }
     }
 
     fn unique_project_name(&self, wanted: &str) -> String {
@@ -888,6 +1083,8 @@ impl App {
         self.docs.editing = false;
         self.deck.presenting = false;
         self.view = View::Dashboard;
+        self.gantt.scope.clear();
+        self.gantt.collapsed.clear();
         self.mark_changed();
         if self.screenshot_path.is_none() {
             self.save_now();
@@ -915,6 +1112,16 @@ impl App {
             }
         };
         project.accent = accent;
+        // A copied or sample project must never share the original's identity
+        // or claim invoices already issued to it.
+        if mode != NewProjectMode::Blank {
+            project.id = new_id("prj");
+            for t in &mut project.tranches {
+                t.id = new_id("tr");
+                t.invoice_id.clear();
+                t.released = false;
+            }
+        }
         self.activate_new_project(project);
         self.toast(format!("Projet « {name} » ajouté. Ouvrez le portefeuille pour passer de l'un à l'autre."));
     }
@@ -938,6 +1145,8 @@ impl App {
             self.docs.editing = false;
             self.deck.presenting = false;
             self.view = View::Dashboard;
+            self.gantt.scope.clear();
+            self.gantt.collapsed.clear();
             self.mark_changed();
             if self.screenshot_path.is_none() {
                 self.save_now();
@@ -946,15 +1155,51 @@ impl App {
         count
     }
 
+    /// Bring an imported portfolio's shared Gestion Plus records into the one
+    /// common directory, skipping duplicates by name or number.
+    fn absorb_gestion(&mut self, db: GestionDb) {
+        self.gestion.invoice_seq = self.gestion.invoice_seq.max(db.invoice_seq);
+        for c in db.clients {
+            if !self.gestion.clients.iter().any(|x| x.id == c.id || x.name.trim().eq_ignore_ascii_case(c.name.trim())) {
+                self.gestion.clients.push(c);
+            }
+        }
+        for p in db.products {
+            if !self.gestion.products.iter().any(|x| x.id == p.id || x.name.trim().eq_ignore_ascii_case(p.name.trim())) {
+                self.gestion.products.push(p);
+            }
+        }
+        for q in db.quotes {
+            if !self.gestion.quotes.iter().any(|x| x.id == q.id || x.number == q.number) {
+                self.gestion.quotes.push(q);
+            }
+        }
+        for i in db.invoices {
+            if !self.gestion.invoices.iter().any(|x| x.id == i.id || x.number == i.number) {
+                self.gestion.invoices.push(i);
+            }
+        }
+        model::reconcile_gestion(&mut self.projects, &mut self.gestion);
+        self.mark_changed();
+    }
+
     fn duplicate_project(&mut self, idx: usize) {
         let Some(source) = self.projects.get(idx).cloned() else { return };
         self.commit_active();
         let name = self.unique_project_name(&format!("Copie de {}", source.project_name));
         let mut copy = if idx == self.active_project { self.ws.clone() } else { source };
+        copy.id = new_id("prj");
         copy.project_name = name.clone();
         copy.accent = project_accent(self.projects.len());
+        // A copy must never claim the original's invoices; it gets its own
+        // schedule, ready to bill independently.
+        for t in &mut copy.tranches {
+            t.id = new_id("tr");
+            t.invoice_id.clear();
+            t.released = false;
+        }
         self.activate_new_project(copy);
-        self.toast(format!("« {name} » créé avec ses propres tâches et documents."));
+        self.toast(format!("« {name} » créé avec son propre échéancier, sans reprendre les factures."));
     }
 
     fn remove_project(&mut self, idx: usize) {
@@ -995,7 +1240,8 @@ impl App {
             ProjectEditDraft {
                 name: p.project_name.clone(),
                 description: p.project_description.clone(),
-                client: p.client_name.clone(),
+                client_id: p.client_id.clone(),
+                client_name: p.client_name.clone(),
                 reference: p.reference.clone(),
                 accent: p.accent.clone(),
             },
@@ -1007,18 +1253,28 @@ impl App {
         let Some((idx, draft)) = self.project_edit.take() else { return };
         let wanted = if draft.name.trim().is_empty() { "Nouveau projet".to_string() } else { draft.name.trim().to_string() };
         let name = self.unique_project_name_except(&wanted, Some(idx));
+        let linked_client = self.gestion.client(&draft.client_id).cloned();
+        let client_name = linked_client.as_ref().map(|c| c.name.clone()).unwrap_or_else(|| draft.client_name.trim().to_string());
         let Some(project) = self.projects.get_mut(idx) else { return };
         project.project_name = name.clone();
         project.project_description = draft.description.trim().to_string();
-        project.client_name = draft.client.trim().to_string();
+        project.client_id = if linked_client.is_some() { draft.client_id.clone() } else { String::new() };
+        project.client_name = client_name;
         project.reference = draft.reference.trim().to_string();
         project.accent = draft.accent;
         if idx == self.active_project {
             self.ws.project_name = project.project_name.clone();
             self.ws.project_description = project.project_description.clone();
+            self.ws.client_id = project.client_id.clone();
             self.ws.client_name = project.client_name.clone();
             self.ws.reference = project.reference.clone();
             self.ws.accent = project.accent.clone();
+        }
+        let project_id = project.id.clone();
+        for inv in &mut self.gestion.invoices {
+            if inv.project_id == project_id {
+                inv.project_name = name.clone();
+            }
         }
         self.modal = ModalKind::None;
         self.mark_changed();
@@ -1068,12 +1324,12 @@ impl App {
             return;
         }
         self.commit_active();
-        match save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people) {
+        match save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people, &self.gestion) {
             Ok(()) => {
                 self.dirty = false;
                 self.save_due = None;
                 self.last_saved = Some(Instant::now());
-                self.toast("Projet enregistré sur cet ordinateur.");
+                self.toast("Dossier enregistré sur cet ordinateur.");
             }
             Err(e) => self.toast(format!("Impossible d'enregistrer : {e}")),
         }
@@ -1085,7 +1341,7 @@ impl App {
         let dir = base.join("exports");
         let path = dir.join("tous-les-projets.ppplus");
         let result = std::fs::create_dir_all(&dir)
-            .and_then(|_| std::fs::write(&path, serialize_projects(&self.projects, self.active_project)));
+            .and_then(|_| std::fs::write(&path, serialize_projects(&self.projects, self.active_project, &self.gestion)));
         match result {
             Ok(()) => self.toast(format!("{} projets exportés : {}", self.projects.len(), path.display())),
             Err(e) => self.toast(format!("Export impossible : {e}")),
@@ -1107,8 +1363,8 @@ impl App {
             .collect::<Vec<_>>()
             .join("-");
         let slug = if slug.is_empty() { "projet".to_string() } else { slug };
-        let path = dir.join(format!("{slug}.ppplus"));
-        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, serialize_workspace(&self.ws)));
+        let path = dir.join(format!("{slug}.projetplus.json"));
+        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, export_json(&self.ws)));
         match result {
             Ok(()) => self.toast(format!("Copie exportée : {}", path.display())),
             Err(e) => self.toast(format!("Export impossible : {e}")),
@@ -1139,6 +1395,19 @@ impl App {
         self.modal = ModalKind::Task;
     }
 
+    /// Opens a new step below `parent_id`, with the parent's owner, tag and
+    /// dates as sensible defaults. The task sheet stays open until it is saved.
+    pub fn new_subtask(&mut self, parent_id: &str) {
+        let Some(parent) = self.ws.task(parent_id).cloned() else {
+            self.toast("Cette étape n'existe plus.");
+            return;
+        };
+        let t = Task::subtask_of(&parent);
+        self.task_draft = Some(TaskDraft { task: t, is_new: true, tab: TaskTab::Details });
+        self.modal = ModalKind::Task;
+        self.toast(format!("Nouvelle sous-étape dans « {} ».", parent.title));
+    }
+
     pub fn save_task_draft(&mut self) {
         let Some(mut draft) = self.task_draft.take() else { return };
         if draft.task.title.trim().is_empty() {
@@ -1151,6 +1420,15 @@ impl App {
             draft.task.end = draft.task.start.clone();
         }
         draft.task.progress = draft.task.progress.clamp(0, 100);
+        // A step cannot be nested inside itself or inside one of its own
+        // sub-steps. A stale parent id simply becomes a root step.
+        if !draft.task.parent.is_empty()
+            && (draft.task.parent == draft.task.id
+                || self.ws.task(&draft.task.parent).is_none()
+                || (!draft.is_new && self.ws.is_descendant(&draft.task.parent, &draft.task.id)))
+        {
+            draft.task.parent.clear();
+        }
         draft.task.deps.retain(|d| self.ws.tasks.iter().any(|t| &t.id == d) && d != &draft.task.id);
         draft.task.attachments.retain(|a| match a.kind {
             AttachKind::Page => self.ws.pages.iter().any(|p| p.id == a.id),
@@ -1198,14 +1476,25 @@ impl App {
 
     pub fn delete_task(&mut self, id: &str) {
         let title = self.ws.task(id).map(|t| t.title.clone()).unwrap_or_default();
+        let mut doomed = vec![id.to_string()];
+        doomed.extend(self.ws.descendant_ids(id));
+        let sub_count = doomed.len() - 1;
         self.snapshot();
-        self.ws.tasks.retain(|t| t.id != id);
+        self.ws.tasks.retain(|t| !doomed.contains(&t.id));
         for t in &mut self.ws.tasks {
-            t.deps.retain(|d| d != id);
+            t.deps.retain(|d| !doomed.contains(d));
         }
+        if doomed.contains(&self.gantt.scope) {
+            self.gantt.scope.clear();
+        }
+        self.gantt.collapsed.retain(|c| !doomed.contains(c));
         self.modal = ModalKind::None;
         self.task_draft = None;
-        self.toast(format!("« {title} » supprimée."));
+        if sub_count > 0 {
+            self.toast(format!("« {title} » et ses {sub_count} sous-étape(s) supprimées."));
+        } else {
+            self.toast(format!("« {title} » supprimée."));
+        }
     }
 
     pub fn new_page(&mut self) {
@@ -1254,6 +1543,7 @@ impl App {
                 self.import_path.clear();
                 self.modal = ModalKind::Import;
             }
+            MenuAction::PdfImport => self.open_pdf_import(),
             MenuAction::Reset => self.modal = ModalKind::ConfirmReset,
             MenuAction::NewTask => self.new_task(Status::Todo),
             MenuAction::NewDoc => self.new_page(),
@@ -1270,6 +1560,21 @@ impl App {
             MenuAction::SyncHelp => self.modal = ModalKind::SyncHelp,
             MenuAction::View(v) => self.go(v),
             MenuAction::ToggleRail => self.rail_collapsed = !self.rail_collapsed,
+            MenuAction::NextDossier => {
+                let n = self.projects.len();
+                if n > 1 {
+                    let idx = (self.active_project + 1) % n;
+                    self.switch_project(idx);
+                }
+            }
+            MenuAction::PrevDossier => {
+                let n = self.projects.len();
+                if n > 1 {
+                    let idx = (self.active_project + n - 1) % n;
+                    self.switch_project(idx);
+                }
+            }
+            MenuAction::CheckUpdate => self.updates.request_manual(),
             MenuAction::Help => self.modal = ModalKind::Help,
             MenuAction::About => self.modal = ModalKind::About,
             MenuAction::Appearance => {
@@ -1550,7 +1855,7 @@ impl App {
         let rect = ui.max_rect();
         let mut menu_hits: Vec<(&'static str, Rect)> = Vec::new();
         let mut rail_click = false;
-        let mut project_click = false;
+        let mut project_anchor: Option<Pos2> = None;
         let mut search_click = false;
         let mut undo_click = false;
         let mut redo_click = false;
@@ -1567,14 +1872,8 @@ impl App {
             // Brand mark
             let (mark, mresp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
             let g = ui.painter();
-            gradient_rect(
-                g,
-                Rect::from_min_max(mark.left_top() + Vec2::new(2.0, 2.0), mark.right_bottom() - Vec2::new(2.0, 2.0)),
-                Color32::from_rgb(205, 192, 250),
-                Color32::from_rgb(168, 219, 211),
-            );
-            g.rect_stroke(mark.shrink(2.0), CornerRadius::same(12), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 220)), StrokeKind::Inside);
-            g.text(mark.center(), Align2::CENTER_CENTER, "P", semibold(18.0), Color32::from_rgb(58, 48, 86));
+            g.rect_filled(mark.shrink(2.0), CornerRadius::same(9), Color32::from_rgb(209, 106, 29));
+            g.text(mark.center(), Align2::CENTER_CENTER, "P+", semibold(16.0), Color32::WHITE);
             let _ = mresp;
             ui.add_space(6.0);
             ui.vertical(|ui| {
@@ -1589,7 +1888,7 @@ impl App {
                 let galley = ui.painter().layout_no_wrap(label.to_string(), font, color);
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 16.0, 32.0), Sense::click());
                 if self.menu_open == Some(id) || resp.hovered() {
-                    ui.painter().rect_filled(r, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 130));
+                    ui.painter().rect_filled(r, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 35));
                 }
                 ui.painter().galley(r.center() - galley.size() * 0.5, galley, color);
                 if resp.clicked() {
@@ -1609,12 +1908,16 @@ impl App {
             let galley = ui.painter().layout_no_wrap(name.clone(), regular(12.0), t.muted);
             let pw = (galley.size().x + 54.0).min(230.0);
             let (pr, presp) = ui.allocate_exact_size(Vec2::new(pw, 30.0), Sense::click());
-            ui.painter().rect_filled(pr, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 105));
+            ui.painter().rect_filled(pr, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 30));
             ui.painter().rect_stroke(pr, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
             ui.painter().circle_filled(Pos2::new(pr.left() + 13.0, pr.center().y), 4.5, accent);
             ui.painter().galley(Pos2::new(pr.left() + 23.0, pr.center().y - galley.size().y * 0.5), galley, t.muted);
             paint_icon(ui.painter(), Pos2::new(pr.right() - 14.0, pr.center().y), 8.0, Icon::ChevronDown, t.faint);
-            project_click = presp.on_hover_text("Voir tous les projets et changer de projet").clicked();
+            project_anchor = if presp.on_hover_text("Changer de dossier — le dossier ouvert est enregistré automatiquement, sans export").clicked() {
+                Some(Pos2::new(pr.left(), pr.bottom() + 8.0))
+            } else {
+                None
+            };
             ui.add_space(4.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // avatar
@@ -1626,6 +1929,9 @@ impl App {
                 }
                 avatar_click = aresp.clicked();
                 ui.add_space(6.0);
+                if ui.button("↻").on_hover_text("Vérifier la mise à jour").clicked() {
+                    self.updates.check_now(ui.ctx());
+                }
                 let (_, hresp) = icon_button_resp(ui, t, Icon::Help, 16.0, false);
                 help_click = hresp.clicked();
                 ui.add_space(1.0);
@@ -1642,13 +1948,13 @@ impl App {
                 let text = if self.dirty { "Sauvegarde…" } else if saved { "Enregistré" } else { "Sauvegarde locale" };
                 let galley = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), t.muted);
                 let (sr, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 30.0, 26.0), Sense::hover());
-                ui.painter().rect_filled(sr, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 100));
+                ui.painter().rect_filled(sr, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 24));
                 ui.painter().circle_filled(Pos2::new(sr.left() + 13.0, sr.center().y), 3.2, Color32::from_rgb(122, 190, 160));
                 ui.painter().galley(Pos2::new(sr.left() + 21.0, sr.center().y - galley.size().y * 0.5), galley, t.muted);
                 ui.add_space(8.0);
                 // search pill
                 let (sp, spresp) = ui.allocate_exact_size(Vec2::new(218.0, 30.0), Sense::click());
-                ui.painter().rect_filled(sp, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 115));
+                ui.painter().rect_filled(sp, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 25));
                 ui.painter().rect_stroke(sp, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
                 paint_icon(ui.painter(), Pos2::new(sp.left() + 16.0, sp.center().y), 10.0, Icon::Search, t.faint);
                 ui.painter().text(
@@ -1659,7 +1965,7 @@ impl App {
                     t.faint,
                 );
                 let kbd = Rect::from_center_size(Pos2::new(sp.right() - 28.0, sp.center().y), Vec2::new(38.0, 20.0));
-                ui.painter().rect_filled(kbd, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+                ui.painter().rect_filled(kbd, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 30));
                 ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl K", regular(9.0), t.faint);
                 search_click = spresp.clicked();
                 ui.add_space(2.0);
@@ -1682,8 +1988,11 @@ impl App {
         if rail_click {
             self.rail_collapsed = !self.rail_collapsed;
         }
-        if project_click {
-            self.go(View::Projects);
+        if let Some(anchor) = project_anchor {
+            self.menu_open = None;
+            let opening = self.project_menu_pos.is_none();
+            self.project_menu_pos = if opening { Some(anchor) } else { None };
+            self.project_menu_just_opened = opening;
         }
         if search_click {
             self.palette_query.clear();
@@ -1778,6 +2087,142 @@ impl App {
         }
     }
 
+    /// Titlebar dossier menu: every dossier in one list, with the open one
+    /// saved first. This is the requested direct switch: no export step.
+    fn project_switcher(&mut self, ctx: &egui::Context, t: &Theme) {
+        let Some(pos) = self.project_menu_pos else { return };
+        let mut switch_to: Option<usize> = None;
+        let mut close = false;
+        let mut open_all = false;
+        let mut new_project = false;
+        let mut import_dossier = false;
+        let rows: Vec<(usize, String, String, usize, i32, bool)> = self
+            .projects
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                (
+                    i,
+                    p.project_name.clone(),
+                    p.accent.clone(),
+                    p.open_count(),
+                    p.progress(),
+                    i == self.active_project,
+                )
+            })
+            .collect();
+        let mut rect = Rect::NOTHING;
+        egui::Area::new(Id::new("dossier_switcher"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                let frame = Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(252, 250, 255, 250))
+                    .corner_radius(CornerRadius::same(18))
+                    .inner_margin(Margin::same(8))
+                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 255)))
+                    .shadow(egui::epaint::Shadow { offset: [0, 14], blur: 40, spread: 0, color: Color32::from_rgba_unmultiplied(62, 50, 96, 50) });
+                let inner = frame.show(ui, |ui| {
+                    ui.set_width(356.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("Dossiers").font(semibold(15.0)).color(t.ink));
+                            ui.label(RichText::new("Changer de dossier, sans exporter celui qui est ouvert.").font(regular(9.2)).color(t.faint));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if icon_button(ui, t, Icon::Close, 12.0, false).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ScrollArea::vertical()
+                        .id_salt("dossier_switcher_scroll")
+                        .max_height(330.0)
+                        .auto_shrink([false, true])
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                        .show(ui, |ui| {
+                            ui.set_width(340.0);
+                            for (i, name, accent, open, progress, active) in &rows {
+                                let (row, resp) = ui.allocate_exact_size(Vec2::new(340.0, 48.0), Sense::click());
+                                if resp.hovered() || *active {
+                                    ui.painter().rect_filled(row, CornerRadius::same(11), if *active { t.accent.soft } else { Color32::from_rgba_unmultiplied(255, 255, 255, 160) });
+                                }
+                                let accent = parse_hex(accent);
+                                ui.painter().rect_filled(
+                                    Rect::from_min_size(Pos2::new(row.left() + 6.0, row.top() + 10.0), Vec2::new(4.0, 28.0)),
+                                    CornerRadius::same(2),
+                                    accent,
+                                );
+                                ui.painter().text(Pos2::new(row.left() + 20.0, row.top() + 19.0), Align2::LEFT_CENTER, truncate(name, 30), if *active { semibold(11.5) } else { regular(11.5) }, t.ink);
+                                ui.painter().text(
+                                    Pos2::new(row.left() + 20.0, row.top() + 34.0),
+                                    Align2::LEFT_CENTER,
+                                    format!("{open} tâche(s) ouverte(s) · {progress} %"),
+                                    regular(8.8),
+                                    t.faint,
+                                );
+                                if *active {
+                                    paint_icon(ui.painter(), Pos2::new(row.right() - 18.0, row.center().y), 9.0, Icon::Check, t.accent.ink);
+                                }
+                                if resp.on_hover_text(format!("Ouvrir « {name} »")).clicked() {
+                                    switch_to = Some(*i);
+                                }
+                                ui.add_space(2.0);
+                            }
+                        });
+                    ui.add_space(4.0);
+                    divider(ui, t);
+                    if menu_line(ui, t, "Tous les dossiers", Icon::Portfolio, false) {
+                        open_all = true;
+                    }
+                    if menu_line(ui, t, "Nouveau dossier…", Icon::Plus, false) {
+                        new_project = true;
+                    }
+                    if menu_line(ui, t, "Ouvrir un dossier exporté…", Icon::Upload, false) {
+                        import_dossier = true;
+                    }
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 5.0, ui.cursor().top() + 7.0), 6.0, Icon::Save, t.accent.ink);
+                        ui.add_space(15.0);
+                        ui.label(RichText::new("Le dossier ouvert est enregistré sur place. Aucun export n'est nécessaire.").font(regular(8.8)).color(t.muted));
+                    });
+                });
+                rect = inner.response.rect;
+            });
+        let pointer = ctx.input(|i| i.pointer.interact_pos());
+        let clicked = ctx.input(|i| i.pointer.any_click());
+        if self.project_menu_just_opened {
+            self.project_menu_just_opened = false;
+        } else if clicked && pointer.map(|p| !rect.contains(p)).unwrap_or(true) {
+            close = true;
+        }
+        if let Some(i) = switch_to {
+            self.project_menu_pos = None;
+            self.switch_project(i);
+            close = false;
+        }
+        if open_all {
+            self.go(View::Projects);
+            close = true;
+        }
+        if new_project {
+            self.apply_action(MenuAction::NewProject);
+            close = true;
+        }
+        if import_dossier {
+            self.import_path.clear();
+            self.modal = ModalKind::Import;
+            close = true;
+        }
+        if close {
+            self.project_menu_pos = None;
+        }
+    }
+
     fn menu_items(&self, menu: &str) -> Vec<MenuItem> {
         use MenuAction::*;
         let mut v = Vec::new();
@@ -1785,6 +2230,9 @@ impl App {
             "fichier" => {
                 v.push(MenuItem::entry("Nouveau projet…", NewProject, Some("Ctrl N"), Icon::Doc));
                 v.push(MenuItem::entry("Importer un projet…", Import, None, Icon::Upload));
+                v.push(MenuItem::entry("Importer un PDF (PDFCraft)…", PdfImport, None, Icon::Pdf));
+                v.push(MenuItem::entry("Dossier suivant", NextDossier, Some("Ctrl Pg. suiv"), Icon::ChevronRight));
+                v.push(MenuItem::entry("Dossier précédent", PrevDossier, Some("Ctrl Pg. préc"), Icon::ChevronDown));
                 v.push(MenuItem::entry("Enregistrer", Save, Some("Ctrl S"), Icon::Save));
                 v.push(MenuItem::entry("Exporter une copie du projet", Export, Some("Ctrl P"), Icon::Download));
                 v.push(MenuItem::entry("Exporter tous les projets", ExportAll, None, Icon::Save));
@@ -1824,8 +2272,10 @@ impl App {
                 v.push(MenuItem::entry("Nouveau graphique", MenuAction::View(crate::View::Charts), None, Icon::Chart));
                 v.push(MenuItem::entry("Nouvelle formule", NewFormula, None, Icon::Table));
                 v.push(MenuItem::entry("Importer un fichier…", Import, None, Icon::Upload));
+                v.push(MenuItem::entry("Importer un PDF (PDFCraft)…", PdfImport, None, Icon::Pdf));
             }
             _ => {
+                v.push(MenuItem::entry("Vérifier la mise à jour", CheckUpdate, None, Icon::Download));
                 v.push(MenuItem::entry("Aide et raccourcis", Help, Some("?"), Icon::Help));
                 v.push(MenuItem::entry("À propos de Projet Plus", About, None, Icon::Sparkle));
                 v.push(MenuItem::Separator);
@@ -1842,7 +2292,8 @@ impl App {
             let (r, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
             gradient_rect(ui.painter(), r.shrink(1.0), Color32::from_rgb(204, 191, 249), Color32::from_rgb(170, 220, 211));
             ui.painter().rect_stroke(r.shrink(1.0), CornerRadius::same(10), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 200)), StrokeKind::Inside);
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, "P", semibold(15.0), Color32::from_rgb(58, 48, 86));
+            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(8), Color32::from_rgb(209, 106, 29));
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, "P+", semibold(15.0), Color32::WHITE);
             let _ = resp;
             ui.add_space(4.0);
             ui.vertical(|ui| {
@@ -1896,11 +2347,18 @@ impl App {
                     self.kanban.mine_only = false;
                     self.go(View::Kanban);
                 }
-                if nav_item(ui, t, Icon::Portfolio, "Tous les projets", Some(&self.projects.len().to_string()), self.view == View::Projects) {
+                if nav_item(ui, t, Icon::Portfolio, "Tous les dossiers", Some(&self.projects.len().to_string()), self.view == View::Projects) {
                     self.go(View::Projects);
                 }
+                if nav_item(ui, t, Icon::Building, "Gestion Plus", Some(&self.gestion.invoices.len().to_string()), self.view == View::Crm) {
+                    self.go(View::Crm);
+                }
+                let ready = self.ws.ready_tranche_count(&self.gestion);
+                if nav_item(ui, t, Icon::Euro, "Facturation", Some(&ready.to_string()), self.view == View::Billing) {
+                    self.go(View::Billing);
+                }
                 ui.add_space(14.0);
-                if section_heading(ui, t, "Projets", true) {
+                if section_heading(ui, t, "Dossiers", true) {
                     self.apply_action(MenuAction::NewProject);
                 }
                 let project_rows: Vec<(usize, String, String, usize, bool)> = self
@@ -1931,7 +2389,7 @@ impl App {
                         self.go(View::Dashboard);
                     }
                 }
-                for view in [View::Kanban, View::Gantt, View::Table, View::Docs, View::Presentation, View::Charts, View::Crm] {
+                for view in [View::Kanban, View::Gantt, View::Table, View::Docs, View::Pdf, View::Presentation, View::Charts] {
                     if nav_item(ui, t, view.icon(), view.label(), None, self.view == view) {
                         self.go(view);
                     }
@@ -2097,7 +2555,7 @@ impl App {
         }
         ui.add_space(6.0);
         let (vr, _) = ui.allocate_exact_size(Vec2::new(w, 18.0), Sense::hover());
-        ui.painter().text(vr.left_center(), Align2::LEFT_CENTER, "Projet Plus 1.2", regular(9.0), t.faint);
+        ui.painter().text(vr.left_center(), Align2::LEFT_CENTER, concat!("Projet Plus ", env!("CARGO_PKG_VERSION")), regular(9.0), t.faint);
         ui.painter().text(vr.right_center(), Align2::RIGHT_CENTER, "Aucun compte", regular(9.0), t.faint);
     }
 
@@ -2113,10 +2571,9 @@ impl App {
                         View::Gantt,
                         View::Table,
                         View::Docs,
+                        View::Pdf,
                         View::Presentation,
                         View::Charts,
-                        View::Watch,
-                        View::Crm,
                     ] {
                         let active = self.view == view;
                         let clicked = tab_button(ui, t, view, active);
@@ -2149,19 +2606,22 @@ impl App {
             ui.label(RichText::new(&self.ws.project_name).font(regular(10.0)).color(t.muted));
             ui.add_space(6.0);
             ui.label(
-                RichText::new(format!("projet {} / {}", self.active_project + 1, self.projects.len()))
+                RichText::new(format!("dossier {} / {}", self.active_project + 1, self.projects.len()))
                     .font(regular(9.5))
                     .color(t.faint),
             );
             ui.add_space(12.0);
+            let invoice_count = self.gestion.invoices.len();
+            let invoices_label = if invoice_count == 1 { "1 facture".to_string() } else { format!("{invoice_count} factures") };
             ui.label(
                 RichText::new(format!(
-                    "{} tâches · {} documents · {} présentations · {} clients · {} devis · {} flux",
+                    "{} tâches · {} documents · {} présentations · {} clients · {} devis · {} · {} flux",
                     self.ws.tasks.len(),
                     self.ws.pages.len(),
                     self.ws.decks.len(),
-                    self.ws.clients.len(),
-                    self.ws.quotes.len(),
+                    self.gestion.clients.len(),
+                    self.gestion.quotes.len(),
+                    invoices_label,
                     self.ws.feeds.len()
                 ))
                 .font(regular(10.0))
@@ -2169,7 +2629,7 @@ impl App {
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(8.0);
-                ui.label(RichText::new("Projet Plus 1.2").font(regular(9.5)).color(t.faint));
+                ui.label(RichText::new(concat!("Projet Plus ", env!("CARGO_PKG_VERSION"))).font(regular(9.5)).color(t.faint));
                 ui.add_space(12.0);
                 let st = self.server_status();
                 let (dot2, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
@@ -2189,10 +2649,12 @@ impl App {
             View::Gantt => self.gantt_view(ui, t),
             View::Table => self.gridcraft_view(ui, t),
             View::Docs => self.wordcraft_view(ui, t),
+            View::Pdf => self.pdfcraft_view(ui, t),
             View::Presentation => self.deckcraft_view(ui, t),
             View::Charts => self.charts_view(ui, t),
             View::Watch => self.watch_view(ui, t),
             View::Crm => self.crm_view(ui, t),
+            View::Billing => self.billing_view(ui, t),
         }
     }
 
@@ -2209,6 +2671,7 @@ impl App {
             ModalKind::About => self.about_modal(ctx, t),
             ModalKind::Help => self.help_modal(ctx, t),
             ModalKind::Import => self.import_modal(ctx, t),
+            ModalKind::PdfImport => self.pdf_import_modal(ctx, t),
             ModalKind::ConfirmReset => self.reset_modal(ctx, t),
             ModalKind::Templates => self.templates_modal(ctx, t),
             ModalKind::GpLinks => self.gp_links_modal(ctx, t),
@@ -2234,6 +2697,8 @@ impl App {
         let mut save = false;
         let mut delete = false;
         let mut confirm_delete = false;
+        let mut add_sub = false;
+        let mut open_child: Option<String> = None;
         Modal::new(Id::new("task_modal"))
             .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
             .frame(App::modal_frame(t))
@@ -2242,14 +2707,22 @@ impl App {
                 ui.horizontal(|ui| {
                     paint_icon(ui.painter(), Pos2::new(ui.cursor().left() + 8.0, ui.cursor().top() + 12.0), 10.0, Icon::Board, t.muted);
                     ui.add_space(20.0);
-                    ui.label(RichText::new(if draft.is_new { "Nouvelle tâche" } else { "Détail de la tâche" }).font(regular(11.0)).color(t.muted));
+                    let kicker = if draft.is_new {
+                        "Nouvelle tâche".to_string()
+                    } else if draft.task.parent.is_empty() {
+                        "Détail de la tâche".to_string()
+                    } else {
+                        let parent = self.ws.task(&draft.task.parent).map(|p| p.title.clone()).unwrap_or_default();
+                        format!("Sous-étape de « {} »", truncate(&parent, 34))
+                    };
+                    ui.label(RichText::new(kicker).font(regular(11.0)).color(t.muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
                             close = true;
                         }
                         let st = draft.task.status;
                         let (fg, bg) = (t.status[st.order()], t.status_soft[st.order()]);
-                        chip(ui, st.label(), fg, bg);
+                        chip(ui, self.ws.status_name(st), fg, bg);
                     });
                 });
                 ui.add_space(8.0);
@@ -2266,6 +2739,7 @@ impl App {
                 ui.horizontal(|ui| {
                     for (label, tab) in [
                         ("Détails", TaskTab::Details),
+                        ("Sous-étapes", TaskTab::Sub),
                         ("Antériorités", TaskTab::Deps),
                         ("Documents", TaskTab::Docs),
                         ("Gestion Plus", TaskTab::Gp),
@@ -2284,7 +2758,7 @@ impl App {
                         TaskTab::Details => {
                             egui::Grid::new("task_grid").num_columns(2).spacing([22.0, 12.0]).show(ui, |ui| {
                                 form_label(ui, t, "Statut");
-                                combo_status(ui, t, &mut draft.task.status, "st");
+                                combo_status(ui, t, &mut draft.task.status, "st", &self.ws.status_names);
                                 ui.end_row();
                                 form_label(ui, t, "Priorité");
                                 combo_priority(ui, t, &mut draft.task.priority, "pr");
@@ -2346,6 +2820,113 @@ impl App {
                                 ui.label(RichText::new("Astuce : Ctrl + Entrée enregistre la tâche.").font(regular(9.5)).color(t.faint));
                                 ui.end_row();
                             });
+                        }
+                        TaskTab::Sub => {
+                            let task_id = draft.task.id.clone();
+                            ui.label(RichText::new("Une étape peut contenir ses propres phases. Choisissez son étape parente, créez des sous-étapes, puis ouvrez le Gantt d'une seule étape depuis la timeline.").font(regular(10.5)).color(t.muted));
+                            ui.add_space(7.0);
+                            form_label(ui, t, "Étape parente");
+                            let parent_label = if draft.task.parent.is_empty() {
+                                "Aucune (étape principale)".to_string()
+                            } else {
+                                self.ws
+                                    .task(&draft.task.parent)
+                                    .map(|p| p.title.clone())
+                                    .unwrap_or_else(|| "Étape supprimée".into())
+                            };
+                            egui::ComboBox::from_id_salt("task_parent")
+                                .width(ui.available_width().min(400.0))
+                                .selected_text(truncate(&parent_label, 56))
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_label(draft.task.parent.is_empty(), "Aucune (étape principale)").clicked() {
+                                        draft.task.parent.clear();
+                                    }
+                                    let candidates: Vec<Task> = self
+                                        .ws
+                                        .tasks
+                                        .iter()
+                                        .filter(|c| c.id != task_id && !self.ws.is_descendant(&c.id, &task_id))
+                                        .cloned()
+                                        .collect();
+                                    for candidate in candidates {
+                                        let depth = self.ws.task_depth(&candidate.id);
+                                        let prefix = if depth == 0 { String::new() } else { format!("{}↳ ", "    ".repeat(depth.min(5))) };
+                                        if ui
+                                            .selectable_label(draft.task.parent == candidate.id, format!("{prefix}{}", candidate.title))
+                                            .clicked()
+                                        {
+                                            draft.task.parent = candidate.id.clone();
+                                        }
+                                    }
+                                });
+                            ui.add_space(3.0);
+                            ui.label(RichText::new("Les indicateurs du projet comptent l'étape principale, pas ses sous-étapes : aucun double comptage.").font(regular(8.8)).color(t.faint));
+                            ui.add_space(10.0);
+
+                            let kids: Vec<Task> = self.ws.children(&task_id).into_iter().cloned().collect();
+                            let avg = self.ws.children_avg_progress(&task_id);
+                            let span = self.ws.subtree_span(&task_id);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Sous-étapes").font(semibold(12.0)).color(t.ink));
+                                if !kids.is_empty() {
+                                    chip(ui, &kids.len().to_string(), t.accent.ink, t.accent.soft);
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if small_primary(ui, t, "+ Créer une sous-étape").clicked() {
+                                        add_sub = true;
+                                    }
+                                });
+                            });
+                            ui.add_space(5.0);
+                            if kids.is_empty() {
+                                Frame::new()
+                                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 105))
+                                    .corner_radius(CornerRadius::same(10))
+                                    .inner_margin(Margin::same(12))
+                                    .stroke(Stroke::new(1.0, t.line))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.label(RichText::new("Aucune sous-étape pour l'instant. Une sous-étape est une phase de cette étape : elle apparaît sous elle dans le Gantt et peut avoir sa propre timeline.").font(regular(9.6)).color(t.muted));
+                                    });
+                            } else {
+                                ui.horizontal_wrapped(|ui| {
+                                    if let Some((start, end)) = span.clone() {
+                                        if small_text(ui, t, "Aligner les dates sur les sous-étapes").on_hover_text(format!("{} → {}", fmt_short(&start), fmt_short(&end))).clicked() {
+                                            draft.task.start = start;
+                                            draft.task.end = end;
+                                        }
+                                    }
+                                    if let Some(mean) = avg {
+                                        if small_text(ui, t, &format!("Reporter la moyenne ({mean} %)")).clicked() {
+                                            draft.task.progress = mean;
+                                        }
+                                    }
+                                });
+                                ui.add_space(5.0);
+                                for kid in kids {
+                                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+                                    ui.painter().rect_filled(rect, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, if resp.hovered() { 190 } else { 110 }));
+                                    ui.painter().rect_stroke(rect, CornerRadius::same(9), Stroke::new(1.0, Color32::from_rgba_unmultiplied(t.accent.color.r(), t.accent.color.g(), t.accent.color.b(), 45)), StrokeKind::Inside);
+                                    let fg = t.status[kid.status.order()];
+                                    ui.painter().circle_filled(Pos2::new(rect.left() + 16.0, rect.center().y), 4.2, fg);
+                                    ui.painter().text(Pos2::new(rect.left() + 28.0, rect.center().y - 7.0), Align2::LEFT_CENTER, truncate(&kid.title, 42), regular(10.2), t.ink);
+                                    ui.painter().text(
+                                        Pos2::new(rect.left() + 28.0, rect.center().y + 8.0),
+                                        Align2::LEFT_CENTER,
+                                        format!("{} · {} → {} · {} %", self.ws.status_name(kid.status), fmt_short(&kid.start), fmt_short(&kid.end), kid.progress),
+                                        regular(8.3),
+                                        t.faint,
+                                    );
+                                    if self.ws.has_children(&kid.id) {
+                                        ui.painter().text(Pos2::new(rect.right() - 58.0, rect.center().y), Align2::RIGHT_CENTER, format!("{} sous-étapes", self.ws.child_count(&kid.id)), regular(8.0), t.faint);
+                                    }
+                                    paint_icon(ui.painter(), Pos2::new(rect.right() - 14.0, rect.center().y), 7.0, Icon::ArrowRight, if resp.hovered() { t.accent.ink } else { t.faint });
+                                    if resp.on_hover_text("Ouvrir cette sous-étape").clicked() {
+                                        open_child = Some(kid.id.clone());
+                                    }
+                                    ui.add_space(4.0);
+                                }
+                            }
                         }
                         TaskTab::Deps => {
                             ui.label(RichText::new("Cochez les tâches qui doivent être terminées avant celle-ci. La timeline dessine la flèche et signale les décalages.").font(regular(10.5)).color(t.muted));
@@ -2468,7 +3049,7 @@ impl App {
                             ui.add_space(8.0);
                             form_label(ui, t, "Client");
                             let selected_client = self
-                                .ws
+                                .gestion
                                 .clients
                                 .iter()
                                 .find(|c| c.id == draft.task.client_id)
@@ -2483,7 +3064,7 @@ impl App {
                                         draft.task.client_id.clear();
                                         draft.task.gp.client.clear();
                                     }
-                                    for client in &self.ws.clients {
+                                    for client in &self.gestion.clients {
                                         if ui.selectable_label(draft.task.client_id == client.id, &client.name).clicked() {
                                             draft.task.client_id = client.id.clone();
                                             draft.task.gp.client = client.name.clone();
@@ -2493,7 +3074,7 @@ impl App {
                             ui.add_space(6.0);
                             form_label(ui, t, "Produit / prestation");
                             let selected_product = self
-                                .ws
+                                .gestion
                                 .products
                                 .iter()
                                 .find(|p| p.id == draft.task.product_id)
@@ -2508,7 +3089,7 @@ impl App {
                                         draft.task.product_id.clear();
                                         draft.task.gp.produit.clear();
                                     }
-                                    for product in &self.ws.products {
+                                    for product in &self.gestion.products {
                                         if ui.selectable_label(draft.task.product_id == product.id, &product.name).clicked() {
                                             draft.task.product_id = product.id.clone();
                                             draft.task.gp.produit = product.name.clone();
@@ -2518,7 +3099,7 @@ impl App {
                             ui.add_space(6.0);
                             form_label(ui, t, "Devis");
                             let selected_quote = self
-                                .ws
+                                .gestion
                                 .quotes
                                 .iter()
                                 .find(|q| q.id == draft.task.quote_id)
@@ -2533,7 +3114,7 @@ impl App {
                                         draft.task.quote_id.clear();
                                         draft.task.gp.devis.clear();
                                     }
-                                    for quote in &self.ws.quotes {
+                                    for quote in &self.gestion.quotes {
                                         if ui.selectable_label(draft.task.quote_id == quote.id, format!("{} · {}", quote.number, quote.title)).clicked() {
                                             draft.task.quote_id = quote.id.clone();
                                             draft.task.gp.devis = quote.number.clone();
@@ -2584,7 +3165,13 @@ impl App {
                 ui.horizontal(|ui| {
                     if !draft.is_new {
                         if confirm_delete {
-                            if ui.add(egui::Button::new(RichText::new("Confirmer la suppression").font(regular(11.0)).color(Color32::from_rgb(180, 60, 75)))).clicked() {
+                            let sub_n = self.ws.descendant_ids(&draft.task.id).len();
+                            let label = if sub_n > 0 {
+                                format!("Confirmer la suppression (+ {sub_n} sous-étape(s))")
+                            } else {
+                                "Confirmer la suppression".to_string()
+                            };
+                            if ui.add(egui::Button::new(RichText::new(label).font(regular(11.0)).color(Color32::from_rgb(180, 60, 75)))).clicked() {
                                 delete = true;
                             }
                             if ui.button("Annuler").clicked() {
@@ -2604,6 +3191,24 @@ impl App {
                     });
                 });
             });
+        if add_sub {
+            let parent_id = draft.task.id.clone();
+            // Create or save the step first, so the new one has a real parent.
+            self.task_draft = Some(draft);
+            self.save_task_draft();
+            if self.modal == ModalKind::None {
+                self.new_subtask(&parent_id);
+            }
+            return;
+        }
+        if let Some(child) = open_child {
+            self.task_draft = Some(draft);
+            self.save_task_draft();
+            if self.modal == ModalKind::None {
+                self.open_task(&child);
+            }
+            return;
+        }
         if close {
             self.task_draft = None;
             self.modal = ModalKind::None;
@@ -2776,9 +3381,32 @@ impl App {
                                 ui.add_space(10.0);
                                 ui.horizontal(|ui| {
                                     ui.vertical(|ui| {
-                                        form_label(ui, t, "Client / donneur d'ordre");
-                                        if ui.add(TextEdit::singleline(&mut self.ws.client_name).desired_width(300.0).hint_text("Ex. Atelier Horizon")).changed() {
-                                            changed = true;
+                                        form_label(ui, t, "Client Gestion Plus");
+                                        let clients = self.gestion.clients.clone();
+                                        let selected = clients.iter().find(|c| c.id == self.ws.client_id).map(|c| c.name.clone()).unwrap_or_else(|| {
+                                            if self.ws.client_name.trim().is_empty() { "Aucun client lié".into() } else { format!("{} (non lié)", self.ws.client_name) }
+                                        });
+                                        egui::ComboBox::from_id_salt("settings_project_client")
+                                            .width(300.0)
+                                            .selected_text(truncate(&selected, 32))
+                                            .show_ui(ui, |ui| {
+                                                if ui.selectable_label(self.ws.client_id.is_empty(), "Aucun client lié").clicked() {
+                                                    self.ws.client_id.clear();
+                                                    self.ws.client_name.clear();
+                                                    changed = true;
+                                                }
+                                                for client in &clients {
+                                                    if ui.selectable_label(self.ws.client_id == client.id, &client.name).clicked() {
+                                                        self.ws.client_id = client.id.clone();
+                                                        self.ws.client_name = client.name.clone();
+                                                        changed = true;
+                                                    }
+                                                }
+                                            });
+                                        if small_text(ui, t, "Gérer les clients dans Gestion Plus →").clicked() {
+                                            self.modal = ModalKind::None;
+                                            self.view = View::Crm;
+                                            self.crm_tab = CrmTab::Clients;
                                         }
                                     });
                                     ui.add_space(14.0);
@@ -3073,7 +3701,7 @@ impl App {
                                 ui.add_space(10.0);
                                 form_label(ui, t, "Importer un projet");
                                 ui.horizontal(|ui| {
-                                    ui.add(TextEdit::singleline(&mut self.import_path).desired_width(420.0).hint_text("C:\\…\\mon-projet.ppplus"));
+                                    ui.add(TextEdit::singleline(&mut self.import_path).desired_width(420.0).hint_text("C:\\…\\mon-projet.projetplus.json"));
                                     if ghost_button(ui, t, "Importer", Some(Icon::Upload)).clicked() {
                                         close = true;
                                         self.modal = ModalKind::Import;
@@ -3217,8 +3845,26 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        form_label(ui, t, "Client / donneur d'ordre");
-                        ui.add(TextEdit::singleline(&mut draft.client).desired_width(260.0).hint_text("Ex. Atelier Horizon"));
+                        form_label(ui, t, "Client Gestion Plus");
+                        let clients = self.gestion.clients.clone();
+                        let selected = clients.iter().find(|c| c.id == draft.client_id).map(|c| c.name.clone()).unwrap_or_else(|| {
+                            if draft.client_name.trim().is_empty() { "Aucun client lié".into() } else { format!("{} (non lié)", draft.client_name) }
+                        });
+                        egui::ComboBox::from_id_salt("project_edit_client")
+                            .width(260.0)
+                            .selected_text(truncate(&selected, 30))
+                            .show_ui(ui, |ui| {
+                                if ui.selectable_label(draft.client_id.is_empty(), "Aucun client lié").clicked() {
+                                    draft.client_id.clear();
+                                    draft.client_name.clear();
+                                }
+                                for client in &clients {
+                                    if ui.selectable_label(draft.client_id == client.id, &client.name).clicked() {
+                                        draft.client_id = client.id.clone();
+                                        draft.client_name = client.name.clone();
+                                    }
+                                }
+                            });
                     });
                     ui.add_space(10.0);
                     ui.vertical(|ui| {
@@ -3226,6 +3872,7 @@ impl App {
                         ui.add(TextEdit::singleline(&mut draft.reference).desired_width(160.0).hint_text("PRJ-2026-014"));
                     });
                 });
+                ui.label(RichText::new("Le client vient de la base commune Gestion Plus. Ajoutez-en un depuis Gestion Plus → Clients.").font(regular(8.8)).color(t.faint));
                 ui.add_space(10.0);
                 form_label(ui, t, "Couleur du projet");
                 ui.label(RichText::new("Elle sert à distinguer les projets dans la liste et le portefeuille.").font(regular(9.0)).color(t.faint));
@@ -3459,7 +4106,7 @@ impl App {
             rows.push(("Projets".into(), PaletteAction::Project(i), format!("{} · {} % · {} tâches", p.project_name, p.progress(), p.tasks.len())));
         }
         for t in &self.ws.tasks {
-            rows.push(("Tâches".into(), PaletteAction::Task(t.id.clone()), format!("{} · {}", t.title, t.status.label())));
+            rows.push(("Tâches".into(), PaletteAction::Task(t.id.clone()), format!("{} · {}", t.title, self.ws.status_name(t.status))));
         }
         for p in &self.ws.pages {
             rows.push(("Documents".into(), PaletteAction::Page(p.id.clone()), p.title.clone()));
@@ -3596,11 +4243,12 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
                     gradient_rect(ui.painter(), r, Color32::from_rgb(204, 191, 249), Color32::from_rgb(170, 220, 211));
                     ui.painter().rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 230)), StrokeKind::Inside);
-                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "P", semibold(22.0), Color32::from_rgb(58, 48, 86));
+                    ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(8), Color32::from_rgb(209, 106, 29));
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "P+", semibold(22.0), Color32::WHITE);
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new("Projet Plus").font(semibold(21.0)).color(t.ink));
-                        ui.label(RichText::new("Version 1.2 · Édition bureau Gestion Plus pastel").font(regular(10.0)).color(t.faint));
+                        ui.label(RichText::new(concat!("Version ", env!("CARGO_PKG_VERSION"), " · Aperçu natif Windows")).font(regular(10.0)).color(t.faint));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
@@ -3729,12 +4377,12 @@ impl App {
                     });
                 });
                 ui.add_space(10.0);
-                ui.label(RichText::new("Indiquez le chemin complet d’une copie .ppplus, d’un portefeuille complet (tous-les-projets.ppplus) ou d’un document texte. Un projet importé s’ajoute à vos projets.").font(regular(10.5)).color(t.muted));
+                ui.label(RichText::new("Indiquez le chemin complet d'une copie exportée depuis Projet Plus (.projetplus.json), d'un portefeuille complet (tous-les-projets.ppplus), d'un fichier texte ou d'une présentation. Ce qui est importé s'ajoute aux autres projets : le projet ouvert reste intact.").font(regular(10.5)).color(t.muted));
                 ui.add_space(8.0);
                 form_label(ui, t, "Chemin du fichier");
-                ui.add(TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY).hint_text("C:\\Users\\…\\mon-projet.ppplus ou tous-les-projets.ppplus"));
+                ui.add(TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY).hint_text("C:\\Users\\…\\mon-projet.projetplus.json ou tous-les-projets.ppplus"));
                 ui.add_space(8.0);
-                ui.label(RichText::new("Pour les formats Word, PDF ou PowerPoint, l'import de démonstration crée une page avec le contenu du fichier si celui-ci est un texte lisible. Les fichiers binaires ne sont pas convertis.").font(regular(9.0)).color(t.faint));
+                ui.label(RichText::new("Pour un PDF, PDFCraft lit le texte page par page (onglet PDFCraft). Les autres formats texte sont repris tels quels ; les fichiers binaires ne sont pas convertis.").font(regular(9.0)).color(t.faint));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if ghost_button(ui, t, "Annuler", None).clicked() {
@@ -3755,19 +4403,24 @@ impl App {
             if path.is_empty() {
                 self.toast("Indiquez le chemin du fichier à importer.");
             } else {
+                if path.to_lowercase().ends_with(".pdf") {
+                    self.pdf_import_path(std::path::Path::new(&path));
+                    return;
+                }
                 match std::fs::read_to_string(&path) {
                     Ok(text) => {
-                        if text.starts_with("PPLUSM1") {
-                            if let Some((portfolio, _)) = deserialize_projects(&text) {
+                        if text.starts_with("PPLUSM1") || text.starts_with("PPLUSM2") {
+                            if let Some((portfolio, _, db)) = deserialize_projects(&text) {
                                 let count = portfolio.len();
                                 let added = self.import_portfolio(portfolio);
+                                self.absorb_gestion(db);
                                 self.modal = ModalKind::None;
                                 self.toast(format!("{added} projet(s) importé(s) sur {count} depuis le portefeuille."));
                             } else {
                                 self.toast("Le fichier de portefeuille est illisible.");
                             }
                         } else if text.contains("\"projectName\"") {
-                            self.toast("Ouvrez les copies .projetplus.json dans la version habituelle de Projet Plus.");
+                            self.toast("Import JSON : utilisez la version d'export texte pour conserver toutes les données.");
                         } else if let Some(ws) = deserialize_workspace(&text) {
                             let mut imported = ws;
                             imported.accent = project_accent(self.projects.len());
@@ -4289,7 +4942,7 @@ impl eframe::App for App {
             self.quit_request = false;
             if self.dirty && self.screenshot_path.is_none() {
                 self.commit_active();
-                let _ = save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people);
+                let _ = save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people, &self.gestion);
             }
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -4324,11 +4977,16 @@ impl eframe::App for App {
                 );
 
                 // titlebar
-                glass_panel(ui.painter(), title_rect, &t, 18, false);
+                ui.painter().rect_filled(title_rect, CornerRadius::same(9), Color32::from_rgb(20, 38, 61));
                 let title_inner = title_rect.shrink2(Vec2::new(14.0, 8.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(title_inner), |ui| {
                     ui.set_clip_rect(ui.clip_rect().intersect(title_inner));
-                    self.titlebar(ui, &t);
+                    let mut chrome = self.theme();
+                    chrome.ink = Color32::WHITE;
+                    chrome.muted = Color32::from_rgb(237, 244, 251);
+                    chrome.faint = Color32::from_rgb(215, 227, 241);
+                    chrome.accent.ink = Color32::from_rgb(255, 220, 187);
+                    self.titlebar(ui, &chrome);
                 });
 
                 // sidebar
@@ -4337,7 +4995,7 @@ impl eframe::App for App {
                         Pos2::new(full.left() + pad, body_top),
                         Pos2::new(full.left() + pad + side_w, body_bottom),
                     );
-                    glass_panel(ui.painter(), side_rect, &t, 18, false);
+                    ui.painter().rect_filled(side_rect, CornerRadius::same(9), Color32::WHITE);
                     let inner = side_rect.shrink2(Vec2::new(13.0, 13.0));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                         ui.set_clip_rect(ui.clip_rect().intersect(inner));
@@ -4375,17 +5033,21 @@ impl eframe::App for App {
                 let _ = status_rect;
 
                 self.menu_popup(ctx, &t);
+                self.project_switcher(ctx, &t);
                 self.deck_present_overlay(ctx, &t);
                 self.modals(ctx, &t);
                 self.toast_ui(ctx, &t);
             });
         self.handle_screenshot(ctx);
+        if self.screenshot_path.is_none() {
+            self.updates.render(ctx);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if self.dirty && self.screenshot_path.is_none() {
             self.commit_active();
-            let _ = save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people);
+            let _ = save_projects(&self.projects, self.active_project, &self.appearance, &self.install, &self.people, &self.gestion);
         }
     }
 }
@@ -4399,6 +5061,7 @@ pub enum MenuAction {
     Export,
     ExportAll,
     Import,
+    PdfImport,
     Reset,
     NewTask,
     NewDoc,
@@ -4409,7 +5072,10 @@ pub enum MenuAction {
     SyncHelp,
     View(View),
     ToggleRail,
+    NextDossier,
+    PrevDossier,
     Help,
+    CheckUpdate,
     About,
     Appearance,
     Install,
@@ -4502,6 +5168,18 @@ fn small_primary(ui: &mut Ui, t: &Theme, label: &str) -> egui::Response {
     ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, t.accent.color), StrokeKind::Inside);
     ui.painter().galley(rect.center() - galley.size() * 0.5, galley, t.accent.ink);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// One row of the dossier menu.
+fn menu_line(ui: &mut Ui, t: &Theme, label: &str, icon: Icon, danger: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect.shrink2(Vec2::new(3.0, 1.0)), CornerRadius::same(8), Color32::from_rgba_unmultiplied(185, 167, 245, 38));
+    }
+    let color = if danger { Color32::from_rgb(190, 85, 95) } else { t.ink };
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 17.0, rect.center().y), 8.0, icon, color);
+    ui.painter().text(Pos2::new(rect.left() + 32.0, rect.center().y), Align2::LEFT_CENTER, label, regular(10.8), color);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 fn icon_button_resp(ui: &mut Ui, t: &Theme, icon: Icon, size: f32, active: bool) -> (Rect, egui::Response) {
@@ -4649,17 +5327,17 @@ fn menu_row(ui: &mut Ui, t: &Theme, label: &str) -> bool {
 
 fn tab_button(ui: &mut Ui, t: &Theme, view: View, active: bool) -> bool {
     let text = view.label();
-    let font = if active { semibold(11.5) } else { regular(11.5) };
+    let font = if active { semibold(11.0) } else { regular(11.0) };
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, if active { t.accent.ink } else { t.muted });
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 38.0, 30.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 27.0, 30.0), Sense::click());
     if active {
         ui.painter().rect_filled(rect, CornerRadius::same(10), t.accent.soft);
         ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, Color32::from_rgba_unmultiplied(t.accent.color.r(), t.accent.color.g(), t.accent.color.b(), 160)), StrokeKind::Inside);
     } else if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 130));
     }
-    paint_icon(ui.painter(), Pos2::new(rect.left() + 16.0, rect.center().y), 8.0, view.icon(), if active { t.accent.ink } else { t.faint });
-    ui.painter().galley(Pos2::new(rect.left() + 28.0, rect.center().y - galley.size().y * 0.5), galley, if active { t.accent.ink } else { t.muted });
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 12.0, rect.center().y), 8.0, view.icon(), if active { t.accent.ink } else { t.faint });
+    ui.painter().galley(Pos2::new(rect.left() + 22.0, rect.center().y - galley.size().y * 0.5), galley, if active { t.accent.ink } else { t.muted });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -4682,14 +5360,14 @@ fn field(ui: &mut Ui, t: &Theme, label: &str, value: &mut String, multiline: boo
     }
 }
 
-fn combo_status(ui: &mut Ui, t: &Theme, value: &mut Status, id: &str) {
+fn combo_status(ui: &mut Ui, t: &Theme, value: &mut Status, id: &str, names: &[String; 4]) {
     let _ = t;
     egui::ComboBox::from_id_salt(id)
-        .selected_text(value.label())
+        .selected_text(names[value.order()].clone())
         .width(200.0)
         .show_ui(ui, |ui| {
             for st in Status::ALL {
-                ui.selectable_value(value, st, st.label());
+                ui.selectable_value(value, st, names[st.order()].clone());
             }
         });
 }
@@ -4713,9 +5391,12 @@ fn combo_priority(ui: &mut Ui, _t: &Theme, value: &mut Priority, id: &str) {
 fn screenshot_projects() -> Vec<Workspace> {
     let base = seed_workspace();
     let mut site = base.clone();
+    site.id = "prj-site".into();
     site.project_name = "Refonte du site vitrine".into();
     site.accent = PROJECT_ACCENTS[1].to_string();
-    site.client_name = "Maison Lumen".into();
+    site.client_id = "c1".into();
+    site.client_name = "Atelier Nova".into();
+    site.billing_quote_id = "q2".into();
     site.reference = "WEB-2026-07".into();
     site.project_description = "Refondre le site public et la prise de contact, avec un lancement avant les fêtes.".into();
     for (i, task) in site.tasks.iter_mut().enumerate() {
@@ -4730,9 +5411,12 @@ fn screenshot_projects() -> Vec<Workspace> {
     site.tasks.truncate(11);
 
     let mut plan = base.clone();
+    plan.id = "prj-plan".into();
     plan.project_name = "Plan de reprise commerciale".into();
     plan.accent = PROJECT_ACCENTS[3].to_string();
-    plan.client_name = "Région Ouest".into();
+    plan.client_id = "c3".into();
+    plan.client_name = "Studio Lumen".into();
+    plan.billing_quote_id = "q3".into();
     plan.reference = "COM-2026-03".into();
     plan.project_description = "Relancer l'activité commerciale sur le second semestre et former les équipes terrain.".into();
     plan.tasks.truncate(7);
@@ -4743,6 +5427,16 @@ fn screenshot_projects() -> Vec<Workspace> {
             task.progress = 100;
         }
     }
+    // Demo copies must not claim the seed's paid invoice.
+    for p in [&mut site, &mut plan] {
+        for t in &mut p.tranches {
+            t.invoice_id.clear();
+            t.released = false;
+        }
+    }
+    let mut base = base;
+    base.pdfs = vec![crate::pdf_view::demo_pdf()];
+    base.selected_pdf_id = "pdf-demo".into();
     vec![base, site, plan]
 }
 
@@ -4764,7 +5458,7 @@ fn claim_single_instance() -> bool {
     const ERROR_ALREADY_EXISTS: u32 = 183;
     const SW_RESTORE: i32 = 9;
 
-    let mut name: Vec<u16> = "Local\\ProjetPlusApercuNatif.SingleInstance".encode_utf16().collect();
+    let mut name: Vec<u16> = "Local\\ProjetPlus.SingleInstance".encode_utf16().collect();
     name.push(0);
     let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     if handle.is_null() {
@@ -4820,6 +5514,8 @@ fn main() -> eframe::Result<()> {
     let mut server_port: u16 = 8749;
     let mut server_data = default_data_dir();
     let mut feed_test: Option<String> = None;
+    let mut pdf_test: Option<String> = None;
+    let mut pdf_import: Option<PathBuf> = None;
     let mut install_now = false;
     let mut uninstall_now = false;
     let mut quiet = false;
@@ -4831,20 +5527,15 @@ fn main() -> eframe::Result<()> {
         } else if args[i] == "--feed-test" && i + 1 < args.len() {
             feed_test = Some(args[i + 1].clone());
             i += 2;
+        } else if args[i] == "--pdf-test" && i + 1 < args.len() {
+            pdf_test = Some(args[i + 1].clone());
+            i += 2;
+        } else if args[i] == "--pdf-import" && i + 1 < args.len() {
+            pdf_import = Some(PathBuf::from(&args[i + 1]));
+            i += 2;
         } else if args[i] == "--modal" && i + 1 < args.len() {
             initial_modal = Some(args[i + 1].clone());
             i += 2;
-        } else if args[i] == "--headless" || args[i] == "--serve" {
-            headless = true;
-            i += 1;
-        } else if args[i] == "--port" && i + 1 < args.len() {
-            server_port = args[i + 1].parse().unwrap_or(8749);
-            i += 2;
-        } else if args[i] == "--data" && i + 1 < args.len() {
-            server_data = PathBuf::from(&args[i + 1]);
-            i += 2;
-        // Burn's own switches (`FUN_00411c6d`, 0x411c6d, writes `/uninstall` and
-        // `/uninstall /quiet`) are accepted beside the app's `--` spellings.
         } else if args[i] == "--install" || args[i] == "/install" {
             install_now = true;
             i += 1;
@@ -4854,6 +5545,15 @@ fn main() -> eframe::Result<()> {
         } else if args[i] == "--quiet" || args[i] == "/quiet" {
             quiet = true;
             i += 1;
+        } else if args[i] == "--headless" || args[i] == "--serve" {
+            headless = true;
+            i += 1;
+        } else if args[i] == "--port" && i + 1 < args.len() {
+            server_port = args[i + 1].parse().unwrap_or(8749);
+            i += 2;
+        } else if args[i] == "--data" && i + 1 < args.len() {
+            server_data = PathBuf::from(&args[i + 1]);
+            i += 2;
         } else if args[i] == "--view" && i + 1 < args.len() {
             initial_view = match args[i + 1].as_str() {
                 "projects" => View::Projects,
@@ -4861,10 +5561,12 @@ fn main() -> eframe::Result<()> {
                 "gantt" => View::Gantt,
                 "table" => View::Table,
                 "docs" => View::Docs,
+                "pdf" => View::Pdf,
                 "presentation" => View::Presentation,
                 "charts" => View::Charts,
                 "watch" => View::Watch,
                 "crm" => View::Crm,
+                "billing" => View::Billing,
                 _ => View::Dashboard,
             };
             i += 2;
@@ -4915,6 +5617,33 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
 
+    if let Some(path) = pdf_test {
+        match pdf::extract(std::path::Path::new(&path)) {
+            Ok(doc) => {
+                println!(
+                    "OK · « {} » · {} page(s) · {} caractère(s) · {} octet(s)",
+                    doc.title,
+                    doc.pages.len(),
+                    doc.character_count(),
+                    doc.bytes
+                );
+                for page in doc.pages.iter().take(4) {
+                    let first = page.text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+                    println!("- page {} · {} caractère(s) · {}", page.number, page.text.chars().count(), truncate(first, 90));
+                }
+                if let Some(first) = doc.pages.first() {
+                    let preview: String = first.text.chars().take(900).collect();
+                    println!("--- aperçu page 1 ---\n{preview}");
+                }
+                for warning in &doc.warnings {
+                    println!("! {warning}");
+                }
+            }
+            Err(e) => println!("ERREUR · {e}"),
+        }
+        return Ok(());
+    }
+
     // A corrupt portfolio must never be replaced by the seed on the next
     // save. Screenshot mode intentionally uses demo projects, so it skips
     // the person's data.
@@ -4944,9 +5673,6 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([700.0, 450.0])
         .with_title(WINDOW_TITLE)
         .with_transparent(false);
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../build/icon.png")) {
-        viewport = viewport.with_icon(icon);
-    }
     if screenshot_path.is_some() {
         viewport = viewport.with_active(false);
         #[cfg(target_os = "windows")]
@@ -4963,8 +5689,8 @@ fn main() -> eframe::Result<()> {
     };
     let shot = screenshot_path.clone();
     eframe::run_native(
-        WINDOW_TITLE,
+        "Projet Plus",
         native,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, shot.clone(), initial_view, initial_modal.clone())))),
+        Box::new(move |cc| Ok(Box::new(App::new(cc, shot.clone(), initial_view, initial_modal.clone(), pdf_import.clone())))),
     )
 }

@@ -7,6 +7,45 @@ use crate::model::*;
 use crate::theme::*;
 use crate::{form_label, parse_hex, truncate, App, ChartDim, ChartKind, ChartMeasure, CrmForm, CrmTab, SettingsSort, View};
 
+/// One line of the Gantt list: a step plus the depth it is drawn at.
+struct GanttRow {
+    task: Task,
+    depth: usize,
+    child_count: usize,
+    expanded: bool,
+}
+
+/// Depth-first list of the steps in `scope` (the whole project when empty),
+/// folding the sub-steps of every collapsed step.
+fn flatten_gantt(ws: &Workspace, scope: &str, hide_done: bool, collapsed: &[String], out: &mut Vec<GanttRow>) {
+    fn walk(ws: &Workspace, parent: &str, depth: usize, hide_done: bool, collapsed: &[String], out: &mut Vec<GanttRow>) {
+        if depth > 10 {
+            return;
+        }
+        for child in ws.children(parent) {
+            if hide_done && child.status == Status::Done {
+                continue;
+            }
+            let kids = ws.child_count(&child.id);
+            let expanded = !collapsed.iter().any(|c| c == &child.id);
+            out.push(GanttRow { task: child.clone(), depth, child_count: kids, expanded });
+            if expanded && kids > 0 {
+                walk(ws, &child.id, depth + 1, hide_done, collapsed, out);
+            }
+        }
+    }
+    if scope.is_empty() {
+        walk(ws, "", 0, hide_done, collapsed, out);
+    } else if let Some(root) = ws.task(scope) {
+        let kids = ws.child_count(scope);
+        let expanded = !collapsed.iter().any(|c| c == scope);
+        out.push(GanttRow { task: root.clone(), depth: 0, child_count: kids, expanded });
+        if expanded && kids > 0 {
+            walk(ws, scope, 1, hide_done, collapsed, out);
+        }
+    }
+}
+
 impl App {
     // -------------------------------------------------------------- portfolio
 
@@ -34,7 +73,7 @@ impl App {
                     progress: p.progress(),
                     open: p.open_count(),
                     done: p.done_count(),
-                    total: p.tasks.len(),
+                    total: p.root_tasks().len(),
                     budget: p.total_budget(),
                     consumed: p.consumed_budget(),
                     attention: p.attention_count(),
@@ -58,6 +97,7 @@ impl App {
             .flat_map(|(idx, p)| {
                 p.tasks
                     .iter()
+                    .filter(|task| p.is_root(task))
                     .filter(|task| task.status != Status::Done && (task.progress < 40 || task.end.as_str() < DEMO_TODAY || p.is_blocked(task)))
                     .map(move |task| (idx, p.project_name.clone(), task.id.clone(), task.title.clone(), task.end.clone(), task.progress))
             })
@@ -250,7 +290,7 @@ impl App {
 
                 let prog = self.ws.progress();
                 let done = self.ws.done_count();
-                let total = self.ws.tasks.len();
+                let total = self.ws.root_tasks().len();
                 let consumed = self.ws.consumed_budget();
                 let budget = self.ws.total_budget();
                 let attention = self.ws.attention_count();
@@ -320,7 +360,7 @@ impl App {
                                         let n = self.ws.count_status(st);
                                         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(150.0), 25.0), Sense::hover());
                                         ui.painter().circle_filled(Pos2::new(rect.left() + 8.0, rect.center().y), 4.0, t.status[st.order()]);
-                                        ui.painter().text(Pos2::new(rect.left() + 20.0, rect.center().y), Align2::LEFT_CENTER, st.label(), regular(10.5), t.muted);
+                                        ui.painter().text(Pos2::new(rect.left() + 20.0, rect.center().y), Align2::LEFT_CENTER, self.ws.status_name(st), regular(10.5), t.muted);
                                         ui.painter().text(Pos2::new(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), semibold(11.0), t.ink);
                                     }
                                 });
@@ -358,7 +398,7 @@ impl App {
                                 ui.painter().text(Pos2::new(rect.left() + 6.0, rect.center().y), Align2::LEFT_CENTER, fmt_short(&task.end), semibold(10.0), t.accent.ink);
                                 ui.painter().text(Pos2::new(rect.left() + 70.0, rect.center().y - 8.0), Align2::LEFT_CENTER, truncate(&task.title, 40), regular(10.5), t.ink);
                                 ui.painter().circle_filled(Pos2::new(rect.left() + 76.0, rect.center().y + 9.0), 3.5, t.status[task.status.order()]);
-                                ui.painter().text(Pos2::new(rect.left() + 86.0, rect.center().y + 9.0), Align2::LEFT_CENTER, format!("{} · {}", task.status.label(), task.tag), regular(8.8), t.faint);
+                                ui.painter().text(Pos2::new(rect.left() + 86.0, rect.center().y + 9.0), Align2::LEFT_CENTER, format!("{} · {}", self.ws.status_name(task.status), task.tag), regular(8.8), t.faint);
                                 if let Some(p) = self.people.iter().find(|p| p.id == task.assignee) {
                                     ui.painter().circle_filled(Pos2::new(rect.right() - 17.0, rect.center().y), 11.0, parse_hex(&p.color));
                                     ui.painter().text(Pos2::new(rect.right() - 17.0, rect.center().y), Align2::CENTER_CENTER, &p.initials, semibold(8.0), Color32::from_rgb(70, 62, 88));
@@ -465,7 +505,7 @@ impl App {
                                     let (r, _) = ui.allocate_exact_size(Vec2::new(12.0, 12.0), Sense::hover());
                                     ui.painter().circle_filled(r.center(), 4.0, t.status[st.order()]);
                                     ui.add_space(2.0);
-                                    ui.label(RichText::new(st.label()).font(regular(9.5)).color(t.muted));
+                                    ui.label(RichText::new(self.ws.status_name(st)).font(regular(9.5)).color(t.muted));
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.label(RichText::new(format!("{n} · {avg} %")).font(semibold(9.0)).color(t.ink));
                                     });
@@ -494,7 +534,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(RichText::new("Tableau Kanban").font(semibold(24.0)).color(t.ink));
-                ui.label(RichText::new("Glissez une carte pour changer son statut. Cliquez pour ouvrir le détail.").font(regular(11.0)).color(t.muted));
+                ui.label(RichText::new("Glissez une carte pour changer son statut. Cliquez sur le nom d'une catégorie pour la renommer.").font(regular(11.0)).color(t.muted));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ghost_button(ui, t, "Exporter", Some(Icon::Download)).clicked() {
@@ -571,7 +611,7 @@ impl App {
             SettingsSort::Progress => b.progress.cmp(&a.progress),
             SettingsSort::Due => a.end.cmp(&b.end),
         });
-        let total_w = ui.available_width();
+        let total_w = (ui.ctx().screen_rect().width() - 360.0).clamp(880.0, 1800.0);
         let col_gap = 10.0;
         let col_w = ((total_w - col_gap * 3.0) / 4.0).max(215.0);
         let mut cols: Vec<(Status, Rect)> = Vec::new();
@@ -581,6 +621,8 @@ impl App {
             ui.horizontal_top(|ui| {
                 for st in Status::ALL {
                     ui.allocate_ui_with_layout(Vec2::new(col_w, ui.available_height()), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(col_w);
+                        ui.set_max_width(col_w);
                         let body_h = ui.available_height().max(250.0);
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(col_w, body_h), Sense::hover());
                         cols.push((st, rect));
@@ -604,7 +646,67 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.painter().circle_filled(Pos2::new(ui.cursor().left() + 5.0, ui.cursor().top() + 9.0), 4.5, t.status[st.order()]);
                                 ui.add_space(14.0);
-                                ui.label(RichText::new(st.label()).font(semibold(11.5)).color(t.ink));
+                                if self.kanban.renaming == Some(st) {
+                                    let resp = ui.add(
+                                        TextEdit::singleline(&mut self.kanban.rename_text)
+                                            .id_salt(("kanban_rename", st.key()))
+                                            .font(semibold(11.0))
+                                            .desired_width((col_w - 112.0).max(58.0))
+                                            .margin(Vec2::new(5.0, 2.0)),
+                                    );
+                                    ui.painter().rect_stroke(
+                                        resp.rect.expand(2.0),
+                                        CornerRadius::same(7),
+                                        Stroke::new(1.4_f32, t.accent.deep),
+                                        StrokeKind::Inside,
+                                    );
+                                    if self.kanban.rename_focus {
+                                        resp.request_focus();
+                                        self.kanban.rename_focus = false;
+                                    }
+                                    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                    let commit = enter || (resp.lost_focus() && !escape);
+                                    if escape {
+                                        self.kanban.renaming = None;
+                                        self.kanban.rename_text.clear();
+                                    } else if commit {
+                                        let candidate = self.kanban.rename_text.clone();
+                                        let old = self.ws.status_name(st).to_string();
+                                        match self.ws.validate_status_name(st, &candidate) {
+                                            Ok(cleaned) if cleaned == old => {
+                                                self.kanban.renaming = None;
+                                            }
+                                            Ok(cleaned) => {
+                                                self.snapshot();
+                                                if self.ws.rename_status(st, &cleaned).is_ok() {
+                                                    self.kanban.renaming = None;
+                                                    self.mark_changed();
+                                                    self.toast(format!("Catégorie renommée en « {cleaned} »."));
+                                                }
+                                            }
+                                            Err(e) => {
+                                                self.toast(e);
+                                                self.kanban.rename_focus = true;
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    let name = self.ws.status_name(st).to_string();
+                                    let label = ui.add(
+                                        egui::Label::new(RichText::new(name).font(semibold(11.5)).color(t.ink))
+                                            .sense(Sense::click())
+                                            .truncate(),
+                                    );
+                                    if label.hovered() {
+                                        paint_icon(ui.painter(), Pos2::new(label.rect.right() + 9.0, label.rect.center().y), 5.0, Icon::Pencil, t.faint);
+                                    }
+                                    if label.on_hover_text("Cliquez sur le nom pour renommer cette catégorie").clicked() {
+                                        self.kanban.renaming = Some(st);
+                                        self.kanban.rename_text = self.ws.status_name(st).to_string();
+                                        self.kanban.rename_focus = true;
+                                    }
+                                }
                                 let count = tasks.iter().filter(|x| x.status == st).count();
                                 ui.label(RichText::new(count.to_string()).font(regular(9.5)).color(t.faint));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -623,7 +725,12 @@ impl App {
                                     ui.set_width(ui.available_width());
                                     for task in tasks.iter().filter(|x| x.status == st) {
                                         let person = self.people.iter().find(|p| p.id == task.assignee);
+                                        let parent_title = if task.parent.is_empty() { None } else { self.ws.task(&task.parent).map(|p| p.title.clone()) };
                                         let (card_rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 124.0), Sense::click_and_drag());
+                                        let resp = match &parent_title {
+                                            Some(parent) => resp.on_hover_text(format!("Sous-étape de « {parent} »\n{}", task.title)),
+                                            None => resp,
+                                        };
                                         let hovered = resp.hovered();
                                         ui.painter().rect_filled(card_rect.translate(Vec2::new(0.0, 3.0)), CornerRadius::same(12), Color32::from_rgba_unmultiplied(70, 58, 105, 34));
                                         ui.painter().rect_filled(
@@ -637,7 +744,8 @@ impl App {
                                         let pf = t.priority[task.priority.rank() as usize];
                                         ui.painter().circle_filled(Pos2::new(card_rect.right() - 62.0, card_rect.top() + 19.0), 3.0, pf);
                                         ui.painter().text(Pos2::new(card_rect.right() - 55.0, card_rect.top() + 19.0), Align2::LEFT_CENTER, task.priority.label(), regular(8.5), pf);
-                                        ui.painter().text(Pos2::new(card_rect.left() + 10.0, card_rect.top() + 40.0), Align2::LEFT_CENTER, truncate(&task.title, 28), semibold(11.0), t.ink);
+                                        let card_title = if parent_title.is_some() { format!("↳ {}", task.title) } else { task.title.clone() };
+                                        ui.painter().text(Pos2::new(card_rect.left() + 10.0, card_rect.top() + 40.0), Align2::LEFT_CENTER, truncate(&card_title, 28), semibold(11.0), t.ink);
                                         // Avancement : toujours visible, y compris à 0 % et à 100 %.
                                         {
                                             let bar = Rect::from_min_size(Pos2::new(card_rect.left() + 10.0, card_rect.top() + 62.0), Vec2::new(card_rect.width() - 58.0, 6.0));
@@ -768,7 +876,7 @@ impl App {
                             }
                             task.updated_at = now_ms();
                         }
-                        self.toast(format!("Tâche déplacée vers « {} ».", col.label()));
+                        self.toast(format!("Tâche déplacée vers « {} ».", self.ws.status_name(col)));
                     }
                 }
             }
@@ -829,7 +937,7 @@ impl App {
             ui.checkbox(&mut self.gantt.hide_done, RichText::new("Masquer les tâches terminées").font(regular(10.0)).color(t.muted));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 for st in Status::ALL.iter().rev() {
-                    legend_dot(ui, t, t.status[st.order()], st.label());
+                    legend_dot(ui, t, t.status[st.order()], self.ws.status_name(*st));
                 }
             });
         });
@@ -1039,10 +1147,20 @@ impl App {
     // -------------------------------------------------------------------- gantt
 
     pub fn gantt_view(&mut self, ui: &mut Ui, t: &Theme) {
+        if !self.gantt.scope.is_empty() && self.ws.task(&self.gantt.scope).is_none() {
+            self.gantt.scope.clear();
+        }
+        let scope_now = self.gantt.scope.clone();
+        let intro = if scope_now.is_empty() {
+            "Naviguez de gauche à droite, zoomez et lisez les antériorités. Glissez une barre pour déplacer l'étape, son bord droit pour l'allonger.".to_string()
+        } else {
+            let name = self.ws.task(&scope_now).map(|x| x.title.clone()).unwrap_or_default();
+            format!("Gantt de l'étape « {name} » : seules cette étape et ses sous-étapes sont affichées. Revenez à « Tout le projet » pour voir l'ensemble.")
+        };
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(RichText::new("Timeline Gantt").font(semibold(24.0)).color(t.ink));
-                ui.label(RichText::new("Naviguez de gauche à droite, zoomez et lisez les antériorités. Glissez une barre pour déplacer l'étape, son bord droit pour l'allonger.").font(regular(11.0)).color(t.muted));
+                ui.label(RichText::new(intro).font(regular(11.0)).color(t.muted));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Le bouton « Nouvelle tâche » est déjà dans la barre d'onglets.
@@ -1084,21 +1202,121 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 for st in Status::ALL.iter().rev() {
-                    legend_dot(ui, t, t.status[st.order()], st.label());
+                    legend_dot(ui, t, t.status[st.order()], self.ws.status_name(*st));
                 }
             });
         });
         ui.add_space(6.0);
 
-        let tasks: Vec<Task> = self.ws.tasks.iter().filter(|x| !self.gantt.hide_done || x.status != Status::Done).cloned().collect();
-        let mut first = base;
-        let mut last = end_day;
-        for task in &tasks {
-            first = first.min(parse_date(&task.start) - 1);
-            last = last.max(parse_date(&task.end) + 1);
+        // ---- Périmètre : tout le projet, ou le Gantt d'une seule étape ----
+        // The person asked for one shared Gantt and, on demand, the Gantt of a
+        // single step. The chips below are that switch; the row's ⛶ button
+        // does the same from the list.
+        let roots_with_children: Vec<Task> = self
+            .ws
+            .root_tasks()
+            .into_iter()
+            .filter(|x| self.ws.has_children(&x.id))
+            .cloned()
+            .collect();
+        let mut set_scope: Option<String> = None;
+        let mut add_sub: Option<String> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Périmètre").font(semibold(9.0)).color(t.faint));
+            if pill(ui, t, "Tout le projet", scope_now.is_empty(), true).clicked() {
+                set_scope = Some(String::new());
+            }
+            for parent in &roots_with_children {
+                let label = truncate(&parent.title, 26);
+                let active = scope_now == parent.id;
+                if pill(ui, t, &label, active, true).clicked() {
+                    set_scope = Some(parent.id.clone());
+                }
+            }
+            if scope_now.is_empty() && roots_with_children.is_empty() {
+                ui.label(RichText::new("Ouvrez une étape puis créez sa première sous-étape.").font(regular(9.0)).color(t.faint));
+            }
+            if !scope_now.is_empty() {
+                ui.add_space(2.0);
+                if small_primary(ui, t, "+ Sous-étape").clicked() {
+                    add_sub = Some(scope_now.clone());
+                }
+            }
+        });
+        // The ancestor trail, so a sub-step's own Gantt is never a dead end.
+        if !scope_now.is_empty() {
+            let mut chain: Vec<(String, String)> = Vec::new();
+            let mut cur = scope_now.clone();
+            let mut guard = 0;
+            while let Some(task) = self.ws.task(&cur) {
+                chain.push((task.id.clone(), task.title.clone()));
+                cur = task.parent.clone();
+                guard += 1;
+                if cur.is_empty() || guard > 12 {
+                    break;
+                }
+            }
+            chain.reverse();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Fil").font(regular(8.5)).color(t.faint));
+                if small_text(ui, t, "Tout le projet").clicked() {
+                    set_scope = Some(String::new());
+                }
+                for (idx, (id, title)) in chain.iter().enumerate() {
+                    ui.label(RichText::new("›").font(regular(9.0)).color(t.faint));
+                    if idx + 1 == chain.len() {
+                        chip(ui, &truncate(title, 32), t.accent.ink, t.accent.soft);
+                    } else if small_text(ui, t, &truncate(title, 22)).clicked() {
+                        set_scope = Some(id.clone());
+                    }
+                }
+            });
         }
-        first = first.min(today - 1);
-        last = last.max(today + 1);
+        if let Some(s) = set_scope {
+            self.gantt.scope = s;
+            self.gantt.scroll_x = 0.0;
+            self.gantt.collapsed.clear();
+        }
+        if let Some(parent) = add_sub {
+            self.new_subtask(&parent);
+        }
+        ui.add_space(4.0);
+
+        let scope_id = self.gantt.scope.clone();
+        let hide_done = self.gantt.hide_done;
+        let collapsed = self.gantt.collapsed.clone();
+        let mut rows: Vec<GanttRow> = Vec::new();
+        flatten_gantt(&self.ws, &scope_id, hide_done, &collapsed, &mut rows);
+        let scope_ids: Vec<String> = if scope_id.is_empty() {
+            self.ws.tasks.iter().map(|x| x.id.clone()).collect()
+        } else {
+            let mut ids = vec![scope_id.clone()];
+            ids.extend(self.ws.descendant_ids(&scope_id));
+            ids
+        };
+        let mut first = if scope_id.is_empty() {
+            base
+        } else {
+            self.ws.task(&scope_id).map(|x| parse_date(&x.start) - 2).unwrap_or(base)
+        };
+        let mut last = if scope_id.is_empty() {
+            end_day
+        } else {
+            self.ws.task(&scope_id).map(|x| parse_date(&x.end) + 2).unwrap_or(end_day)
+        };
+        for id in &scope_ids {
+            if let Some(task) = self.ws.task(id) {
+                if hide_done && task.status == Status::Done {
+                    continue;
+                }
+                first = first.min(parse_date(&task.start) - 1);
+                last = last.max(parse_date(&task.end) + 1);
+            }
+        }
+        if scope_id.is_empty() {
+            first = first.min(today - 1);
+            last = last.max(today + 1);
+        }
         let days = (last - first + 1).max(1) as f32;
         let header_h = 50.0;
         let row_h = 50.0; // Original: GanttView.tsx line 21 (ROW_HEIGHT).
@@ -1107,6 +1325,8 @@ impl App {
         let list_h = (ui.available_height() - 36.0).max(240.0);
         let mut bars: Vec<(String, Rect, bool)> = Vec::new();
         let mut open_after: Option<String> = None;
+        let mut focus_after: Option<String> = None;
+        let mut toggle_after: Option<String> = None;
 
         ScrollArea::vertical()
             .id_salt("gantt_v")
@@ -1118,7 +1338,7 @@ impl App {
                 let time_w = (full_w - left_w - gap).max(180.0);
                 let max_scroll = (content_w - time_w).max(0.0);
                 self.gantt.scroll_x = self.gantt.scroll_x.clamp(0.0, max_scroll);
-                let content_h = header_h + row_h * tasks.len() as f32 + 14.0;
+                let content_h = header_h + row_h * rows.len() as f32 + 14.0;
                 let (canvas, resp) = ui.allocate_exact_size(Vec2::new(full_w, content_h), Sense::click_and_drag());
                 let time_rect = Rect::from_min_size(Pos2::new(canvas.left() + left_w + gap, canvas.top()), Vec2::new(time_w, content_h));
 
@@ -1157,44 +1377,103 @@ impl App {
                         }
                     }
                     if wd >= 5 {
-                        hp.rect_filled(Rect::from_min_size(Pos2::new(x, row_top), Vec2::new(px, row_h * tasks.len() as f32)), CornerRadius::ZERO, Color32::from_rgba_unmultiplied(150, 150, 180, 11));
+                        hp.rect_filled(Rect::from_min_size(Pos2::new(x, row_top), Vec2::new(px, row_h * rows.len() as f32)), CornerRadius::ZERO, Color32::from_rgba_unmultiplied(150, 150, 180, 11));
                     }
                     if px >= 16.0 || d % 2 == 0 {
                         hp.line_segment([Pos2::new(x, row_top - 8.0), Pos2::new(x, time_rect.bottom() - 4.0)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(140, 130, 165, 24)));
                     }
                 }
                 // En-tête liste
-                ui.painter().text(Pos2::new(left_rect.left() + 14.0, time_rect.top() + 24.0), Align2::LEFT_CENTER, "Étapes", semibold(10.5), t.muted);
-                ui.painter().text(Pos2::new(left_rect.right() - 14.0, time_rect.top() + 24.0), Align2::RIGHT_CENTER, format!("{} · {} jours", tasks.len(), days as i32), regular(8.8), t.faint);
+                ui.painter().text(
+                    Pos2::new(left_rect.left() + 14.0, time_rect.top() + 24.0),
+                    Align2::LEFT_CENTER,
+                    if scope_id.is_empty() { "Étapes" } else { "Étape et sous-étapes" },
+                    semibold(10.5),
+                    t.muted,
+                );
+                ui.painter().text(Pos2::new(left_rect.right() - 14.0, time_rect.top() + 24.0), Align2::RIGHT_CENTER, format!("{} · {} jours", scope_ids.len(), days as i32), regular(8.8), t.faint);
                 ui.painter().line_segment([Pos2::new(left_rect.left() + 10.0, row_top), Pos2::new(time_rect.right() - 6.0, row_top)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(140, 130, 165, 30)));
 
                 // Lignes, libellés et barres
-                for (i, task) in tasks.iter().enumerate() {
+                let hover_pos = ui.ctx().input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::new(-1000.0, -1000.0));
+                for (i, row) in rows.iter().enumerate() {
+                    let task = &row.task;
+                    let depth = row.depth.min(6);
+                    let indent = depth as f32 * 14.0;
                     let y = row_top + i as f32 * row_h;
                     let row_rect = Rect::from_min_size(Pos2::new(left_rect.left(), y), Vec2::new(left_w, row_h));
                     let late = task.deps.iter().filter_map(|d| self.ws.task(d)).any(|d| parse_date(&task.start) < parse_date(&d.end) + 1);
-                    if row_rect.contains(ui.ctx().input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::new(-1000.0, -1000.0))) {
+                    if row_rect.contains(hover_pos) {
                         ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), CornerRadius::same(7), Color32::from_rgba_unmultiplied(255, 255, 255, 130));
                     }
-                    ui.painter().text(Pos2::new(row_rect.left() + 12.0, y + 13.0), Align2::LEFT_CENTER, truncate(&task.title, 32), regular(10.2), t.ink);
+                    // Fine vertical guide: keeps the nesting readable without
+                    // moving the bars off their dates.
+                    if depth > 0 {
+                        let gx = left_rect.left() + 14.0 + (depth as f32 - 1.0) * 14.0;
+                        ui.painter().line_segment(
+                            [Pos2::new(gx, y), Pos2::new(gx, y + row_h)],
+                            Stroke::new(1.0, Color32::from_rgba_unmultiplied(140, 130, 165, 45)),
+                        );
+                    }
+                    let tree_x = left_rect.left() + 12.0 + indent;
+                    if row.child_count > 0 {
+                        paint_icon(
+                            ui.painter(),
+                            Pos2::new(tree_x + 4.0, y + 15.0),
+                            7.0,
+                            if row.expanded { Icon::ChevronDown } else { Icon::ChevronRight },
+                            t.muted,
+                        );
+                    }
+                    let title_x = if row.child_count > 0 { tree_x + 15.0 } else { tree_x };
+                    let title_chars = (((left_w - (title_x - left_rect.left()) - 8.0) / 5.5) as usize).clamp(10, 40);
+                    ui.painter().text(Pos2::new(title_x, y + 13.0), Align2::LEFT_CENTER, truncate(&task.title, title_chars), regular(10.2), t.ink);
                     let pf = t.priority[task.priority.rank() as usize];
-                    ui.painter().circle_filled(Pos2::new(row_rect.left() + 14.0, y + 27.0), 2.8, pf);
+                    ui.painter().circle_filled(Pos2::new(tree_x + 2.0, y + 27.0), 2.8, pf);
                     let dep_titles: Vec<String> = task.deps.iter().filter_map(|d| self.ws.task(d)).map(|d| truncate(&d.title, 13)).collect();
-                    let mut meta = if dep_titles.is_empty() {
-                        format!("{} · aucune antériorité", task.priority.label())
+                    let mut meta = if row.child_count > 0 {
+                        format!(
+                            "{} sous-étape{} · {}",
+                            row.child_count,
+                            if row.child_count > 1 { "s" } else { "" },
+                            task.priority.label()
+                        )
                     } else {
-                        format!("{} · après {}", task.priority.label(), dep_titles.join(" + "))
+                        format!("{}", task.priority.label())
                     };
+                    if dep_titles.is_empty() {
+                        if row.child_count == 0 {
+                            meta.push_str(" · aucune antériorité");
+                        }
+                    } else {
+                        meta.push_str(&format!(" · après {}", dep_titles.join(" + ")));
+                    }
                     if !task.attachments.is_empty() {
                         meta.push_str(&format!(" · {} doc.", task.attachments.len()));
                     }
-                    ui.painter().text(Pos2::new(row_rect.left() + 20.0, y + 27.0), Align2::LEFT_CENTER, truncate(&meta, 52), regular(7.9), if late { t.priority[2] } else { t.faint });
+                    let meta_chars = (((left_w - (tree_x - left_rect.left()) - 66.0) / 4.1) as usize).clamp(12, 56);
+                    ui.painter().text(Pos2::new(tree_x + 8.0, y + 27.0), Align2::LEFT_CENTER, truncate(&meta, meta_chars), regular(7.9), if late { t.priority[2] } else { t.faint });
                     if late {
-                        paint_icon(ui.painter(), Pos2::new(row_rect.left() + 250.0, y + 14.0), 6.0, Icon::Warning, t.priority[2]);
+                        paint_icon(ui.painter(), Pos2::new(row_rect.right() - 66.0, y + 14.0), 6.0, Icon::Warning, t.priority[2]);
                     }
                     if let Some(p) = self.people.iter().find(|p| p.id == task.assignee) {
                         ui.painter().circle_filled(Pos2::new(row_rect.right() - 20.0, y + 20.0), 8.0, parse_hex(&p.color));
                         ui.painter().text(Pos2::new(row_rect.right() - 20.0, y + 20.0), Align2::CENTER_CENTER, &p.initials, semibold(6.3), Color32::from_rgb(70, 62, 88));
+                    }
+                    // "Voir seulement cette étape": a quiet button on rows
+                    // that actually have sub-steps.
+                    if row.child_count > 0 {
+                        let focus_rect = Rect::from_min_size(Pos2::new(row_rect.right() - 48.0, y + 11.0), Vec2::splat(18.0));
+                        if focus_rect.contains(hover_pos) {
+                            ui.painter().rect_filled(focus_rect, CornerRadius::same(6), t.accent.soft);
+                        }
+                        paint_icon(
+                            ui.painter(),
+                            focus_rect.center(),
+                            7.5,
+                            Icon::Fullscreen,
+                            if focus_rect.contains(hover_pos) { t.accent.ink } else { t.faint },
+                        );
                     }
                     ui.painter().line_segment([Pos2::new(left_rect.left(), y), Pos2::new(time_rect.right() - 6.0, y)], Stroke::new(1.0, Color32::from_rgba_unmultiplied(140, 130, 165, 18)));
 
@@ -1214,6 +1493,17 @@ impl App {
                         );
                     }
                     hp.rect_stroke(bar, CornerRadius::same(6), Stroke::new(if late { 1.6 } else { 1.0 }, if late { t.priority[2] } else { Color32::from_rgba_unmultiplied(255, 255, 255, 140) }), StrokeKind::Inside);
+                    // A milestone with sub-steps gets the classic summary
+                    // end-caps, so it reads as containing the rows below it.
+                    if row.child_count > 0 {
+                        for cx in [bar.left() + 1.0, bar.right() - 7.0] {
+                            hp.add(egui::Shape::convex_polygon(
+                                vec![Pos2::new(cx, bar.bottom() - 1.0), Pos2::new(cx + 6.0, bar.bottom() - 1.0), Pos2::new(cx + 3.0, bar.bottom() + 5.0)],
+                                color,
+                                Stroke::NONE,
+                            ));
+                        }
+                    }
                     if width > 104.0 {
                         hp.text(Pos2::new(bar.left() + 8.0, bar.center().y), Align2::LEFT_CENTER, truncate(&task.title, ((width / 6.2) as usize).max(8)), regular(8.0), Color32::WHITE);
                     }
@@ -1222,7 +1512,8 @@ impl App {
                 }
 
                 // Antériorités : flèches orthogonales avec pointe
-                for task in &tasks {
+                for row in &rows {
+                    let task = &row.task;
                     let Some((_, to, _)) = bars.iter().find(|(id, _, _)| id == &task.id) else { continue };
                     for dep in &task.deps {
                         let Some((_, from, _)) = bars.iter().find(|(id, _, _)| id == dep) else { continue };
@@ -1257,9 +1548,11 @@ impl App {
                 let today_x = x0 + (today - first) as f32 * px;
                 if today_x >= time_rect.left() - 2.0 && today_x <= time_rect.right() {
                     hp.line_segment([Pos2::new(today_x, row_top - 4.0), Pos2::new(today_x, time_rect.bottom() - 4.0)], Stroke::new(1.3, t.accent.deep));
-                    let badge = Rect::from_min_size(Pos2::new(today_x + 4.0, time_rect.top() + 3.0), Vec2::new(60.0, 17.0));
-                    hp.rect_filled(badge, CornerRadius::same(5), t.accent.soft);
-                    hp.text(badge.center(), Align2::CENTER_CENTER, "Aujourd'hui", regular(7.5), t.accent.ink);
+                    if today_x + 64.0 <= time_rect.right() {
+                        let badge = Rect::from_min_size(Pos2::new(today_x + 4.0, time_rect.top() + 3.0), Vec2::new(60.0, 17.0));
+                        hp.rect_filled(badge, CornerRadius::same(5), t.accent.soft);
+                        hp.text(badge.center(), Align2::CENTER_CENTER, "Aujourd'hui", regular(7.5), t.accent.ink);
+                    }
                 }
 
                 // Interactions
@@ -1320,13 +1613,31 @@ impl App {
                 }
                 if resp.clicked() {
                     if let Some(pos) = pointer {
-                        if let Some((id, _, _)) = bars.iter().find(|(_, r, _)| r.contains(pos)) {
-                            open_after = Some(id.clone());
-                        } else if left_rect.contains(pos) {
-                            let idx = ((pos.y - row_top) / row_h).floor() as i32;
-                            if idx >= 0 {
-                                if let Some(task) = tasks.get(idx as usize) {
-                                    open_after = Some(task.id.clone());
+                        let mut consumed = false;
+                        let idx = ((pos.y - row_top) / row_h).floor() as i32;
+                        let row = if idx >= 0 { rows.get(idx as usize) } else { None };
+                        if let Some(row) = row {
+                            let y = row_top + idx as f32 * row_h;
+                            let indent = row.depth.min(6) as f32 * 14.0;
+                            let tree_x = left_rect.left() + 12.0 + indent;
+                            if row.child_count > 0 {
+                                let chevron = Rect::from_center_size(Pos2::new(tree_x + 4.0, y + 15.0), Vec2::splat(18.0));
+                                let focus = Rect::from_min_size(Pos2::new(left_rect.right() - 48.0, y + 11.0), Vec2::splat(18.0));
+                                if chevron.contains(pos) {
+                                    toggle_after = Some(row.task.id.clone());
+                                    consumed = true;
+                                } else if focus.contains(pos) {
+                                    focus_after = Some(row.task.id.clone());
+                                    consumed = true;
+                                }
+                            }
+                        }
+                        if !consumed {
+                            if let Some((id, _, _)) = bars.iter().find(|(_, r, _)| r.contains(pos)) {
+                                open_after = Some(id.clone());
+                            } else if left_rect.contains(pos) {
+                                if let Some(row) = row {
+                                    open_after = Some(row.task.id.clone());
                                 }
                             }
                         }
@@ -1344,8 +1655,40 @@ impl App {
                         self.gantt.px_day = (self.gantt.px_day * factor).clamp(8.0, 48.0);
                     }
                 }
-                let _ = resp.on_hover_cursor(if self.gantt.pan_from.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                // Curseur : main sur le fond, lien sur les deux petits boutons.
+                let mut cursor = if self.gantt.pan_from.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab };
+                let idx = ((hover_pos.y - row_top) / row_h).floor() as i32;
+                if idx >= 0 {
+                    if let Some(row) = rows.get(idx as usize) {
+                        if row.child_count > 0 {
+                            let y = row_top + idx as f32 * row_h;
+                            let indent = row.depth.min(6) as f32 * 14.0;
+                            let tree_x = left_rect.left() + 12.0 + indent;
+                            let chevron = Rect::from_center_size(Pos2::new(tree_x + 4.0, y + 15.0), Vec2::splat(18.0));
+                            let focus = Rect::from_min_size(Pos2::new(left_rect.right() - 48.0, y + 11.0), Vec2::splat(18.0));
+                            if chevron.contains(hover_pos) || focus.contains(hover_pos) {
+                                cursor = egui::CursorIcon::PointingHand;
+                            }
+                        }
+                    }
+                }
+                let _ = resp.on_hover_cursor(cursor);
             });
+
+        if let Some(id) = toggle_after {
+            if let Some(pos) = self.gantt.collapsed.iter().position(|c| c == &id) {
+                self.gantt.collapsed.remove(pos);
+            } else {
+                self.gantt.collapsed.push(id);
+            }
+        }
+        if let Some(id) = focus_after {
+            let name = self.ws.task(&id).map(|x| x.title.clone()).unwrap_or_default();
+            self.gantt.scope = id;
+            self.gantt.scroll_x = 0.0;
+            self.gantt.collapsed.clear();
+            self.toast(format!("Gantt de « {name} » : utilisez « Tout le projet » pour revenir."));
+        }
 
         // Barre de défilement horizontale, toujours visible.
         let sb_h = 28.0;
@@ -1377,7 +1720,7 @@ impl App {
         }
         let _ = sb_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.add_space(4.0);
-        ui.label(RichText::new("Astuce : Maj + molette pour défiler, Ctrl + molette pour zoomer, glisser le fond pour déplacer la timeline.").font(regular(8.8)).color(t.faint));
+        ui.label(RichText::new("Astuce : cliquez sur ▣ dans une ligne pour n'afficher que son Gantt, sur le chevron pour replier ses sous-étapes. Maj + molette pour défiler, Ctrl + molette pour zoomer.").font(regular(8.8)).color(t.faint));
         if let Some(id) = open_after {
             self.open_task(&id);
         }
@@ -1481,10 +1824,12 @@ impl App {
                 }
                 let mut cx = rect.left() + 10.0;
                 let cy = rect.center().y;
+                let depth = self.ws.task_depth(&task.id).min(5);
+                let tree = if task.parent.is_empty() { String::new() } else { format!("{}↳ ", "  ".repeat(depth.saturating_sub(1))) };
                 ui.painter().circle_filled(Pos2::new(cx + 3.0, cy), 3.5, t.status[task.status.order()]);
-                ui.painter().text(Pos2::new(cx + 12.0, cy), Align2::LEFT_CENTER, truncate(&task.title, 32), regular(10.0), t.ink);
+                ui.painter().text(Pos2::new(cx + 12.0, cy), Align2::LEFT_CENTER, format!("{tree}{}", truncate(&task.title, 32 - depth * 2)), regular(10.0), t.ink);
                 cx += widths[0];
-                chip_abs(ui, Pos2::new(cx, cy - 9.0), task.status.label(), t.status[task.status.order()], t.status_soft[task.status.order()]);
+                chip_abs(ui, Pos2::new(cx, cy - 9.0), self.ws.status_name(task.status), t.status[task.status.order()], t.status_soft[task.status.order()]);
                 cx += widths[1];
                 let pf = t.priority[task.priority.rank() as usize];
                 ui.painter().circle_filled(Pos2::new(cx + 4.0, cy), 3.0, pf);
@@ -2110,8 +2455,9 @@ impl App {
             .ws
             .tasks
             .iter()
+            .filter(|task| self.ws.is_root(task))
             .filter(|task| match self.charts.dim {
-                ChartDim::Status => task.status.label() == label,
+                ChartDim::Status => self.ws.status_name(task.status) == label,
                 ChartDim::Assignee => self
                     .people
                     .iter()
@@ -2132,8 +2478,11 @@ impl App {
         let t = self.theme();
         let mut map: HashMap<String, (String, Color32, f32, usize, f32)> = HashMap::new();
         for task in &self.ws.tasks {
+            if !self.ws.is_root(task) {
+                continue;
+            }
             let (key, label, color) = match self.charts.dim {
-                ChartDim::Status => (task.status.key().to_string(), task.status.label().to_string(), t.status[task.status.order()]),
+                ChartDim::Status => (task.status.key().to_string(), self.ws.status_name(task.status).to_string(), t.status[task.status.order()]),
                 ChartDim::Assignee => {
                     let p = self.people.iter().find(|p| p.id == task.assignee);
                     (task.assignee.clone(), p.map(|p| p.name.split_whitespace().next().unwrap_or("").to_string()).unwrap_or_else(|| "—".into()), Color32::from_rgb(127, 164, 235))
@@ -2163,7 +2512,7 @@ impl App {
                     .tasks
                     .iter()
                     .filter(|task| match self.charts.dim {
-                        ChartDim::Status => task.status.label() == label,
+                        ChartDim::Status => self.ws.status_name(task.status) == label,
                         ChartDim::Assignee => self.people.iter().find(|p| p.id == task.assignee).map(|p| p.name.split_whitespace().next().unwrap_or("")).unwrap_or("") == label,
                         ChartDim::Tag => &task.tag == label,
                     })
@@ -2178,7 +2527,7 @@ impl App {
                 return by_value;
             }
             if self.charts.dim == ChartDim::Status {
-                let order = |label: &str| Status::ALL.iter().find(|s| s.label() == label).map(|s| s.order()).unwrap_or(9);
+                let order = |label: &str| Status::ALL.iter().find(|s| self.ws.status_name(**s) == label).map(|s| s.order()).unwrap_or(9);
                 order(&a.0).cmp(&order(&b.0))
             } else {
                 a.0.cmp(&b.0)
@@ -2692,16 +3041,16 @@ impl App {
     pub fn crm_view(&mut self, ui: &mut Ui, t: &Theme) {
         let width = ui.available_width();
         if self.crm_quote_client.is_empty() {
-            self.crm_quote_client = self.ws.clients.first().map(|c| c.id.clone()).unwrap_or_default();
+            self.crm_quote_client = self.gestion.clients.first().map(|c| c.id.clone()).unwrap_or_default();
         }
         if self.crm_line_product.is_empty() {
-            self.crm_line_product = self.ws.products.first().map(|p| p.id.clone()).unwrap_or_default();
+            self.crm_line_product = self.gestion.products.first().map(|p| p.id.clone()).unwrap_or_default();
         }
         if self.crm_selected_quote.is_empty() {
-            self.crm_selected_quote = self.ws.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+            self.crm_selected_quote = self.gestion.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
         }
-        if !self.ws.quotes.iter().any(|q| q.id == self.crm_selected_quote) {
-            self.crm_selected_quote = self.ws.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+        if !self.gestion.quotes.iter().any(|q| q.id == self.crm_selected_quote) {
+            self.crm_selected_quote = self.gestion.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
         }
         let mut scroll = ScrollArea::vertical()
             .id_salt("crm_scroll")
@@ -2723,6 +3072,7 @@ impl App {
                 CrmTab::Clients => self.crm_clients(ui, t, width),
                 CrmTab::Products => self.crm_products(ui, t, width),
                 CrmTab::Quotes => self.crm_quotes(ui, t, width),
+                CrmTab::Invoices => self.crm_invoices(ui, t, width),
             }
             ui.add_space(8.0);
         });
@@ -2731,16 +3081,18 @@ impl App {
 
     fn crm_header(&mut self, ui: &mut Ui, t: &Theme) {
         let live = format!(
-            "{} clients · {} devis · {} tâches reliées",
-            self.ws.clients.len(),
-            self.ws.quotes.len(),
+            "Base commune · {} clients · {} devis · {} factures · {} tâches reliées",
+            self.gestion.clients.len(),
+            self.gestion.quotes.len(),
+            self.gestion.invoices.len(),
             self.ws.crm_linked_task_count()
         );
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
+                ui.set_max_width((ui.available_width() - 330.0).max(380.0));
                 ui.label(RichText::new("Gestion Plus").font(semibold(24.0)).color(t.ink));
                 ui.label(
-                    RichText::new("Reliez vos étapes à un client, un produit ou un devis. Les données restent dans le projet.")
+                    RichText::new("Une base commune : clients, catalogue, devis et factures partagés par tous les projets.")
                         .font(regular(11.5))
                         .color(t.muted),
                 );
@@ -2761,8 +3113,13 @@ impl App {
                     CrmTab::Clients => ("Nouveau client", CrmForm::Client),
                     CrmTab::Products => ("Nouveau produit", CrmForm::Product),
                     CrmTab::Quotes => ("Nouveau devis", CrmForm::Quote),
+                    CrmTab::Invoices => ("Facturer une tranche", CrmForm::Quote),
                 };
-                if primary_button(ui, t, label, Some(Icon::Plus)).clicked() {
+                if self.crm_tab == CrmTab::Invoices {
+                    if primary_button(ui, t, "Facturation du projet", Some(Icon::Euro)).clicked() {
+                        self.go(View::Billing);
+                    }
+                } else if primary_button(ui, t, label, Some(Icon::Plus)).clicked() {
                     self.crm_form = Some(form);
                 }
                 ui.add_space(6.0);
@@ -2774,14 +3131,16 @@ impl App {
     }
 
     fn crm_stats(&mut self, ui: &mut Ui, t: &Theme, width: f32) {
-        let gap = 10.0;
-        let w = ((width - gap * 3.0) / 4.0).max(150.0);
-        let revenue = format_money(self.ws.crm_accepted_revenue().round() as i64);
-        let pipeline = format_money(self.ws.crm_pipeline().round() as i64);
-        let pending = self.ws.crm_pending();
-        let clients = self.ws.clients.len();
-        let products = self.ws.products.len();
-        let quotes = self.ws.quotes.len();
+        let gap = 8.0;
+        let w = ((width - gap * 4.0) / 5.0).max(130.0);
+        let revenue = format_money(self.gestion.accepted_revenue().round() as i64);
+        let pipeline = format_money(self.gestion.pipeline().round() as i64);
+        let pending = self.gestion.pending();
+        let invoiced = format_money(self.gestion.invoiced_total().round() as i64);
+        let invoices = self.gestion.invoices.len();
+        let clients = self.gestion.clients.len();
+        let products = self.gestion.products.len();
+        let quotes = self.gestion.quotes.len();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             stat_card(
@@ -2793,23 +3152,28 @@ impl App {
                 Color32::from_rgb(255, 240, 228), Color32::from_rgb(186, 123, 74), 0.0, Color32::from_rgb(238, 176, 126),
             );
             stat_card(
-                ui, t, w, "Clients actifs", &clients.to_string(), &format!("{quotes} devis au total"), Icon::Building,
+                ui, t, w, "Facturé", &invoiced, &format!("{invoices} facture(s)"), Icon::Doc,
                 Color32::from_rgb(233, 240, 254), Color32::from_rgb(84, 122, 196), 0.0, Color32::from_rgb(140, 171, 232),
             );
             stat_card(
-                ui, t, w, "Produits et services", &products.to_string(), "catalogue du projet", Icon::Box,
+                ui, t, w, "Clients", &clients.to_string(), &format!("{quotes} devis au total"), Icon::Building,
                 Color32::from_rgb(240, 235, 252), Color32::from_rgb(122, 100, 176), 0.0, Color32::from_rgb(183, 166, 235),
+            );
+            stat_card(
+                ui, t, w, "Produits", &products.to_string(), "catalogue partagé", Icon::Box,
+                Color32::from_rgb(232, 244, 238), Color32::from_rgb(74, 138, 110), 0.0, Color32::from_rgb(150, 200, 178),
             );
         });
     }
 
     fn crm_tabs(&mut self, ui: &mut Ui, t: &Theme, _width: f32) {
         ui.horizontal(|ui| {
-            for tab in [CrmTab::Clients, CrmTab::Products, CrmTab::Quotes] {
+            for tab in [CrmTab::Clients, CrmTab::Products, CrmTab::Quotes, CrmTab::Invoices] {
                 let count = match tab {
-                    CrmTab::Clients => self.ws.clients.len(),
-                    CrmTab::Products => self.ws.products.len(),
-                    CrmTab::Quotes => self.ws.quotes.len(),
+                    CrmTab::Clients => self.gestion.clients.len(),
+                    CrmTab::Products => self.gestion.products.len(),
+                    CrmTab::Quotes => self.gestion.quotes.len(),
+                    CrmTab::Invoices => self.gestion.invoices.len(),
                 };
                 if crm_tab_chip(ui, t, tab.label(), count, self.crm_tab == tab).clicked() {
                     self.crm_tab = tab;
@@ -2819,7 +3183,7 @@ impl App {
                 ui.add_space(4.0);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                search_field(ui, t, &mut self.crm_query, "Rechercher dans Gestion Plus…", 220.0);
+                search_field(ui, t, &mut self.crm_query, "Rechercher…", 190.0);
             });
         });
     }
@@ -2834,7 +3198,7 @@ impl App {
         }
         let query = self.crm_query.trim().to_lowercase();
         let rows: Vec<ClientRow> = self
-            .ws
+            .gestion
             .clients
             .iter()
             .filter(|c| {
@@ -2854,8 +3218,8 @@ impl App {
                     client: c.clone(),
                     task_count: tasks.len(),
                     tasks,
-                    quotes: self.ws.crm_quotes_for_client(&c.id),
-                    revenue: self.ws.crm_revenue_for_client(&c.id),
+                    quotes: self.gestion.quotes_for_client(&c.id),
+                    revenue: self.gestion.revenue_for_client(&c.id),
                 }
             })
             .collect();
@@ -2917,7 +3281,7 @@ impl App {
                         ui.add_space(3.0);
                         ui.label(
                             RichText::new(format!(
-                                "{} tâche(s) liée(s) · {} devis · {} signés",
+                                "{} tâche(s) dans ce projet · {} devis · {} signés",
                                 item.task_count,
                                 item.quotes,
                                 format_money(item.revenue.round() as i64)
@@ -2951,7 +3315,7 @@ impl App {
     fn crm_products(&mut self, ui: &mut Ui, t: &Theme, width: f32) {
         let query = self.crm_query.trim().to_lowercase();
         let rows: Vec<(CrmProduct, Vec<(String, String)>)> = self
-            .ws
+            .gestion
             .products
             .iter()
             .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query) || p.category.to_lowercase().contains(&query))
@@ -3029,20 +3393,20 @@ impl App {
     }
 
     fn crm_quotes(&mut self, ui: &mut Ui, t: &Theme, width: f32) {
-        if self.ws.quotes.is_empty() {
+        if self.gestion.quotes.is_empty() {
             crm_empty(ui, t, "Aucun devis pour l'instant. Créez-en un pour suivre vos propositions.", Icon::Euro);
             return;
         }
         let query = self.crm_query.trim().to_lowercase();
         let rows: Vec<(String, String, String, String, String, f64, QuoteStatus)> = self
-            .ws
+            .gestion
             .quotes
             .iter()
             .filter(|q| {
                 if query.is_empty() {
                     return true;
                 }
-                let client = self.ws.crm_client(&q.client_id).map(|c| c.name.clone()).unwrap_or_default();
+                let client = self.gestion.client_name(&q.client_id);
                 q.number.to_lowercase().contains(&query) || q.title.to_lowercase().contains(&query) || client.to_lowercase().contains(&query)
             })
             .map(|q| {
@@ -3050,7 +3414,7 @@ impl App {
                     q.id.clone(),
                     q.number.clone(),
                     q.title.clone(),
-                    self.ws.crm_client(&q.client_id).map(|c| c.name.clone()).unwrap_or_else(|| "Client supprimé".into()),
+                    self.gestion.client(&q.client_id).map(|c| c.name.clone()).unwrap_or_else(|| "Client supprimé".into()),
                     q.valid_until.clone(),
                     q.total(),
                     q.status,
@@ -3079,7 +3443,7 @@ impl App {
                 ui.painter().text(
                     Pos2::new(rect.right() - 15.0, rect.top() + 20.0),
                     Align2::RIGHT_CENTER,
-                    format!("{} en cours", format_money(self.ws.crm_pipeline().round() as i64)),
+                    format!("{} en cours", format_money(self.gestion.pipeline().round() as i64)),
                     regular(8.5),
                     t.faint,
                 );
@@ -3110,12 +3474,12 @@ impl App {
             ui.vertical(|ui| {
                 ui.set_width(right_w);
                 let quote_id = if selected.is_empty() { rows.first().map(|r| r.0.clone()).unwrap_or_default() } else { selected.clone() };
-                let Some(q) = self.ws.crm_quote(&quote_id).cloned() else {
+                let Some(q) = self.gestion.quote(&quote_id).cloned() else {
                     crm_empty(ui, t, "Sélectionnez un devis pour voir ses lignes, son statut et les tâches liées.", Icon::Euro);
                     return;
                 };
-                let clients = self.ws.clients.clone();
-                let products = self.ws.products.clone();
+                let clients = self.gestion.clients.clone();
+                let products = self.gestion.products.clone();
                 let linked: Vec<(String, String)> = self.ws.crm_tasks_for_quote(&q.id).into_iter().map(|task| (task.id.clone(), task.title.clone())).collect();
                 let mut draft = q.clone();
                 let mut changed = false;
@@ -3275,7 +3639,7 @@ impl App {
                 if remove {
                     delete = Some(draft.id.clone());
                 } else if changed {
-                    if let Some(slot) = self.ws.quotes.iter_mut().find(|q| q.id == draft.id) {
+                    if let Some(slot) = self.gestion.quotes.iter_mut().find(|q| q.id == draft.id) {
                         *slot = draft;
                     }
                     self.mark_changed();
@@ -3293,46 +3657,210 @@ impl App {
         }
     }
 
-    fn delete_crm_client(&mut self, id: &str) {
-        self.ws.clients.retain(|c| c.id != id);
-        for task in &mut self.ws.tasks {
-            if task.client_id == id {
-                task.client_id.clear();
+    /// The shared invoice ledger: every project's invoices, one list, visible
+    /// from both Projet Plus and Gestion Plus.
+    fn crm_invoices(&mut self, ui: &mut Ui, t: &Theme, width: f32) {
+        let query = self.crm_query.trim().to_lowercase();
+        let mut rows: Vec<(CrmInvoice, String)> = self
+            .gestion
+            .invoices
+            .iter()
+            .filter(|inv| {
+                if query.is_empty() {
+                    return true;
+                }
+                let client = self.gestion.client_name(&inv.client_id);
+                inv.number.to_lowercase().contains(&query)
+                    || inv.project_name.to_lowercase().contains(&query)
+                    || inv.label.to_lowercase().contains(&query)
+                    || client.to_lowercase().contains(&query)
+            })
+            .map(|inv| (inv.clone(), self.gestion.client_name(&inv.client_id)))
+            .collect();
+        rows.sort_by(|a, b| b.0.date.cmp(&a.0.date).then_with(|| b.0.number.cmp(&a.0.number)));
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(format!("{} facture(s)", rows.len())).font(semibold(13.0)).color(t.ink));
+                ui.label(
+                    RichText::new(format!(
+                        "{} facturés · {} encaissés · {} en attente",
+                        format_money(self.gestion.invoiced_total().round() as i64),
+                        format_money(self.gestion.paid_total().round() as i64),
+                        format_money(self.gestion.outstanding_total().round() as i64)
+                    ))
+                    .font(regular(9.5))
+                    .color(t.faint),
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ghost_button(ui, t, "Ouvrir la facturation du projet", Some(Icon::Euro)).clicked() {
+                    self.go(View::Billing);
+                }
+            });
+        });
+        ui.add_space(8.0);
+        if rows.is_empty() {
+            crm_empty(ui, t, "Aucune facture. Facturez une tranche depuis l'onglet Facturation du projet.", Icon::Doc);
+            return;
+        }
+        let mut toggle: Option<String> = None;
+        let mut open_project: Option<String> = None;
+        let mut delete: Option<String> = None;
+        for (inv, client) in &rows {
+            let frame = Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 150))
+                .stroke(Stroke::new(1.0, t.line))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin::symmetric(14, 10));
+            frame.show(ui, |ui| {
+                ui.set_width(width - 30.0);
+                ui.horizontal(|ui| {
+                    let status = inv.status();
+                    let (dot, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 4.0, parse_hex(status.color()));
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&inv.number).font(semibold(9.0)).color(t.accent.ink));
+                            ui.label(RichText::new(truncate(&inv.label, 34)).font(semibold(11.0)).color(t.ink));
+                        });
+                        ui.label(
+                            RichText::new(format!(
+                                "{}  ·  {}  ·  échéance {}",
+                                truncate(client, 26),
+                                truncate(&inv.project_name, 30),
+                                if inv.due_date.trim().is_empty() { "—".to_string() } else { fmt_short(&inv.due_date) }
+                            ))
+                            .font(regular(8.6))
+                            .color(t.faint),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let armed = self.crm_delete_armed.as_deref() == Some(inv.id.as_str());
+                        if armed {
+                            if ghost_button(ui, t, "Supprimer ?", None).clicked() {
+                                delete = Some(inv.id.clone());
+                            }
+                        } else if icon_button(ui, t, Icon::Trash, 13.0, false).clicked() {
+                            self.crm_delete_armed = Some(inv.id.clone());
+                        }
+                        ui.add_space(6.0);
+                        if ghost_button(ui, t, if inv.paid { "Marquer non payée" } else { "Encaisser" }, Some(if inv.paid { Icon::Close } else { Icon::Check })).clicked() {
+                            toggle = Some(inv.id.clone());
+                        }
+                        ui.add_space(6.0);
+                        if small_text(ui, t, "Projet ↗").clicked() {
+                            open_project = Some(inv.project_id.clone());
+                        }
+                        ui.add_space(8.0);
+                        let (fg, bg) = (parse_hex(status.color()), parse_hex(status.soft()));
+                        let galley = ui.painter().layout_no_wrap(status.label().to_string(), semibold(8.2), fg);
+                        let (chip_rect, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 14.0, 19.0), Sense::hover());
+                        ui.painter().rect_filled(chip_rect, CornerRadius::same(7), bg);
+                        ui.painter().galley(chip_rect.left_top() + Vec2::new(7.0, 3.0), galley, fg);
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(format_money(inv.amount.round() as i64)).font(semibold(13.0)).color(t.ink));
+                    });
+                });
+            });
+            ui.add_space(6.0);
+        }
+        if let Some(id) = toggle {
+            if let Some(inv) = self.gestion.invoices.iter_mut().find(|i| i.id == id) {
+                inv.paid = !inv.paid;
+            }
+            self.mark_changed();
+            self.toast("Statut de la facture mis à jour.");
+        }
+        if let Some(pid) = open_project {
+            if let Some(idx) = self.projects.iter().position(|p| p.id == pid) {
+                if idx != self.active_project {
+                    self.switch_project(idx);
+                }
+                self.go(View::Billing);
+            } else {
+                self.toast("Le projet de cette facture n'existe plus ; la facture reste dans l'historique.");
             }
         }
+        if let Some(id) = delete {
+            self.delete_invoice(&id);
+        }
+    }
+
+    fn delete_crm_client(&mut self, id: &str) {
+        // Accounting must not silently lose its debtor: a client with invoices
+        // stays in the shared directory.
+        if self.gestion.invoices.iter().any(|i| i.client_id == id) {
+            self.crm_delete_armed = None;
+            self.toast("Ce client a des factures : conservez-le pour l'historique.");
+            return;
+        }
+        self.commit_active();
+        self.gestion.clients.retain(|c| c.id != id);
+        for project in &mut self.projects {
+            if project.client_id == id {
+                project.client_id.clear();
+                project.client_name.clear();
+            }
+            for task in &mut project.tasks {
+                if task.client_id == id {
+                    task.client_id.clear();
+                }
+            }
+        }
+        self.ws.client_id = self.projects[self.active_project].client_id.clone();
+        self.ws.client_name = self.projects[self.active_project].client_name.clone();
         self.crm_delete_armed = None;
         self.mark_changed();
-        self.toast("Client supprimé. Les tâches ont été détachées.");
+        self.toast("Client supprimé de la base commune. Les tâches ont été détachées.");
     }
 
     fn delete_crm_product(&mut self, id: &str) {
-        self.ws.products.retain(|p| p.id != id);
-        for task in &mut self.ws.tasks {
-            if task.product_id == id {
-                task.product_id.clear();
+        self.commit_active();
+        self.gestion.products.retain(|p| p.id != id);
+        for project in &mut self.projects {
+            for task in &mut project.tasks {
+                if task.product_id == id {
+                    task.product_id.clear();
+                }
             }
         }
         self.crm_delete_armed = None;
         self.mark_changed();
-        self.toast("Produit supprimé.");
+        self.toast("Produit supprimé de la base commune.");
     }
 
     fn delete_crm_quote(&mut self, id: &str) {
-        self.ws.quotes.retain(|q| q.id != id);
-        for task in &mut self.ws.tasks {
-            if task.quote_id == id {
-                task.quote_id.clear();
+        if self
+            .projects
+            .iter()
+            .any(|p| p.billing_quote_id == id && !self.gestion.invoices_for_project(&p.id).is_empty())
+        {
+            self.crm_delete_armed = None;
+            self.toast("Ce devis sert de base à des factures : conservez-le pour l'historique.");
+            return;
+        }
+        self.commit_active();
+        self.gestion.quotes.retain(|q| q.id != id);
+        for project in &mut self.projects {
+            if project.billing_quote_id == id {
+                project.billing_quote_id.clear();
+            }
+            for task in &mut project.tasks {
+                if task.quote_id == id {
+                    task.quote_id.clear();
+                }
             }
         }
+        self.ws.billing_quote_id = self.projects[self.active_project].billing_quote_id.clone();
         if self.crm_selected_quote == id {
-            self.crm_selected_quote = self.ws.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
+            self.crm_selected_quote = self.gestion.quotes.first().map(|q| q.id.clone()).unwrap_or_default();
         }
         self.crm_delete_armed = None;
         self.mark_changed();
-        self.toast("Devis supprimé.");
+        self.toast("Devis supprimé. Les factures déjà émises sont conservées.");
     }
 
-    fn crm_form_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+    pub(crate) fn crm_form_modal(&mut self, ctx: &egui::Context, t: &Theme) {
         let Some(kind) = self.crm_form else { return };
         let mut close = false;
         let mut submit = false;
@@ -3420,7 +3948,7 @@ impl App {
                     }
                     CrmForm::Quote => {
                         form_label(ui, t, "Client");
-                        let clients = self.ws.clients.clone();
+                        let clients = self.gestion.clients.clone();
                         let selected = clients.iter().find(|c| c.id == self.crm_quote_client).map(|c| c.name.clone()).unwrap_or_else(|| "Choisir un client".into());
                         egui::ComboBox::from_id_salt("crm_form_client")
                             .width(390.0)
@@ -3472,12 +4000,19 @@ impl App {
                 let colors = ["#d8d3f0", "#d5e2f2", "#f2d7e2", "#cfe3d4", "#f2d6c1"];
                 client.id = new_id("c");
                 client.name = name.clone();
-                client.color = colors[self.ws.clients.len() % colors.len()].to_string();
-                self.ws.clients.push(client);
+                client.color = colors[self.gestion.clients.len() % colors.len()].to_string();
+                self.gestion.clients.push(client);
+                // Created from the project billing screen: link it right away.
+                if self.view == View::Billing {
+                    let new_id = self.gestion.clients.last().map(|c| c.id.clone()).unwrap_or_default();
+                    self.ws.client_id = new_id;
+                    self.ws.client_name = name.clone();
+                    self.commit_active();
+                }
                 self.crm_tab = CrmTab::Clients;
                 self.crm_form = None;
                 self.mark_changed();
-                self.toast(format!("Client « {name} » créé."));
+                self.toast(format!("Client « {name} » créé dans la base commune."));
             }
             CrmForm::Product => {
                 let name = self.crm_product_draft.name.trim().to_string();
@@ -3490,11 +4025,11 @@ impl App {
                 product.name = name.clone();
                 product.price = product.price.max(0.0);
                 self.crm_line_product = product.id.clone();
-                self.ws.products.push(product);
+                self.gestion.products.push(product);
                 self.crm_tab = CrmTab::Products;
                 self.crm_form = None;
                 self.mark_changed();
-                self.toast(format!("Produit « {name} » créé."));
+                self.toast(format!("Produit « {name} » créé dans la base commune."));
             }
             CrmForm::Quote => {
                 if self.crm_quote_client.is_empty() {
@@ -3503,8 +4038,9 @@ impl App {
                 }
                 let quote = CrmQuote {
                     id: new_id("q"),
-                    number: self.ws.next_quote_number(),
+                    number: self.gestion.next_quote_number(),
                     client_id: self.crm_quote_client.clone(),
+                    project_id: self.ws.id.clone(),
                     title: if self.crm_quote_title.trim().is_empty() { "Nouveau devis".into() } else { self.crm_quote_title.trim().to_string() },
                     status: QuoteStatus::Draft,
                     date: DEMO_TODAY.into(),
@@ -3514,12 +4050,12 @@ impl App {
                 };
                 let number = quote.number.clone();
                 self.crm_selected_quote = quote.id.clone();
-                self.ws.quotes.push(quote);
+                self.gestion.quotes.push(quote);
                 self.crm_quote_title.clear();
                 self.crm_tab = CrmTab::Quotes;
                 self.crm_form = None;
                 self.mark_changed();
-                self.toast(format!("Devis {number} créé."));
+                self.toast(format!("Devis {number} créé dans la base commune."));
             }
         }
     }
@@ -3562,7 +4098,7 @@ fn card(ui: &mut Ui, t: &Theme, size: Vec2, add: impl FnOnce(&mut Ui)) {
     );
 }
 
-fn stat_card(
+pub(crate) fn stat_card(
     ui: &mut Ui,
     t: &Theme,
     w: f32,

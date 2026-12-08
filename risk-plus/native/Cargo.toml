@@ -1,0 +1,13 @@
+[package]
+name = "risk-plus"
+version = "3.2.0"
+edition = "2021"
+description = "Risk Plus — diagnostic qualité, risques, DUERP et assistant ChatGPT (MCP)"
+
+[dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow"] }
+getrandom = "=0.4.3"
+png = "=0.18.1"
+
+[profile.release]
+opt-level = 2

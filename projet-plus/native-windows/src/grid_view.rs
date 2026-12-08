@@ -1416,7 +1416,7 @@ impl App {
         for (i, task) in tasks.iter().enumerate() {
             let r = i as u16 + 1;
             sheet.set(r, 0, task.title.clone());
-            sheet.set(r, 1, task.status.label());
+            sheet.set(r, 1, self.ws.status_name(task.status).to_string());
             sheet.set(r, 2, task.priority.label());
             sheet.set(r, 3, format!("{}", task.progress as f64 / 100.0));
             sheet.set_style(r, 3, CellStyle { format: NumFormat::Percent, ..Default::default() });

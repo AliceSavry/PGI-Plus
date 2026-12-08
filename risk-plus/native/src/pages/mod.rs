@@ -1,0 +1,12 @@
+mod actions;
+mod assistant;
+mod audit;
+mod bilan_guide;
+mod dashboard;
+mod documents;
+mod dossiers;
+mod duerp;
+mod kanban;
+mod matrix;
+mod objectives;
+mod risks;

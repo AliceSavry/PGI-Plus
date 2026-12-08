@@ -520,6 +520,7 @@ pub enum Icon {
     Timeline,
     Table,
     Doc,
+    Pdf,
     Presentation,
     Copy,
     Chart,
@@ -556,6 +557,7 @@ pub enum Icon {
     Building,
     Euro,
     Box,
+    Pencil,
 }
 
 pub fn paint_icon(painter: &Painter, center: Pos2, size: f32, kind: Icon, color: Color32) {
@@ -615,6 +617,19 @@ pub fn paint_icon(painter: &Painter, center: Pos2, size: f32, kind: Icon, color:
             line(p(-0.35, -0.35), p(0.35, -0.35));
             line(p(-0.35, 0.0), p(0.35, 0.0));
             line(p(-0.35, 0.35), p(0.1, 0.35));
+        }
+        Icon::Pdf => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(-0.6, -0.8), p(0.6, 0.8)),
+                CornerRadius::same(2),
+                stroke,
+                StrokeKind::Inside,
+            );
+            // Folded top-right corner.
+            line(p(0.15, -0.8), p(0.6, -0.38));
+            line(p(0.15, -0.8), p(0.15, -0.38));
+            line(p(0.15, -0.38), p(0.6, -0.38));
+            painter.text(p(0.0, 0.22), Align2::CENTER_CENTER, "P", semibold(size * 0.9), color);
         }
         Icon::Presentation => {
             rect(-0.8, -0.65, 0.8, 0.35);
@@ -844,6 +859,13 @@ pub fn paint_icon(painter: &Painter, center: Pos2, size: f32, kind: Icon, color:
             line(p(0.65, -0.25), p(0.34, -0.66));
             line(p(-0.34, -0.66), p(0.34, -0.66));
             line(p(0.0, -0.25), p(0.0, 0.34));
+        }
+        Icon::Pencil => {
+            line(p(-0.55, 0.55), p(0.42, -0.42));
+            line(p(-0.55, 0.55), p(-0.66, 0.66));
+            line(p(0.42, -0.42), p(0.62, -0.22));
+            line(p(-0.44, 0.44), p(-0.24, 0.64));
+            line(p(0.42, -0.42), p(0.62, -0.62));
         }
     }
 }
