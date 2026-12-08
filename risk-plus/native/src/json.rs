@@ -161,7 +161,7 @@ impl J {
 
 pub fn parse(text: &str) -> Result<J, String> {
     let bytes = text.as_bytes();
-    let mut p = Parser { b: bytes, i: 0 };
+    let mut p = Parser { b: bytes, i: 0, depth: 0 };
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         p.i = 3;
     }
@@ -181,6 +181,7 @@ pub fn parse(text: &str) -> Result<J, String> {
 struct Parser<'a> {
     b: &'a [u8],
     i: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -199,8 +200,13 @@ impl<'a> Parser<'a> {
     fn value(&mut self) -> Result<J, String> {
         self.ws();
         match self.peek() {
-            b'{' => self.object(),
-            b'[' => self.array(),
+            byte @ (b'{' | b'[') => {
+                if self.depth >= 128 { return Err("JSON: document trop imbriqué".into()); }
+                self.depth += 1;
+                let result = if byte == b'{' { self.object() } else { self.array() };
+                self.depth -= 1;
+                result
+            }
             b'"' => Ok(J::Str(self.string()?)),
             b't' => {
                 self.literal("true")?;

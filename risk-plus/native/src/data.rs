@@ -1101,13 +1101,11 @@ pub fn parse_backup(text: &str, questions: &[Question]) -> Result<Workspace, Str
 pub fn load_workspace(questions: &[Question], action_slots: usize) -> (Workspace, Option<String>) {
     let primary = workspace_path();
     let fallback = workspace_fallback_path();
-    for path in [primary, fallback] {
+    let old_data = fallback.parent().and_then(std::path::Path::parent)
+        .map(|dir| dir.join("RiskPlus").join("risk_plus_dossiers.json"));
+    for path in [Some(primary), Some(fallback), old_data].into_iter().flatten() {
         if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(root) = json::parse(&text) {
-                let mut ws = workspace_from_json(&root, questions, action_slots);
-                if ws.dossiers.is_empty() {
-                    ws = demo_workspace(questions, action_slots);
-                }
+            if let Ok(ws) = parse_backup(&text, questions) {
                 return (ws, Some(path.display().to_string()));
             }
         }

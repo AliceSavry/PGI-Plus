@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Risk Plus" Language="1036" Version="3.2.0"
+           Manufacturer="PGI Plus" UpgradeCode="{69430241-0848-4F60-9341-B087CC63C685}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="Une version plus recente de Risk Plus est deja installee." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="RiskIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="RiskIcon" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="PGI" Name="PGI Plus">
+          <Directory Id="INSTALLFOLDER" Name="Risk Plus" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="SHORTCUTDIR" Name="PGI Plus" />
+      </Directory>
+    </Directory>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="Program" Guid="{1BF9F8E3-D408-43AA-93DB-F8D0E8AB913A}" Win64="yes">
+        <File Id="RiskPlusExe" Name="RiskPlus.exe" Source="$(var.RiskExe)" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\PGIPlus\RiskPlus32" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="SHORTCUTDIR">
+      <Component Id="Shortcut" Guid="{9D8F3096-999B-4A40-A19F-D9847BEFEB56}" Win64="yes">
+        <Shortcut Id="StartMenu" Name="Risk Plus 3.2" Target="[INSTALLFOLDER]RiskPlus.exe" WorkingDirectory="INSTALLFOLDER" Icon="RiskIcon" />
+        <RemoveFolder Id="RemoveShortcutFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\PGIPlus\RiskPlus32" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Main" Title="Risk Plus" Level="1"><ComponentRef Id="Program" /><ComponentRef Id="Shortcut" /></Feature>
+  </Product>
+</Wix>

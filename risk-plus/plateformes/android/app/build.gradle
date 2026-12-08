@@ -1,0 +1,25 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'fr.pgiplus.riskplus'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'fr.pgiplus.riskplus'
+        minSdk 24
+        targetSdk 36
+        versionCode 3002000
+        versionName '3.2.0'
+    }
+
+    sourceSets {
+        main.assets.srcDirs = [providers.gradleProperty('riskPlusAssets').orElse('../../../web-3.2').get()]
+    }
+}
+
+dependencies {
+    implementation 'androidx.collection:collection:1.1.0'
+    implementation 'androidx.core:core:1.13.0'
+    implementation 'androidx.profileinstaller:profileinstaller:1.4.0'
+    implementation 'androidx.webkit:webkit:1.15.0'
+}
