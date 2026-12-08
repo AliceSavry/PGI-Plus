@@ -1870,6 +1870,7 @@ impl App {
 
     fn titlebar(&mut self, ui: &mut Ui, t: &Theme) {
         let rect = ui.max_rect();
+        let compact = rect.width() < 1160.0;
         let mut menu_hits: Vec<(&'static str, Rect)> = Vec::new();
         let mut rail_click = false;
         let mut project_anchor: Option<Pos2> = None;
@@ -1960,31 +1961,37 @@ impl App {
                 let (_, r1) = icon_button_resp(ui, t, Icon::Undo, 16.0, false);
                 undo_click = r1.clicked();
                 ui.add_space(8.0);
-                // save chip
-                let saved = self.last_saved.is_some();
-                let text = if self.dirty { "Sauvegarde…" } else if saved { "Enregistré" } else { "Sauvegarde locale" };
-                let galley = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), t.muted);
-                let (sr, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 30.0, 26.0), Sense::hover());
-                ui.painter().rect_filled(sr, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 24));
-                ui.painter().circle_filled(Pos2::new(sr.left() + 13.0, sr.center().y), 3.2, Color32::from_rgb(122, 190, 160));
-                ui.painter().galley(Pos2::new(sr.left() + 21.0, sr.center().y - galley.size().y * 0.5), galley, t.muted);
-                ui.add_space(8.0);
-                // search pill
-                let (sp, spresp) = ui.allocate_exact_size(Vec2::new(218.0, 30.0), Sense::click());
-                ui.painter().rect_filled(sp, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 25));
-                ui.painter().rect_stroke(sp, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
-                paint_icon(ui.painter(), Pos2::new(sp.left() + 16.0, sp.center().y), 10.0, Icon::Search, t.faint);
-                ui.painter().text(
-                    Pos2::new(sp.left() + 30.0, sp.center().y),
-                    Align2::LEFT_CENTER,
-                    "Rechercher dans le projet…",
-                    regular(11.5),
-                    t.faint,
-                );
-                let kbd = Rect::from_center_size(Pos2::new(sp.right() - 28.0, sp.center().y), Vec2::new(38.0, 20.0));
-                ui.painter().rect_filled(kbd, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 30));
-                ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl K", regular(9.0), t.faint);
-                search_click = spresp.clicked();
+                if compact {
+                    if icon_button(ui, t, Icon::Search, 16.0, false).on_hover_text("Rechercher").clicked() {
+                        search_click = true;
+                    }
+                } else {
+                    // save chip
+                    let saved = self.last_saved.is_some();
+                    let text = if self.dirty { "Sauvegarde…" } else if saved { "Enregistré" } else { "Sauvegarde locale" };
+                    let galley = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), t.muted);
+                    let (sr, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 30.0, 26.0), Sense::hover());
+                    ui.painter().rect_filled(sr, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 24));
+                    ui.painter().circle_filled(Pos2::new(sr.left() + 13.0, sr.center().y), 3.2, Color32::from_rgb(122, 190, 160));
+                    ui.painter().galley(Pos2::new(sr.left() + 21.0, sr.center().y - galley.size().y * 0.5), galley, t.muted);
+                    ui.add_space(8.0);
+                    // search pill
+                    let (sp, spresp) = ui.allocate_exact_size(Vec2::new(218.0, 30.0), Sense::click());
+                    ui.painter().rect_filled(sp, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 25));
+                    ui.painter().rect_stroke(sp, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
+                    paint_icon(ui.painter(), Pos2::new(sp.left() + 16.0, sp.center().y), 10.0, Icon::Search, t.faint);
+                    ui.painter().text(
+                        Pos2::new(sp.left() + 30.0, sp.center().y),
+                        Align2::LEFT_CENTER,
+                        "Rechercher dans le projet…",
+                        regular(11.5),
+                        t.faint,
+                    );
+                    let kbd = Rect::from_center_size(Pos2::new(sp.right() - 28.0, sp.center().y), Vec2::new(38.0, 20.0));
+                    ui.painter().rect_filled(kbd, CornerRadius::same(6), Color32::from_rgba_unmultiplied(255, 255, 255, 30));
+                    ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl K", regular(9.0), t.faint);
+                    search_click = spresp.clicked();
+                }
                 ui.add_space(2.0);
             });
         });
@@ -2628,22 +2635,24 @@ impl App {
                     .color(t.faint),
             );
             ui.add_space(12.0);
-            let invoice_count = self.gestion.invoices.len();
-            let invoices_label = if invoice_count == 1 { "1 facture".to_string() } else { format!("{invoice_count} factures") };
-            ui.label(
-                RichText::new(format!(
-                    "{} tâches · {} documents · {} présentations · {} clients · {} devis · {} · {} flux",
-                    self.ws.tasks.len(),
-                    self.ws.pages.len(),
-                    self.ws.decks.len(),
-                    self.gestion.clients.len(),
-                    self.gestion.quotes.len(),
-                    invoices_label,
-                    self.ws.feeds.len()
-                ))
-                .font(regular(10.0))
-                .color(t.faint),
-            );
+            if rect.width() >= 970.0 {
+                let invoice_count = self.gestion.invoices.len();
+                let invoices_label = if invoice_count == 1 { "1 facture".to_string() } else { format!("{invoice_count} factures") };
+                ui.label(
+                    RichText::new(format!(
+                        "{} tâches · {} documents · {} présentations · {} clients · {} devis · {} · {} flux",
+                        self.ws.tasks.len(),
+                        self.ws.pages.len(),
+                        self.ws.decks.len(),
+                        self.gestion.clients.len(),
+                        self.gestion.quotes.len(),
+                        invoices_label,
+                        self.ws.feeds.len()
+                    ))
+                    .font(regular(10.0))
+                    .color(t.faint),
+                );
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(8.0);
                 ui.label(RichText::new(concat!("Projet Plus ", env!("CARGO_PKG_VERSION"))).font(regular(9.5)).color(t.faint));
@@ -3545,6 +3554,10 @@ impl App {
                                 }
                             }
                             SettingsTab::Install => {
+                                if !cfg!(target_os = "windows") {
+                                    ui.label(RichText::new("Les dossiers sont enregistrés sur cet appareil.").color(t.ink));
+                                    return;
+                                }
                                 let installed_here = install::is_installed();
                                 Frame::new().fill(Color32::from_rgba_unmultiplied(255, 255, 255, 140)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::same(11)).stroke(Stroke::new(1.0, t.line)).show(ui, |ui| {
                                     ui.set_width(ui.available_width());

@@ -1178,7 +1178,7 @@ impl App {
         let days_all = (end_day - base + 1) as f32;
         let max_scroll_guess = (days_all * px_guess + 24.0 - chart_guess).max(0.0);
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             // Original: GanttView.tsx `ZOOMS` lines 23-27 (Jour 64, Semaine 32, Mois 16).
             for (px, label) in [(64.0, "Jour"), (32.0, "Semaine"), (16.0, "Mois")] {
                 if pill(ui, t, label, (self.gantt.px_day - px).abs() < 0.1, true).clicked() {
@@ -1200,11 +1200,12 @@ impl App {
             if small_text(ui, t, "Début").clicked() {
                 self.gantt.scroll_x = 0.0;
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for st in Status::ALL.iter().rev() {
-                    legend_dot(ui, t, t.status[st.order()], self.ws.status_name(*st));
-                }
-            });
+
+        });
+        ui.horizontal_wrapped(|ui| {
+            for st in Status::ALL {
+                legend_dot(ui, t, t.status[st.order()], self.ws.status_name(st));
+            }
         });
         ui.add_space(6.0);
 

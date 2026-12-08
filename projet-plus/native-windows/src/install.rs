@@ -275,6 +275,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "windows")]
     #[test]
     fn shortcut_lives_in_the_current_users_program_menu() {
         let path = shortcut_path().expect("APPDATA is set on Windows");
