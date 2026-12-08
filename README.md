@@ -14,7 +14,7 @@ Les installateurs Windows et macOS sont non signés. Les dossiers de facturation
 
 ## Recevoir les nouvelles versions
 
-Gestion Plus, Projet Plus et Risk Plus affichent une alerte quand une nouvelle version est disponible. Dans Gestion Plus et Risk Plus, utilisez le bouton **Vérifier la mise à jour**. Dans Projet Plus, choisissez cette commande dans le menu **Aide**.
+Gestion Plus et Risk Plus signalent les nouvelles versions et proposent le bouton **Vérifier la mise à jour**. Pour Projet Plus 1.4 sous Windows, le fichier original et les nouvelles publications sont accessibles depuis la [page de téléchargement](https://alicesavry.github.io/PGI-Plus/#projet-plus).
 
 Sur [GitHub](https://github.com/AliceSavry/PGI-Plus), connectez-vous et choisissez **Watch → Custom → Releases**. Après une notification, téléchargez et ouvrez l’installateur de votre appareil depuis la [dernière version](https://github.com/AliceSavry/PGI-Plus/releases/latest).
 
