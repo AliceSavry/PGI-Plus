@@ -172,6 +172,7 @@
       notify("Copie envoyée aux téléchargements de l’appareil.");
     },
     "import-json": function () { view.modal = { type: "import" }; render(); },
+    "check-update": function () { window.RiskPlusAndroid?.postMessage(JSON.stringify({ action: "check-update" })); },
     "install-app": function () {
       if (installPrompt) {
         installPrompt.prompt();
@@ -635,7 +636,9 @@
     });
     render();
     if (!window.RiskPlusAndroid && "serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker.register("./sw.js").catch(function () { /* offline through the file itself */ });
+      navigator.serviceWorker.register("./sw.js")
+        .then((registration) => watchForAppUpdate(registration, "Risk Plus"))
+        .catch(function () { /* offline through the file itself */ });
     }
   }
 

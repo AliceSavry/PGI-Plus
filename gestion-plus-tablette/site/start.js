@@ -2,7 +2,8 @@ const banner = document.querySelector("#tablet-start");
 
 async function start() {
   if (!("serviceWorker" in navigator)) throw new Error("Votre navigateur ne prend pas en charge les applications hors connexion.");
-  await navigator.serviceWorker.register("./sw.js");
+  const registration = await navigator.serviceWorker.register("./sw.js");
+  watchForAppUpdate(registration, "Gestion Plus");
   await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) {
     await new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));

@@ -20,6 +20,7 @@ import tkinter.font as tkfont
 from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
 import doc_design as dd
+import craft_brand as cb
 import model
 import wordcraft as wc
 
@@ -36,12 +37,336 @@ def _blend(a, b, t):
     return UI.blend(a, b, t)
 
 
+# ---------------------------------------------------------------------------
+# Habillage Word : le studio Document reprend les repères de Microsoft Word
+# (ruban blanc, onglets, page A4 centrée, règle, barre d'état bleue). La
+# palette est locale pour ne pas transformer le reste de Gestion Plus.
+# ---------------------------------------------------------------------------
+WC_BLUE = "#378EF0"
+WC_BLUE_DARK = "#1E6FD0"
+WC_BLUE_SOFT = "#D6E7FB"
+WC_RIBBON = "#FFFFFF"
+WC_CHROME = "#F0F0F0"
+WC_CANVAS = "#E2E2E2"
+WC_PAGE = "#FFFFFF"
+WC_TEXT = "#141414"
+WC_MUTED = "#585858"
+WC_BORDER = "#D6D6D6"
+WC_HOVER = "#E2E2E2"
+WC_SELECT = "#CCCCCC"
+_WC_INK = "#141414"
+
+
+def _wc_word_style(self):
+    try:
+        style = ttk.Style(self.root)
+        style.configure("Word.TCombobox", padding=(3, 1), font=_f(8),
+                        fieldbackground=WC_RIBBON, background=WC_RIBBON,
+                        foreground=WC_TEXT)
+        style.map("Word.TCombobox", fieldbackground=[("readonly", WC_RIBBON)],
+                  selectbackground=[("readonly", WC_RIBBON)],
+                  selectforeground=[("readonly", WC_TEXT)])
+    except Exception:
+        pass
+
+
+def _wc_hover(widget, normal, hover):
+    """Applique un fond au survol à un bouton et à ses enfants."""
+    children = [widget]
+
+    def walk(item):
+        for child in item.winfo_children():
+            children.append(child)
+            walk(child)
+
+    walk(widget)
+
+    def enter(_event=None):
+        for item in children:
+            try:
+                item.configure(bg=hover)
+            except tk.TclError:
+                pass
+
+    def leave(_event=None):
+        for item in children:
+            try:
+                item.configure(bg=normal)
+            except tk.TclError:
+                pass
+
+    for item in children:
+        item.bind("<Enter>", enter, add="+")
+        item.bind("<Leave>", leave, add="+")
+
+
+def _wc_draw_word_icon(canvas, name, cx, cy, size=22, color=_WC_INK):
+    """Petites icônes du ruban, dessinées sans police d'icônes."""
+    s = size / 2.0
+    x0, y0, x1, y1 = cx - s, cy - s, cx + s, cy + s
+    c = canvas
+    name = str(name or "")
+    if name in ("bold", "italic", "underline", "strike"):
+        text = {"bold": "B", "italic": "I", "underline": "U", "strike": "S"}[name]
+        c.create_text(cx, cy - 1, text=text, fill=color,
+                      font=_f(int(size * 0.82), name == "bold",
+                              name == "italic"))
+        if name == "underline":
+            c.create_line(x0 + 3, y1 - 2, x1 - 3, y1 - 2, fill=color, width=1.6)
+        if name == "strike":
+            c.create_line(x0 + 2, cy, x1 - 2, cy, fill=color, width=1.4)
+    elif name == "color":
+        c.create_text(cx, cy - 2, text="A", fill=color, font=_f(int(size * 0.72), True))
+        c.create_rectangle(x0 + 3, y1 - 4, x1 - 3, y1 - 1, fill="#C0504D", outline="")
+    elif name == "highlight":
+        c.create_text(cx, cy - 2, text="A", fill=color, font=_f(int(size * 0.7), True))
+        c.create_rectangle(x0 + 2, y1 - 5, x1 - 2, y1 - 1, fill="#FFE699", outline="")
+    elif name == "paste":
+        c.create_rectangle(x0 + 4, y0 + 3, x1 - 3, y1 - 1, outline=color, width=1.4)
+        c.create_rectangle(cx - 4, y0 + 1, cx + 4, y0 + 5, fill=WC_RIBBON,
+                           outline=color, width=1.2)
+    elif name == "cut":
+        c.create_line(x0 + 3, y0 + 2, x1 - 4, y1 - 3, fill=color, width=1.3)
+        c.create_line(x1 - 3, y0 + 2, x0 + 4, y1 - 3, fill=color, width=1.3)
+        c.create_oval(x0 + 2, y1 - 5, x0 + 6, y1 - 1, outline=color, width=1.1)
+        c.create_oval(x1 - 6, y1 - 5, x1 - 2, y1 - 1, outline=color, width=1.1)
+    elif name == "copy":
+        c.create_rectangle(x0 + 2, y0 + 2, x1 - 5, y1 - 4, outline=color, width=1.2)
+        c.create_rectangle(x0 + 5, y0 + 5, x1 - 1, y1 - 1, outline=color, width=1.2)
+    elif name == "bullet":
+        for row in range(3):
+            y = y0 + 5 + row * 5
+            c.create_oval(x0 + 2, y - 1, x0 + 4, y + 1, fill=color, outline="")
+            c.create_line(x0 + 7, y, x1 - 1, y, fill=color, width=1.2)
+    elif name == "number":
+        for row, num in enumerate(("1", "2", "3")):
+            y = y0 + 5 + row * 5
+            c.create_text(x0 + 3, y, text=num, fill=color, font=_f(5))
+            c.create_line(x0 + 7, y, x1 - 1, y, fill=color, width=1.2)
+    elif name in ("align_left", "align_center", "align_right", "align_justify"):
+        widths = {"align_left": (0, 0, 0), "align_center": (2, 0, 2),
+                  "align_right": (0, 0, 0), "align_justify": (0, 0, 0)}
+        for row in range(4):
+            y = y0 + 4 + row * 4
+            short = row in (1, 3) and name != "align_justify"
+            if name == "align_center":
+                left = x0 + (4 if short else 1)
+                right = x1 - (4 if short else 1)
+            elif name == "align_right":
+                left = x1 - (size * 0.55 if short else size - 2)
+                right = x1 - 1
+            else:
+                left = x0 + 1
+                right = x1 - 1
+            c.create_line(left, y, right, y, fill=color, width=1.2)
+    elif name == "spacing":
+        for row in range(3):
+            y = y0 + 3 + row * 5
+            c.create_line(x0 + 2, y, x1 - 3, y, fill=color, width=1.1)
+        c.create_line(x1 - 2, y0 + 2, x1 - 2, y1 - 2, fill=color, width=1.1)
+        c.create_line(x1 - 5, y0 + 4, x1 - 2, y0 + 1, fill=color, width=1.1)
+        c.create_line(x1 - 2, y1 - 1, x1 - 5, y1 - 4, fill=color, width=1.1)
+    elif name == "indent":
+        for row in range(3):
+            y = y0 + 4 + row * 5
+            c.create_line(x0 + 1, y, x1 - 4, y, fill=color, width=1.1)
+        c.create_line(x0 + 2, y0 + 4, x0 + 5, cy, fill=color, width=1.2)
+        c.create_line(x0 + 5, cy, x0 + 2, y1 - 4, fill=color, width=1.2)
+    elif name == "style":
+        c.create_rectangle(x0 + 1, y0 + 1, x1 - 1, y1 - 1, outline="#B8C6DC", fill="#F7FAFF")
+        c.create_text(cx, cy, text="Aa", fill=color, font=_f(8, True))
+    elif name == "find":
+        c.create_oval(x0 + 1, y0 + 1, x1 - 6, y1 - 6, outline=color, width=1.5)
+        c.create_line(x1 - 7, y1 - 7, x1 - 1, y1 - 1, fill=color, width=2)
+    elif name == "replace":
+        c.create_oval(x0 + 1, y0 + 1, x0 + 10, y0 + 10, outline=color, width=1.3)
+        c.create_line(x0 + 9, y0 + 9, x0 + 13, y0 + 13, fill=color, width=1.8)
+        c.create_line(x1 - 6, y1 - 2, x1 - 1, y1 - 2, fill=color, width=1.2)
+        c.create_line(x1 - 3, y1 - 5, x1 - 1, y1 - 2, fill=color, width=1.2)
+    elif name == "table":
+        c.create_rectangle(x0 + 1, y0 + 2, x1 - 1, y1 - 1, outline=color, width=1.2)
+        for i in range(1, 3):
+            c.create_line(x0 + 1 + i * (size - 2) / 3, y0 + 2,
+                          x0 + 1 + i * (size - 2) / 3, y1 - 1, fill=color, width=1)
+            c.create_line(x0 + 1, y0 + 2 + i * (size - 3) / 3,
+                          x1 - 1, y0 + 2 + i * (size - 3) / 3, fill=color, width=1)
+    elif name == "image":
+        c.create_rectangle(x0 + 1, y0 + 2, x1 - 1, y1 - 1, outline=color, width=1.2)
+        c.create_oval(x0 + 4, y0 + 5, x0 + 8, y0 + 9, outline=color, width=1)
+        c.create_line(x0 + 2, y1 - 3, cx, cy - 1, x1 - 2, y1 - 3, fill=color, width=1.3)
+    elif name == "link":
+        c.create_oval(x0 + 1, cy - 4, cx + 2, cy + 4, outline=color, width=1.3)
+        c.create_oval(cx - 2, cy - 4, x1 - 1, cy + 4, outline=color, width=1.3)
+    elif name in ("header", "footer", "pagebreak"):
+        c.create_rectangle(x0 + 2, y0 + 1, x1 - 2, y1 - 1, outline=color, width=1.1)
+        if name == "header":
+            c.create_line(x0 + 2, y0 + 6, x1 - 2, y0 + 6, fill=color, width=1.2)
+        elif name == "footer":
+            c.create_line(x0 + 2, y1 - 6, x1 - 2, y1 - 6, fill=color, width=1.2)
+        else:
+            c.create_line(x0 + 2, cy, x1 - 2, cy, fill=color, width=1.1, dash=(2, 2))
+    elif name == "calendar":
+        c.create_rectangle(x0 + 1, y0 + 3, x1 - 1, y1 - 1, outline=color, width=1.1)
+        c.create_line(x0 + 1, y0 + 7, x1 - 1, y0 + 7, fill=color, width=1.1)
+        c.create_line(cx - 3, y0, cx - 3, y0 + 4, fill=color, width=1.2)
+        c.create_line(cx + 3, y0, cx + 3, y0 + 4, fill=color, width=1.2)
+    elif name == "field":
+        c.create_text(cx, cy, text="{ }", fill=color, font=_f(int(size * 0.6), True))
+    elif name == "signature":
+        c.create_line(x0 + 2, y1 - 4, x0 + 8, y1 - 9, cx, y1 - 2,
+                      x1 - 3, y1 - 10, fill=color, width=1.4, smooth=True)
+        c.create_line(x0 + 2, y1 - 1, x1 - 2, y1 - 1, fill=color, width=1)
+    elif name == "toc":
+        for row in range(4):
+            y = y0 + 4 + row * 4
+            c.create_line(x0 + 1, y, x1 - 7, y, fill=color, width=1)
+            c.create_text(x1 - 3, y, text=str(row + 1), fill=color, font=_f(5))
+    elif name == "watermark":
+        c.create_oval(x0 + 4, y0 + 2, x1 - 4, y1 - 5, outline=color, width=1.2)
+        c.create_line(cx, y0, cx, y0 + 5, fill=color, width=1)
+    elif name == "margins":
+        c.create_rectangle(x0 + 2, y0 + 1, x1 - 2, y1 - 1, outline=color, width=1.1)
+        c.create_line(x0 + 6, y0 + 5, x0 + 6, y1 - 5, fill=color, width=1, dash=(2, 2))
+        c.create_line(x1 - 6, y0 + 5, x1 - 6, y1 - 5, fill=color, width=1, dash=(2, 2))
+    elif name == "orientation":
+        c.create_rectangle(x0 + 2, y0 + 5, x1 - 2, y1 - 3, outline=color, width=1.2)
+    elif name == "columns":
+        c.create_rectangle(x0 + 1, y0 + 2, x1 - 1, y1 - 1, outline=color, width=1.1)
+        c.create_line(cx, y0 + 2, cx, y1 - 1, fill=color, width=1.1)
+    elif name == "finalize":
+        c.create_polygon(cx, y0 + 1, x1 - 2, y0 + 5, x1 - 3, y1 - 5,
+                         cx, y1 - 1, x0 + 3, y1 - 5, x0 + 2, y0 + 5,
+                         outline=color, width=1.2, fill="")
+        c.create_line(cx - 3, cy, cx - 1, cy + 2, cx + 4, cy - 3, fill=color, width=1.5)
+    elif name == "history":
+        c.create_oval(x0 + 1, y0 + 1, x1 - 1, y1 - 1, outline=color, width=1.2)
+        c.create_line(cx, cy - 4, cx, cy + 1, fill=color, width=1.2)
+        c.create_line(cx, cy + 1, cx + 3, cy + 3, fill=color, width=1.2)
+    elif name == "stats":
+        for i, height in enumerate((5, 9, 7, 12)):
+            x = x0 + 3 + i * 4
+            c.create_rectangle(x, y1 - 2 - height, x + 2, y1 - 2, fill=color, outline="")
+    elif name == "zoom":
+        c.create_oval(x0 + 2, y0 + 1, x1 - 5, y1 - 6, outline=color, width=1.4)
+        c.create_line(x1 - 6, y1 - 7, x1 - 1, y1 - 2, fill=color, width=1.6)
+    elif name == "pane":
+        c.create_rectangle(x0 + 1, y0 + 2, x1 - 1, y1 - 1, outline=color, width=1.1)
+        c.create_line(x0 + 7, y0 + 2, x0 + 7, y1 - 1, fill=color, width=1.1)
+    elif name == "fullscreen":
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            x = x0 + 1 if not dx else x1 - 1
+            y = y0 + 1 if not dy else y1 - 1
+            c.create_line(x, y, x + (4 if not dx else -4), y, fill=color, width=1.2)
+            c.create_line(x, y, x, y + (4 if not dy else -4), fill=color, width=1.2)
+    elif name == "help":
+        c.create_oval(x0 + 1, y0 + 1, x1 - 1, y1 - 1, outline=color, width=1.2)
+        c.create_text(cx, cy - 1, text="?", fill=color, font=_f(9, True))
+    elif name in ("save", "file", "template", "new", "open", "print", "export"):
+        c.create_rectangle(x0 + 3, y0 + 1, x1 - 3, y1 - 1, outline=color, width=1.2)
+        c.create_rectangle(x0 + 7, y0 + 2, x1 - 7, y0 + 7, outline=color, width=1)
+        c.create_rectangle(x0 + 6, y1 - 8, x1 - 6, y1 - 2, outline=color, width=1)
+    elif name in ("undo", "redo"):
+        direction = -1 if name == "undo" else 1
+        c.create_arc(x0 + 2, y0 + 4, x1 - 2, y1 - 1, start=20 if direction > 0 else 160,
+                     extent=140, style="arc", outline=color, width=1.4)
+        if direction < 0:
+            c.create_line(x0 + 2, cy, x0 + 8, cy - 5, fill=color, width=1.3)
+            c.create_line(x0 + 2, cy, x0 + 8, cy + 4, fill=color, width=1.3)
+        else:
+            c.create_line(x1 - 2, cy, x1 - 8, cy - 5, fill=color, width=1.3)
+            c.create_line(x1 - 2, cy, x1 - 8, cy + 4, fill=color, width=1.3)
+    elif name == "search":
+        c.create_oval(x0 + 2, y0 + 2, x1 - 7, y1 - 7, outline=color, width=1.3)
+        c.create_line(x1 - 8, y1 - 8, x1 - 2, y1 - 2, fill=color, width=1.6)
+    else:
+        UI.draw_icon(c, "pencil", cx, cy, size, color, 1.3)
+
+
+def _wc_big_button(self, parent, icon, label, command, tip="", width=54, active=False,
+                   dropdown=False):
+    bg = WC_BLUE_SOFT if active else WC_RIBBON
+    holder = tk.Frame(parent, bg=bg, width=width, height=64, cursor="hand2",
+                      highlightthickness=0)
+    holder.pack_propagate(False)
+    holder.pack(side="left", padx=1, pady=1)
+    canvas = tk.Canvas(holder, width=26, height=26, bg=bg, highlightthickness=0)
+    canvas.pack(pady=(5, 0))
+    _wc_draw_word_icon(canvas, icon, 13, 13, 22,
+                       WC_BLUE if active else _WC_INK)
+    if dropdown:
+        canvas.create_text(22, 20, text="â–¾", fill=WC_MUTED, font=_f(5))
+    text = label
+    lbl = tk.Label(holder, text=text, bg=bg, fg=WC_TEXT, font=_f(8),
+                   wraplength=max(30, width - 3), justify="center")
+    lbl.pack(pady=(0, 2))
+    if tip:
+        try:
+            UI.tooltip(holder, tip)
+        except Exception:
+            pass
+
+    def click(_event=None):
+        if callable(command):
+            command()
+
+    for widget in (holder, canvas, lbl):
+        widget.bind("<Button-1>", click)
+    _wc_hover(holder, bg, WC_HOVER)
+    return holder
+
+
+def _wc_small_button(self, parent, text, command, tip="", active=False, width=2,
+                     icon=None, color=None, side="left"):
+    bg = WC_BLUE_SOFT if active else WC_RIBBON
+    holder = tk.Frame(parent, bg=bg, cursor="hand2", highlightthickness=0)
+    holder.pack(side=side, padx=1, pady=0 if side == "top" else 1)
+    if icon:
+        canvas = tk.Canvas(holder, width=18, height=18, bg=bg, highlightthickness=0)
+        canvas.pack(side="left", padx=(2, 0))
+        _wc_draw_word_icon(canvas, icon, 9, 9, 14, color or _WC_INK)
+        text_widget = tk.Label(holder, text=text, bg=bg, fg=WC_TEXT, font=_f(8))
+        text_widget.pack(side="left", padx=(1, 3), pady=1)
+        targets = (holder, canvas, text_widget)
+    else:
+        text_widget = tk.Label(holder, text=text, bg=bg, fg=WC_TEXT, font=_f(8, True),
+                               width=width, padx=2, pady=1)
+        text_widget.pack()
+        targets = (holder, text_widget)
+    if tip:
+        try:
+            UI.tooltip(holder, tip)
+        except Exception:
+            pass
+    for widget in targets:
+        widget.bind("<Button-1>", lambda e: command() if callable(command) else None)
+    _wc_hover(holder, bg, WC_HOVER)
+    return holder
+
+
+def _wc_word_group(self, parent, label, builder, width=None):
+    group = tk.Frame(parent, bg=WC_RIBBON, height=84)
+    group.pack(side="left", fill="y", padx=0)
+    if width:
+        group.configure(width=width)
+        group.pack_propagate(False)
+    content = tk.Frame(group, bg=WC_RIBBON)
+    content.pack(side="top", fill="x", padx=4, pady=(4, 0))
+    builder(content)
+    tk.Label(group, text=label, bg=WC_RIBBON, fg="#888888", font=_f(7)).pack(
+        side="bottom", pady=(0, 2))
+    separator = tk.Frame(parent, bg=WC_BORDER, width=1)
+    separator.pack(side="left", fill="y", padx=3, pady=5)
+    return group
+
+
 def _doc_fonts(root):
     try:
         available = set(tkfont.families(root))
     except Exception:
         available = set()
-    for candidate in ("Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"):
+    # WordCraft 0.20.1 : corps en Aptos, puis les substituts installés.
+    for candidate in ("Aptos", "Calibri", "Segoe UI", "Arial", "Helvetica",
+                      "Liberation Sans", "DejaVu Sans"):
         if candidate in available:
             return candidate
     return "Arial"
@@ -88,13 +413,13 @@ def _wc_init(self):
             "doc_id": None, "ribbon": "Accueil", "libtab": "documents",
             "search": "", "zoom": 1.0, "focus": False, "dirty": False,
             "saved_text": "Enregistré", "selected_template": "lettre",
-            "assistant_tab": "document", "font": _doc_fonts(self.root), "size": 10.5,
+            "assistant_tab": "document", "font": _doc_fonts(self.root), "size": 12.0,
             "show_fields": True, "last_preview": None,
             "library": None, "assistant": None,
         }
     state = self._wc_state
     state.setdefault("font", _doc_fonts(self.root))
-    state.setdefault("size", 10.5)
+    state.setdefault("size", 12.0)
     docs = wc.all_documents(self.dossier)
     if self.demo and not docs:
         docs = wc.sample_documents(self.dossier)
@@ -115,7 +440,7 @@ def _wc_paper(self, doc):
     paper = doc.setdefault("paper", {})
     state = self._wc_state
     paper.setdefault("font", state.get("font") or _doc_fonts(self.root))
-    paper.setdefault("font_size", state.get("size") or 10.5)
+    paper.setdefault("font_size", state.get("size") or 12.0)
     paper.setdefault("margin", wc.DEFAULT_MARGIN)
     paper.setdefault("margin_mm", wc.DEFAULT_MARGIN_MM)
     paper.setdefault("header", "{{societe.nom}}")
@@ -173,53 +498,865 @@ def _wc_document_names(self, partner_id=""):
 def build_wordcraft(self):
     state = _wc_init(self)
     doc = _wc_doc(self)
-    outer = tk.Frame(self.content, bg=UI.BG)
+    # Word montre d'abord la page : les volets latéraux sont repliés.
+    state.setdefault("library", False)
+    state.setdefault("assistant", False)
+    state.setdefault("backstage", None)
+    state.setdefault("autosave", True)
+    state.setdefault("plan", False)
+    _wc_word_style(self)
+    outer = tk.Frame(self.content, bg=WC_CHROME)
     outer.pack(fill="both", expand=True)
-    UI.accent_bar(outer, 3)
-    head = tk.Frame(outer, bg=UI.BG)
-    head.pack(fill="x", padx=14, pady=(6, 3))
-    left = tk.Frame(head, bg=UI.BG)
-    left.pack(side="left")
-    tk.Label(left, text="Document", bg=UI.BG, fg=UI.TEXT,
-             font=_f(17, True)).pack(anchor="w")
-    tk.Label(left, text=("Studio de documents, modèles, contrats, relances et courriers — "
-                         "publipostage et export .docx / PDF"),
-             bg=UI.BG, fg=UI.MUTED, font=_f(8)).pack(anchor="w")
-    right = tk.Frame(head, bg=UI.BG)
-    right.pack(side="right", pady=3)
-    UI.badge(right, "A4", UI.GREEN, size=8).pack(side="left", padx=4)
-    ttk.Button(right, text="Ouvrir", style="Ghost.TButton",
-               command=self._wc_open_from_computer).pack(side="left", padx=3)
-    ttk.Button(right, text="Panneaux", style="Ghost.TButton",
-               command=self._wc_panels_menu).pack(side="left", padx=3)
-    ttk.Button(right, text="Aperçu", style="Ghost.TButton",
-               command=self._wc_preview).pack(side="left", padx=3)
-    ttk.Button(right, text="Nouveau", style="Accent.TButton",
-               command=self._wc_new_dialog).pack(side="left", padx=(5, 0))
-
-    body = tk.Frame(outer, bg=UI.BG)
-    body.pack(fill="both", expand=True, padx=14, pady=(0, 6))
+    self.wc_outer = outer
+    self.wc_editor_card = outer
+    _wc_build_quickbar(self, outer)
+    ribbon = tk.Frame(outer, bg=WC_RIBBON, highlightbackground=WC_BORDER,
+                      highlightthickness=1)
+    ribbon.pack(fill="x")
+    self.wc_ribbon = ribbon
+    tabs = tk.Frame(ribbon, bg=WC_RIBBON, height=32)
+    tabs.pack(fill="x", padx=(8, 4))
+    self.wc_ribbon_tabs = tabs
+    self.wc_ribbon_holder = tk.Frame(ribbon, bg=WC_RIBBON, height=86)
+    self.wc_ribbon_holder.pack(fill="x")
+    self.wc_ribbon_body = tk.Frame(self.wc_ribbon_holder, bg=WC_RIBBON, height=84)
+    self.wc_ribbon_body.pack(fill="x", padx=4)
+    _wc_ribbon_tabs(self)
+    _wc_ribbon_body(self)
+    status = tk.Frame(outer, bg=WC_BLUE, height=24)
+    status.pack(fill="x", side="bottom")
+    self.wc_status_bar = status
+    _wc_word_status(self, status, doc)
+    body = tk.Frame(outer, bg=WC_CANVAS)
+    body.pack(fill="both", expand=True)
     body.grid_rowconfigure(0, weight=1)
-    body.grid_columnconfigure(1, weight=1, minsize=420)
-    library = UI.card(body)
-    library.grid(row=0, column=0, sticky="nsw", padx=(0, 7))
-    library.configure(width=250)
+    body.grid_columnconfigure(1, weight=1)
+    library = tk.Frame(body, bg=WC_RIBBON, width=252,
+                       highlightbackground=WC_BORDER, highlightthickness=1)
+    library.grid(row=0, column=0, sticky="nsw")
     library.grid_propagate(False)
-    editor = UI.card(body)
+    editor = tk.Frame(body, bg=WC_CANVAS)
     editor.grid(row=0, column=1, sticky="nsew")
-    assistant = UI.card(body)
-    assistant.grid(row=0, column=2, sticky="nse", padx=(7, 0))
-    assistant.configure(width=262)
+    assistant = tk.Frame(body, bg=WC_RIBBON, width=264,
+                         highlightbackground=WC_BORDER, highlightthickness=1)
+    assistant.grid(row=0, column=2, sticky="nse")
     assistant.grid_propagate(False)
     self.wc_library = library
-    self.wc_editor_card = editor
     self.wc_assistant = assistant
     self.wc_body = body
+    head = tk.Frame(editor, bg=WC_CANVAS)
+    head.pack(fill="x")
+    self.wc_ruler = tk.Canvas(head, height=24, bg="#FAFAFA", highlightthickness=0)
+    self.wc_ruler.pack(fill="x", padx=(22, 22), pady=(2, 0))
+    self.wc_ruler.bind("<Configure>", lambda e: _wc_draw_ruler(self))
     _wc_build_library(self, library)
     _wc_build_editor(self, editor, doc)
     _wc_build_assistant(self, assistant, doc)
+    if not state.get("library"):
+        library.grid_remove()
+    if not state.get("assistant"):
+        assistant.grid_remove()
     body.bind("<Configure>", lambda e: _wc_apply_layout(self, e.width), add="+")
-    self.root.after(60, lambda: _wc_apply_layout(self))
+    self.root.after(80, lambda: _wc_apply_layout(self))
+    self.root.after(120, lambda: _wc_draw_ruler(self))
+    try:
+        outer.bind_all("<Control-f>", lambda e: self._wc_focus_search(), add="+")
+        outer.bind_all("<Escape>", lambda e: _wc_close_backstage(self), add="+")
+    except tk.TclError:
+        pass
+
+
+def _wc_build_quickbar(self, outer):
+    bar = tk.Frame(outer, bg=WC_CHROME, height=36)
+    bar.pack(fill="x")
+    bar.pack_propagate(False)
+    self.wc_quickbar = bar
+    left = tk.Frame(bar, bg=WC_CHROME)
+    left.pack(side="left", fill="y", padx=(10, 4))
+    brand_icon = tk.Canvas(left, width=26, height=26, bg=WC_CHROME,
+                           highlightthickness=0, bd=0)
+    brand_icon.pack(side="left", pady=5)
+    cb.draw_tile(brand_icon, "wordcraft", 1, 1, 24, bg=WC_CHROME)
+    tk.Label(left, text="WordCraft", bg=WC_CHROME, fg="#1F1F1F",
+             font=_f(9, True)).pack(side="left", padx=(2, 0))
+    tk.Label(left, text="par ArtCraft", bg=WC_CHROME, fg=WC_BLUE,
+             font=_f(6, True)).pack(side="left", padx=(3, 10), pady=(2, 0))
+    save_icon = tk.Canvas(left, width=20, height=20, bg=WC_CHROME, highlightthickness=0)
+    save_icon.pack(side="left", pady=7)
+    _wc_draw_word_icon(save_icon, "save", 10, 10, 16, WC_BLUE)
+    save_icon.bind("<Button-1>", lambda e: self._wc_save())
+    for icon, command, tip in (("undo", self._wc_undo, "Annuler (Ctrl+Z)"),
+                               ("redo", self._wc_redo, "Rétablir (Ctrl+Y)")):
+        c = tk.Canvas(left, width=20, height=20, bg=WC_CHROME, highlightthickness=0,
+                      cursor="hand2")
+        c.pack(side="left", padx=(4, 0), pady=7)
+        _wc_draw_word_icon(c, icon, 10, 10, 15, "#555555")
+        c.bind("<Button-1>", lambda e, cmd=command: cmd())
+        try:
+            UI.tooltip(c, tip)
+        except Exception:
+            pass
+    title = tk.StringVar(value=(_wc_doc(self) or {}).get("title", "Document"))
+    self.wc_title_var = title
+    entry = tk.Entry(left, textvariable=title, bg=WC_CHROME, fg="#1F1F1F",
+                     relief="flat", bd=0, font=_f(10, True), width=34,
+                     insertbackground=WC_BLUE)
+    entry.pack(side="left", padx=(10, 4), pady=8)
+    self.wc_title_entry = entry
+    title.trace_add("write", lambda *_: _wc_title_changed(self))
+    self.wc_saved_label = tk.Label(left, text="", bg=WC_CHROME, fg=WC_MUTED,
+                                   font=_f(7))
+    self.wc_saved_label.pack(side="left", padx=2)
+    self.wc_status_badge = tk.Label(left, text="", bg=WC_CHROME, fg=WC_BLUE,
+                                    font=_f(7, True), padx=6)
+    self.wc_status_badge.pack(side="left", padx=2)
+    right = tk.Frame(bar, bg=WC_CHROME)
+    right.pack(side="right", fill="y", padx=(4, 10))
+    avatar = tk.Canvas(right, width=24, height=24, bg=WC_CHROME, highlightthickness=0)
+    avatar.pack(side="right", pady=6)
+    avatar.create_oval(2, 2, 22, 22, fill=WC_BLUE, outline="")
+    avatar.create_text(12, 12, text="A", fill="white", font=_f(7, True))
+    tk.Label(right, text="Administrateur", bg=WC_CHROME, fg=WC_MUTED,
+             font=_f(7)).pack(side="right", padx=(0, 6))
+    auto = tk.BooleanVar(value=bool(self._wc_state.get("autosave", True)))
+    self.wc_autosave_var = auto
+    chk = tk.Checkbutton(right, text="Enreg. auto", variable=auto,
+                         command=lambda: self._wc_state.__setitem__("autosave", auto.get()),
+                         bg=WC_CHROME, fg=WC_MUTED, activebackground=WC_CHROME,
+                         selectcolor=WC_RIBBON, font=_f(7), bd=0,
+                         highlightthickness=0)
+    chk.pack(side="right", padx=(0, 10))
+    search_wrap = tk.Frame(right, bg=WC_RIBBON, highlightbackground=WC_BORDER,
+                           highlightthickness=1)
+    search_wrap.pack(side="right", padx=(0, 12), pady=5)
+    sc = tk.Canvas(search_wrap, width=18, height=18, bg=WC_RIBBON,
+                  highlightthickness=0)
+    sc.pack(side="left", padx=(3, 0))
+    _wc_draw_word_icon(sc, "search", 9, 9, 13, "#777777")
+    self.wc_search_var = tk.StringVar(value=self._wc_state.get("search", ""))
+    se = tk.Entry(search_wrap, textvariable=self.wc_search_var, width=22,
+                  bg=WC_RIBBON, fg=WC_TEXT, relief="flat", bd=0, font=_f(8),
+                  insertbackground=WC_BLUE)
+    se.pack(side="left", padx=(2, 4), pady=3)
+    self.wc_search_entry = se
+    self.wc_search_var.trace_add("write", lambda *_: self._wc_refresh_library())
+
+
+def _wc_word_status(self, parent, doc):
+    status = tk.Frame(parent, bg=WC_BLUE, height=24)
+    status.pack(fill="x")
+    left = tk.Frame(status, bg=WC_BLUE)
+    left.pack(side="left", padx=8)
+    self.wc_status_page = tk.Label(left, text="Page 1 sur 1", bg=WC_BLUE,
+                                   fg="white", font=_f(7))
+    self.wc_status_page.pack(side="left", padx=(0, 14))
+    self.wc_status_words = tk.Label(left, text="0 mot", bg=WC_BLUE,
+                                    fg="white", font=_f(7))
+    self.wc_status_words.pack(side="left", padx=(0, 14))
+    tk.Label(left, text="Français (France)", bg=WC_BLUE, fg="#D7E3F4",
+             font=_f(7)).pack(side="left", padx=(0, 14))
+    tk.Label(left, text="Mode page", bg=WC_BLUE, fg="#D7E3F4",
+             font=_f(7)).pack(side="left")
+    right = tk.Frame(status, bg=WC_BLUE)
+    right.pack(side="right", padx=8)
+    for symbol, tip, command in (("−", "Réduire le zoom", lambda: self._wc_zoom(-0.1)),
+                                 ("+", "Agrandir le zoom", lambda: self._wc_zoom(0.1))):
+        b = tk.Label(right, text=symbol, bg=WC_BLUE, fg="white", font=_f(10, True),
+                     padx=5, cursor="hand2")
+        b.pack(side="right")
+        b.bind("<Button-1>", lambda e, cmd=command: cmd())
+        try:
+            UI.tooltip(b, tip)
+        except Exception:
+            pass
+    self.wc_zoom_label = tk.Label(right, text="100 %", bg=WC_BLUE, fg="white",
+                                  font=_f(7))
+    self.wc_zoom_label.pack(side="right", padx=2)
+    for glyph, tip in (("□", "Mode page"), ("≡", "Mode lecture")):
+        b = tk.Label(right, text=glyph, bg=WC_BLUE, fg="#D7E3F4", font=_f(9),
+                     padx=4, cursor="hand2")
+        b.pack(side="right", padx=(0, 6))
+        try:
+            UI.tooltip(b, tip)
+        except Exception:
+            pass
+    self.wc_stats_label = self.wc_status_words
+
+
+def _wc_draw_ruler(self):
+    canvas = getattr(self, "wc_ruler", None)
+    if canvas is None:
+        return
+    try:
+        width = max(200, canvas.winfo_width())
+    except tk.TclError:
+        return
+    canvas.delete("all")
+    canvas.configure(bg="#FAFAFA")
+    page_w = int(getattr(self, "wc_page_w", 680))
+    page_left = max(8, (width - page_w) // 2)
+    page_right = min(width - 8, page_left + page_w)
+    canvas.create_rectangle(page_left, 0, page_right, 23, fill="#FFFFFF", outline="")
+    canvas.create_line(page_left, 0, page_left, 23, fill="#CFCFCF")
+    canvas.create_line(page_right, 0, page_right, 23, fill="#CFCFCF")
+    step = max(18, page_w / 16.0)
+    x = page_left
+    index = 0
+    while x <= page_right + 1:
+        tall = index % 2 == 0
+        canvas.create_line(x, 17 if tall else 20, x, 23, fill="#8A8A8A")
+        if tall and index // 2 < 10:
+            canvas.create_text(x, 8, text=str(index // 2), fill="#7A7A7A",
+                               font=_f(5))
+        x += step
+        index += 1
+    for offset in (0.0, 1.0):
+        mx = page_left + 24 + offset * max(0, page_w - 48)
+        canvas.create_polygon(mx - 4, 0, mx + 4, 0, mx, 6, fill="#8A8A8A",
+                              outline="")
+    canvas.create_line(page_left, 23, page_left + 24, 23, fill=WC_BLUE, width=2)
+    canvas.create_line(page_right - 24, 23, page_right, 23, fill=WC_BLUE, width=2)
+    self._wc_state["ruler_page_left"] = page_left
+    self._wc_state["ruler_page_right"] = page_right
+
+
+# ---------------------------------------------------------------------------
+# Volet Fichier (Backstage) et galerie de modèles, comme Word
+# ---------------------------------------------------------------------------
+def _wc_open_backstage(self, page="accueil", select=None):
+    state = self._wc_state
+    state["backstage"] = page
+    if select:
+        state["backstage_selected"] = select
+    frame = getattr(self, "wc_backstage", None)
+    if frame is None or not frame.winfo_exists():
+        frame = tk.Frame(self.wc_outer, bg=WC_RIBBON)
+        self.wc_backstage = frame
+    UI.clear(frame)
+    _wc_build_backstage(self, frame, page)
+    frame.place(x=0, y=0, relwidth=1, relheight=1)
+    frame.lift()
+    _wc_ribbon_tabs(self)
+
+
+def _wc_close_backstage(self, _event=None):
+    frame = getattr(self, "wc_backstage", None)
+    self._wc_state["backstage"] = None
+    if frame is not None:
+        try:
+            frame.place_forget()
+        except tk.TclError:
+            pass
+    _wc_ribbon_tabs(self)
+    return "break"
+
+
+def _wc_build_backstage(self, frame, page):
+    state = self._wc_state
+    doc = _wc_doc(self)
+    rail = tk.Frame(frame, bg="#F3F3F3", width=228)
+    rail.pack(side="left", fill="y")
+    rail.pack_propagate(False)
+    head = tk.Frame(rail, bg="#F3F3F3")
+    head.pack(fill="x", padx=16, pady=(18, 10))
+    back = tk.Label(head, text="←", bg="#F3F3F3", fg=WC_BLUE, font=_f(16, True),
+                    cursor="hand2")
+    back.pack(side="left")
+    back.bind("<Button-1>", lambda e: _wc_close_backstage(self))
+    tk.Label(head, text="Fichier", bg="#F3F3F3", fg="#1F1F1F",
+             font=_f(23, True)).pack(side="left", padx=(10, 0))
+    for key, label in (("accueil", "Accueil"), ("nouveau", "Nouveau"),
+                       ("modeles", "Modèles"), ("ouvrir", "Ouvrir"),
+                       ("informations", "Informations"), ("imprimer", "Imprimer"),
+                       ("exporter", "Exporter")):
+        active = key == page or (page == "nouveau" and key == "modeles")
+        b = tk.Label(rail, text=label, bg=WC_BLUE_SOFT if active else "#F3F3F3",
+                     fg=WC_BLUE if active else "#333333",
+                     font=_f(10, active), anchor="w", padx=18, pady=7,
+                     cursor="hand2")
+        b.pack(fill="x")
+        b.bind("<Button-1>", lambda e, k=key: _wc_open_backstage(self, k))
+        _wc_hover(b, b.cget("bg"), WC_BLUE_SOFT)
+    spacer = tk.Frame(rail, bg="#F3F3F3")
+    spacer.pack(fill="both", expand=True)
+    for key, label in (("enregistrer", "Enregistrer"),
+                       ("fermer", "Fermer")):
+        b = tk.Label(rail, text=label, bg="#F3F3F3", fg="#333333",
+                     font=_f(9), anchor="w", padx=18, pady=7, cursor="hand2")
+        b.pack(fill="x", pady=(0, 2))
+        if key == "enregistrer":
+            b.bind("<Button-1>", lambda e: (self._wc_save(), _wc_close_backstage(self)))
+        else:
+            b.bind("<Button-1>", lambda e: _wc_close_backstage(self))
+    tk.Frame(rail, bg="#F3F3F3", height=14).pack()
+    main = tk.Frame(frame, bg=WC_RIBBON)
+    main.pack(side="left", fill="both", expand=True)
+    top = tk.Frame(main, bg=WC_RIBBON)
+    top.pack(fill="x", padx=28, pady=(18, 4))
+    titles = {"accueil": "Bonjour", "nouveau": "Nouveau document",
+              "modeles": "Nouveau document", "ouvrir": "Ouvrir",
+              "informations": "Informations", "imprimer": "Imprimer",
+              "exporter": "Exporter", "enregistrer": "Enregistrer",
+              "fermer": "Fermer"}
+    tk.Label(top, text=titles.get(page, "Fichier"), bg=WC_RIBBON, fg="#1F1F1F",
+             font=_f(20, True)).pack(side="left")
+    close = tk.Label(top, text="✕", bg=WC_RIBBON, fg=WC_MUTED, font=_f(13),
+                     padx=8, cursor="hand2")
+    close.pack(side="right")
+    close.bind("<Button-1>", lambda e: _wc_close_backstage(self))
+    if page in ("accueil",):
+        _wc_backstage_home(self, main, doc)
+    elif page in ("nouveau", "modeles"):
+        _wc_backstage_gallery(self, main)
+    elif page == "ouvrir":
+        _wc_backstage_open(self, main)
+    elif page == "informations":
+        _wc_backstage_info(self, main, doc)
+    elif page == "imprimer":
+        _wc_close_backstage(self)
+        self._wc_preview(doc)
+    elif page == "exporter":
+        _wc_backstage_export(self, main, doc)
+    elif page == "enregistrer":
+        self._wc_save()
+        _wc_close_backstage(self)
+    elif page == "fermer":
+        _wc_close_backstage(self)
+
+
+def _wc_backstage_card(parent, icon, title, sub, command, accent=WC_BLUE):
+    card = tk.Frame(parent, bg=WC_RIBBON, highlightbackground=WC_BORDER,
+                    highlightthickness=1, cursor="hand2")
+    card.pack(side="left", padx=(0, 12), pady=6)
+    card.configure(width=190, height=104)
+    card.pack_propagate(False)
+    c = tk.Canvas(card, width=32, height=32, bg=WC_RIBBON, highlightthickness=0)
+    c.pack(anchor="w", padx=14, pady=(12, 2))
+    _wc_draw_word_icon(c, icon, 16, 16, 26, accent)
+    tk.Label(card, text=title, bg=WC_RIBBON, fg="#1F1F1F", font=_f(9, True),
+             anchor="w").pack(anchor="w", padx=14)
+    tk.Label(card, text=sub, bg=WC_RIBBON, fg=WC_MUTED, font=_f(7),
+             anchor="w", wraplength=160, justify="left").pack(anchor="w", padx=14)
+    for widget in (card, c, *card.winfo_children()):
+        widget.bind("<Button-1>", lambda e: command())
+    _wc_hover(card, WC_RIBBON, WC_BLUE_SOFT)
+
+
+def _wc_backstage_home(self, main, doc):
+    strip = tk.Frame(main, bg=WC_RIBBON)
+    strip.pack(fill="x", padx=28, pady=(8, 4))
+    _wc_backstage_card(strip, "new", "Nouveau", "Créer depuis un modèle",
+                       lambda: _wc_open_backstage(self, "modeles"))
+    _wc_backstage_card(strip, "open", "Ouvrir", "Un document de l'ordinateur",
+                       self._wc_open_from_computer)
+    _wc_backstage_card(strip, "template", "Modèles", "Gérer vos modèles",
+                       lambda: _wc_open_backstage(self, "modeles"))
+    _wc_backstage_card(strip, "save", "Enregistrer", "Enregistrer les modifications",
+                       lambda: (self._wc_save(), _wc_close_backstage(self)))
+    info = tk.Frame(main, bg="#FAFAFA", highlightbackground=WC_BORDER,
+                    highlightthickness=1)
+    info.pack(fill="both", expand=True, padx=28, pady=(10, 20))
+    left = tk.Frame(info, bg="#FAFAFA")
+    left.pack(side="left", fill="both", expand=True, padx=18, pady=16)
+    tk.Label(left, text="Document en cours", bg="#FAFAFA", fg=WC_MUTED,
+             font=_f(7, True)).pack(anchor="w")
+    tk.Label(left, text=(doc or {}).get("title", "Aucun document"), bg="#FAFAFA",
+             fg="#1F1F1F", font=_f(13, True), wraplength=520,
+             justify="left").pack(anchor="w", pady=(2, 8))
+    if doc:
+        stats = wc.stats(doc)
+        tk.Label(left, text="%s · %s · %d mot(s) · %d page(s) estimée(s)" % (
+            wc.KIND_LABELS.get(doc.get("kind"), "Document"),
+            doc.get("status", "Brouillon"), stats["words"], stats["pages"]),
+            bg="#FAFAFA", fg=WC_MUTED, font=_f(8)).pack(anchor="w")
+        tk.Label(left, text="Dernière modification : " + _short_date(
+            doc.get("updated")), bg="#FAFAFA", fg=WC_MUTED,
+            font=_f(8)).pack(anchor="w", pady=(2, 0))
+        if doc.get("kind") == "modele":
+            tk.Label(left, text="Ce document est un modèle : il conserve les "
+                               "champs de fusion.", bg="#FAFAFA", fg=WC_BLUE,
+                     font=_f(8, True)).pack(anchor="w", pady=(10, 0))
+    right = tk.Frame(info, bg="#FAFAFA")
+    right.pack(side="right", padx=18, pady=16)
+    preview = tk.Canvas(right, width=150, height=206, bg="#FAFAFA",
+                        highlightthickness=0)
+    preview.pack()
+    _wc_draw_page_preview(preview, doc)
+
+
+def _wc_backstage_gallery(self, main):
+    state = self._wc_state
+    query = state.get("backstage_query", "")
+    category = state.get("backstage_category", "Tous")
+    custom = wc.model_documents(self.dossier)
+    builtins = [dict(t) for t in wc.TEMPLATES]
+    entries = [("model", d) for d in custom] + [("builtin", t) for t in builtins]
+    if category != "Tous":
+        if category == "Mes modèles":
+            entries = [e for e in entries if e[0] == "model"]
+        else:
+            entries = [e for e in entries
+                       if (e[1].get("template_category") if e[0] == "model"
+                           else e[1].get("category")) == category]
+    if query:
+        text = query.lower()
+        entries = [e for e in entries if text in str(
+            e[1].get("title") if e[0] == "model" else e[1].get("name", "")).lower()
+            or text in str(e[1].get("template_description") if e[0] == "model"
+                           else e[1].get("description", "")).lower()]
+    filters = tk.Frame(main, bg=WC_RIBBON)
+    filters.pack(fill="x", padx=28, pady=(0, 4))
+    for label in ("Tous", "Mes modèles", "Lettres", "Contrats", "Relances",
+                  "Appels d'offres", "Autres"):
+        active = category == label
+        b = tk.Label(filters, text=label, bg=WC_BLUE_SOFT if active else WC_RIBBON,
+                     fg=WC_BLUE if active else WC_MUTED, font=_f(8, active),
+                     padx=9, pady=4, cursor="hand2")
+        b.pack(side="left", padx=(0, 2))
+        b.bind("<Button-1>", lambda e, value=label: _wc_gallery_filter(self, value))
+    search_wrap = tk.Frame(main, bg=WC_RIBBON, highlightbackground=WC_BORDER,
+                           highlightthickness=1)
+    search_wrap.pack(fill="x", padx=28, pady=(2, 6))
+    sc = tk.Canvas(search_wrap, width=18, height=18, bg=WC_RIBBON,
+                  highlightthickness=0)
+    sc.pack(side="left", padx=(4, 0))
+    _wc_draw_word_icon(sc, "search", 9, 9, 13, "#777777")
+    qvar = tk.StringVar(value=query)
+    qe = tk.Entry(search_wrap, textvariable=qvar, bg=WC_RIBBON, fg=WC_TEXT,
+                  relief="flat", bd=0, font=_f(9), insertbackground=WC_BLUE)
+    qe.pack(side="left", fill="x", expand=True, padx=4, pady=5)
+    qe.bind("<Return>", lambda e: _wc_gallery_filter(self, category, qvar.get()))
+    tk.Label(search_wrap, text="Rechercher un modèle", bg=WC_RIBBON,
+             fg="#9A9A9A", font=_f(7)).pack(side="right", padx=6)
+    content = tk.Frame(main, bg=WC_RIBBON)
+    content.pack(fill="both", expand=True, padx=(24, 8), pady=(0, 12))
+    content.grid_columnconfigure(0, weight=1)
+    content.grid_rowconfigure(0, weight=1)
+    holder = UI.ScrollFrame(content, bg=WC_RIBBON, pad=0)
+    holder.grid(row=0, column=0, sticky="nsew")
+    grid = holder.body
+    for col in range(3):
+        grid.grid_columnconfigure(col, weight=1, uniform="models")
+    selected = state.get("backstage_selected") or ""
+    if not selected:
+        default = wc.default_model(self.dossier)
+        selected = "model:" + default.get("id") if default else (
+            "builtin:" + builtins[0]["id"] if builtins else "")
+    cards = []
+    for index, (kind, item) in enumerate(entries):
+        if kind == "model":
+            key = "model:" + item.get("id", "")
+            title = item.get("title", "Modèle")
+            sub = item.get("template_description") or "Modèle personnalisé"
+            accent = item.get("accent") or "#14263D"
+            badge = "★ Par défaut" if item.get("is_default_model") else "Personnalisé"
+        else:
+            key = "builtin:" + item.get("id", "")
+            title = wc._text(item.get("name", "Modèle"))
+            sub = wc._text(item.get("description", ""))
+            accent = item.get("accent") or "#14263D"
+            badge = item.get("category", "Intégré")
+        card = tk.Frame(grid, bg=WC_BLUE_SOFT if key == selected else WC_RIBBON,
+                        highlightbackground=WC_BLUE if key == selected else WC_BORDER,
+                        highlightthickness=1, cursor="hand2")
+        card.grid(row=index // 3, column=index % 3, padx=5, pady=5, sticky="nsew")
+        thumb = tk.Canvas(card, width=96, height=126, bg=card.cget("bg"),
+                          highlightthickness=0)
+        thumb.pack(pady=(8, 3))
+        _wc_draw_page_preview(thumb, None, title=title, accent=accent,
+                              custom=(kind == "model"), small=True)
+        tk.Label(card, text=badge, bg=card.cget("bg"), fg=WC_BLUE if kind == "model"
+                 else WC_MUTED, font=_f(6, True)).pack()
+        tk.Label(card, text=_elide(title, 30), bg=card.cget("bg"), fg="#1F1F1F",
+                 font=_f(8, True), wraplength=150, justify="center").pack(
+            padx=4, pady=(1, 0))
+        tk.Label(card, text=_elide(sub, 44), bg=card.cget("bg"), fg=WC_MUTED,
+                 font=_f(6), wraplength=150, justify="center").pack(padx=4, pady=(0, 6))
+        for widget in (card, thumb, *card.winfo_children()):
+            widget.bind("<Button-1>", lambda e, k=key: _wc_gallery_select(self, k))
+            widget.bind("<Double-1>", lambda e, k=key: _wc_gallery_use(self, k))
+        cards.append(card)
+    if not cards:
+        tk.Label(grid, text="Aucun modèle ne correspond à cette recherche.",
+                 bg=WC_RIBBON, fg=WC_MUTED, font=_f(9)).grid(
+            row=0, column=0, columnspan=3, pady=30)
+    # Panneau de droite : aperçu et actions.
+    side = tk.Frame(content, bg="#FAFAFA", width=250, highlightbackground=WC_BORDER,
+                    highlightthickness=1)
+    side.grid(row=0, column=1, sticky="nse", padx=(10, 0))
+    side.grid_propagate(False)
+    side.configure(width=250)
+    chosen = next((e for e in entries if (
+        "model:" + e[1].get("id", "") if e[0] == "model"
+        else "builtin:" + e[1].get("id", "")) == selected), None)
+    if not chosen and entries:
+        chosen = entries[0]
+        selected = ("model:" + chosen[1].get("id", "") if chosen[0] == "model"
+                    else "builtin:" + chosen[1].get("id", ""))
+        state["backstage_selected"] = selected
+    if chosen:
+        kind, item = chosen
+        title = item.get("title") if kind == "model" else wc._text(item.get("name"))
+        desc = (item.get("template_description") if kind == "model"
+                else wc._text(item.get("description")))
+        accent = item.get("accent") or "#14263D"
+        prev = tk.Canvas(side, width=178, height=244, bg="#FAFAFA",
+                         highlightthickness=0)
+        prev.pack(pady=(14, 4))
+        _wc_draw_page_preview(prev, item if kind == "model" else None,
+                              title=title, accent=accent,
+                              custom=(kind == "model"))
+        tk.Label(side, text=title, bg="#FAFAFA", fg="#1F1F1F", font=_f(10, True),
+                 wraplength=210, justify="left").pack(anchor="w", padx=14)
+        tk.Label(side, text=desc, bg="#FAFAFA", fg=WC_MUTED, font=_f(7),
+                 wraplength=210, justify="left").pack(anchor="w", padx=14, pady=(2, 6))
+        tk.Label(side, text=("Modèle personnalisé" if kind == "model"
+                             else "Modèle intégré · " + str(item.get("category", ""))),
+                 bg="#FAFAFA", fg=WC_BLUE if kind == "model" else WC_MUTED,
+                 font=_f(6, True)).pack(anchor="w", padx=14)
+        use = tk.Label(side, text="Utiliser ce modèle", bg=WC_BLUE, fg="white",
+                       font=_f(8, True), padx=8, pady=7, cursor="hand2")
+        use.pack(fill="x", padx=14, pady=(8, 3))
+        use.bind("<Button-1>", lambda e, k=selected: _wc_gallery_use(self, k))
+        if kind == "model":
+            for label, command in (
+                    ("Modifier le modèle", lambda k=item.get("id"): _wc_edit_model(self, k)),
+                    ("Dupliquer", lambda k=item.get("id"): _wc_duplicate_model(self, k)),
+                    ("Définir par défaut", lambda k=item.get("id"): _wc_default_model(self, k)),
+                    ("Supprimer…", lambda k=item.get("id"): _wc_delete_model(self, k))):
+                b = tk.Label(side, text=label, bg="#FAFAFA", fg=WC_BLUE if label != "Supprimer…" else "#B03A2E",
+                             font=_f(7), anchor="w", padx=4, pady=3, cursor="hand2")
+                b.pack(fill="x", padx=14)
+                b.bind("<Button-1>", lambda e, cmd=command: cmd())
+        else:
+            b = tk.Label(side, text="Modifier une copie", bg="#FAFAFA", fg=WC_BLUE,
+                         font=_f(7), anchor="w", padx=4, pady=3, cursor="hand2")
+            b.pack(fill="x", padx=14)
+            b.bind("<Button-1>", lambda e, k=item.get("id"): _wc_edit_builtin_model(self, k))
+    new = tk.Label(main, text="+  Nouveau modèle", bg=WC_RIBBON, fg=WC_BLUE,
+                   font=_f(8, True), padx=10, pady=5, cursor="hand2",
+                   highlightbackground=WC_BLUE, highlightthickness=1)
+    new.pack(anchor="w", padx=28, pady=(0, 10))
+    new.bind("<Button-1>", lambda e: _wc_new_model_dialog(self))
+    state["backstage_category"] = category
+    state["backstage_query"] = query
+
+
+def _wc_gallery_filter(self, category, query=None):
+    self._wc_state["backstage_category"] = category
+    if query is not None:
+        self._wc_state["backstage_query"] = query
+    _wc_open_backstage(self, "modeles")
+
+
+def _wc_gallery_select(self, key):
+    self._wc_state["backstage_selected"] = key
+    _wc_open_backstage(self, "modeles")
+
+
+def _wc_draw_page_preview(canvas, doc, title="", accent="#14263D", custom=False,
+                          small=False):
+    if doc:
+        title = title or doc.get("title", "Document")
+        accent = doc.get("accent") or accent
+        custom = bool(custom or doc.get("kind") == "modele")
+    canvas.delete("all")
+    try:
+        w = int(canvas.cget("width"))
+        h = int(canvas.cget("height"))
+    except tk.TclError:
+        return
+    margin = 2
+    canvas.create_rectangle(margin, margin, w - margin, h - margin, fill="white",
+                            outline="#CFCFCF")
+    band = max(8, int(h * (0.12 if small else 0.13)))
+    canvas.create_rectangle(margin, margin, w - margin, margin + band,
+                            fill=accent or "#14263D", outline="")
+    canvas.create_text(w / 2, margin + band + h * 0.10,
+                       text=_elide(title or "Modèle", 20 if small else 26),
+                       fill="#333333", font=_f(7 if small else 9, True),
+                       width=w - 12, justify="center")
+    y = margin + band + h * 0.20
+    widths = (0.78, 0.61, 0.84, 0.55, 0.72, 0.67, 0.44, 0.76, 0.58)
+    count = 5 if small else 9
+    for index in range(count):
+        ratio = widths[index % len(widths)]
+        canvas.create_line(w * 0.12, y, w * (0.12 + ratio * 0.76), y,
+                           fill="#B5B5B5", width=1)
+        y += h * (0.075 if small else 0.062)
+        if y > h - 14:
+            break
+    canvas.create_line(w * 0.12, h - 12, w * 0.88, h - 12, fill="#DDDDDD")
+    canvas.create_text(w / 2, h - 7, text="1", fill="#9A9A9A",
+                       font=_f(5))
+    if custom:
+        canvas.create_rectangle(w - 14, h - 14, w - 4, h - 4, fill=WC_BLUE,
+                                outline="")
+
+
+def _wc_gallery_selected_entry(self):
+    key = self._wc_state.get("backstage_selected") or ""
+    if key.startswith("model:"):
+        doc = wc.get(self.dossier, key[6:])
+        return ("model", doc) if doc else (None, None)
+    if key.startswith("builtin:"):
+        return "builtin", wc.TEMPLATE_BY_ID.get(key[8:])
+    return None, None
+
+
+def _wc_gallery_use(self, key):
+    kind = "model" if key.startswith("model:") else "builtin"
+    ident = key.split(":", 1)[1]
+    partner = next((p for p in self.dossier.partners
+                    if p.get("kind") == "customer" and p.get("active_state", 0) == 0),
+                   None)
+    if kind == "model":
+        doc = wc.create_from_model(self.dossier, ident,
+                                   partner_id=(partner or {}).get("id", ""))
+    else:
+        doc = wc.create_from_template(self.dossier, ident,
+                                      partner_id=(partner or {}).get("id", ""),
+                                      resolve_now=True)
+    if not doc:
+        self.toast("Modèle introuvable.", "error")
+        return
+    _wc_close_backstage(self)
+    self._wc_open_doc(doc.get("id"))
+    self.toast("Document créé depuis le modèle.")
+
+
+def _wc_use_model(self, model_id):
+    _wc_gallery_use(self, "model:" + str(model_id))
+
+
+def _wc_new_model(self, title="Nouveau modèle", description="",
+                  category="Mes modèles", default=False):
+    doc = wc.new_model(self.dossier, title=title, description=description,
+                       category=category)
+    if default:
+        wc.set_default_model(self.dossier, doc.get("id"))
+    _wc_close_backstage(self)
+    self._wc_open_doc(doc.get("id"))
+    self.toast("Modèle créé. Rédigez-le puis enregistrez-le.")
+    return doc
+
+
+def _wc_edit_model(self, model_id):
+    if not wc.get(self.dossier, model_id):
+        return
+    _wc_close_backstage(self)
+    self._wc_open_doc(model_id)
+
+
+def _wc_duplicate_model(self, model_id):
+    copy_doc = wc.duplicate(self.dossier, model_id)
+    if not copy_doc:
+        return
+    copy_doc["kind"] = "modele"
+    copy_doc["title"] = str(copy_doc.get("title", "Modèle")).replace(" (copie)", "")
+    copy_doc["is_default_model"] = False
+    wc.save_document(self.dossier, copy_doc["id"], kind="modele",
+                     title=copy_doc["title"], action="Modèle dupliqué")
+    self._wc_state["backstage_selected"] = "model:" + copy_doc["id"]
+    self.toast("Modèle dupliqué.")
+
+
+def _wc_default_model(self, model_id):
+    wc.set_default_model(self.dossier, model_id)
+    self._wc_state["backstage_selected"] = "model:" + model_id
+    _wc_refresh_library(self)
+    if self._wc_state.get("backstage") == "modeles":
+        _wc_open_backstage(self, "modeles")
+    self.toast("Modèle défini par défaut.")
+
+
+def _wc_delete_model(self, model_id):
+    doc = wc.get(self.dossier, model_id)
+    if not doc:
+        return
+    if not messagebox.askyesno("Supprimer le modèle",
+                               "Supprimer le modèle « %s » ? Les documents déjà "
+                               "créés ne sont pas modifiés." % doc.get("title", ""),
+                               parent=self.root):
+        return
+    wc.delete(self.dossier, model_id)
+    self._wc_state["backstage_selected"] = ""
+    _wc_open_backstage(self, "modeles")
+    self.toast("Modèle supprimé.")
+
+
+def _wc_edit_builtin_model(self, template_id):
+    template = wc.TEMPLATE_BY_ID.get(template_id)
+    if not template:
+        return
+    doc = wc.create_from_template(self.dossier, template_id, resolve_now=False,
+                                  kind="modele",
+                                  title="Modèle — " + wc._text(template["name"]))
+    doc["kind"] = "modele"
+    doc["template_category"] = template.get("category", "Mes modèles")
+    doc["template_description"] = template.get("description", "")
+    doc["is_default_model"] = False
+    wc.save_document(self.dossier, doc["id"], kind="modele",
+                     action="Copie de modèle intégré")
+    self._wc_state["backstage_selected"] = "model:" + doc["id"]
+    _wc_close_backstage(self)
+    self._wc_open_doc(doc["id"])
+    self.toast("Copie du modèle intégré créée : personnalisez-la.")
+
+
+def _wc_new_model_dialog(self, doc=None):
+    win = tk.Toplevel(self.root)
+    win.title("Nouveau modèle — Document")
+    win.configure(bg=WC_RIBBON)
+    win.transient(self.root)
+    win.grab_set()
+    top = tk.Frame(win, bg=WC_BLUE, height=56)
+    top.pack(fill="x")
+    tk.Label(top, text="Créer un modèle de document", bg=WC_BLUE, fg="white",
+             font=_f(13, True)).pack(side="left", padx=16, pady=14)
+    body = tk.Frame(win, bg=WC_RIBBON)
+    body.pack(fill="both", expand=True, padx=18, pady=12)
+    name_var = tk.StringVar(value=(doc or {}).get("title", "Nouveau modèle"))
+    cat_var = tk.StringVar(value="Mes modèles")
+    desc_var = tk.StringVar(value="")
+    default_var = tk.BooleanVar(value=False)
+    for label, var in (("Nom du modèle", name_var), ("Catégorie", cat_var),
+                       ("Description", desc_var)):
+        tk.Label(body, text=label, bg=WC_RIBBON, fg=WC_MUTED, font=_f(8, True)).pack(
+            anchor="w", pady=(6, 2))
+        if label == "Catégorie":
+            combo = ttk.Combobox(body, textvariable=var, state="readonly",
+                                 values=["Mes modèles", "Lettres", "Contrats",
+                                         "Relances", "Appels d'offres", "Autres"],
+                                 style="Word.TCombobox", font=_f(9))
+            combo.pack(fill="x")
+        else:
+            tk.Entry(body, textvariable=var, bg="white", fg=WC_TEXT,
+                     relief="solid", bd=1, font=_f(9), insertbackground=WC_BLUE).pack(
+                fill="x", ipady=4)
+    tk.Checkbutton(body, text="Définir comme modèle par défaut", variable=default_var,
+                   bg=WC_RIBBON, fg=WC_TEXT, font=_f(8), activebackground=WC_RIBBON,
+                   selectcolor=WC_RIBBON).pack(anchor="w", pady=(10, 4))
+    note = tk.Label(body, text="Le modèle conserve les champs de fusion : ils seront "
+                               "remplis à la création du document.", bg=WC_RIBBON,
+                    fg=WC_MUTED, font=_f(7), wraplength=380, justify="left")
+    note.pack(anchor="w", pady=(2, 8))
+    foot = tk.Frame(win, bg=WC_RIBBON)
+    foot.pack(fill="x", padx=18, pady=(0, 14))
+    def create():
+        title = name_var.get().strip() or "Nouveau modèle"
+        if doc is not None:
+            result = wc.duplicate(self.dossier, doc.get("id"))
+            if result:
+                result["kind"] = "modele"
+                result["title"] = title
+                result["template_category"] = cat_var.get()
+                result["template_description"] = desc_var.get()
+                # Un document créé depuis un modèle intégré garde les champs
+                # de fusion non résolus : on repart des paragraphes du modèle.
+                source = wc.TEMPLATE_BY_ID.get(doc.get("template_id") or "")
+                if source:
+                    result["paragraphs"] = copy.deepcopy(source["paragraphs"])
+                elif doc.get("model_id"):
+                    source_doc = wc.get(self.dossier, doc.get("model_id"))
+                    if source_doc:
+                        result["paragraphs"] = copy.deepcopy(
+                            source_doc.get("paragraphs") or [])
+                wc.save_document(self.dossier, result["id"], kind="modele",
+                                 title=title, action="Enregistré comme modèle")
+                if default_var.get():
+                    wc.set_default_model(self.dossier, result["id"])
+                win.destroy()
+                self._wc_open_doc(result["id"])
+                self.toast("Modèle enregistré.")
+                return
+        result = wc.new_model(self.dossier, title, desc_var.get(), cat_var.get())
+        if default_var.get():
+            wc.set_default_model(self.dossier, result.get("id"))
+        win.destroy()
+        self._wc_open_doc(result.get("id"))
+        self.toast("Modèle créé.")
+    tk.Button(foot, text="Créer le modèle", command=create, bg=WC_BLUE,
+              fg="white", activebackground=WC_BLUE_DARK, activeforeground="white",
+              relief="flat", font=_f(9, True), padx=14, pady=6).pack(side="right")
+    tk.Button(foot, text="Annuler", command=win.destroy, bg=WC_RIBBON,
+              fg=WC_MUTED, relief="flat", font=_f(9)).pack(side="right", padx=10)
+    win.bind("<Escape>", lambda e: win.destroy())
+    self._center(win, 460, 360)
+    win.after(60, lambda: win.focus_set())
+
+
+def _wc_backstage_open(self, main):
+    holder = UI.ScrollFrame(main, bg=WC_RIBBON, pad=0)
+    holder.pack(fill="both", expand=True, padx=28, pady=(6, 18))
+    docs = [d for d in wc.all_documents(self.dossier) if d.get("status") != "Archivé"]
+    if not docs:
+        tk.Label(holder.body, text="Aucun document enregistré.", bg=WC_RIBBON,
+                 fg=WC_MUTED, font=_f(9)).pack(anchor="w", pady=10)
+        return
+    for doc in docs[:80]:
+        row = tk.Frame(holder.body, bg=WC_RIBBON, highlightbackground=WC_BORDER,
+                       highlightthickness=1, cursor="hand2")
+        row.pack(fill="x", pady=2)
+        icon = tk.Canvas(row, width=26, height=30, bg=WC_RIBBON,
+                        highlightthickness=0)
+        icon.pack(side="left", padx=6)
+        _wc_draw_word_icon(icon, "file", 13, 15, 18, WC_BLUE)
+        box = tk.Frame(row, bg=WC_RIBBON)
+        box.pack(side="left", fill="x", expand=True, pady=4)
+        tk.Label(box, text=doc.get("title", "Document"), bg=WC_RIBBON, fg="#1F1F1F",
+                 font=_f(9, True), anchor="w").pack(anchor="w")
+        tk.Label(box, text="%s · %s" % (wc.KIND_LABELS.get(doc.get("kind"), "Document"),
+                                        _short_date(doc.get("updated"))),
+                 bg=WC_RIBBON, fg=WC_MUTED, font=_f(7), anchor="w").pack(anchor="w")
+        for widget in (row, box, *box.winfo_children(), icon):
+            widget.bind("<Button-1>", lambda e, did=doc.get("id"):
+                        (_wc_close_backstage(self), self._wc_open_doc(did)))
+
+
+def _wc_backstage_info(self, main, doc):
+    box = tk.Frame(main, bg="#FAFAFA", highlightbackground=WC_BORDER,
+                   highlightthickness=1)
+    box.pack(fill="both", expand=True, padx=28, pady=(8, 18))
+    if not doc:
+        tk.Label(box, text="Aucun document ouvert.", bg="#FAFAFA", fg=WC_MUTED,
+                 font=_f(10)).pack(anchor="w", padx=18, pady=18)
+        return
+    stats = wc.stats(doc)
+    rows = [("Nom", doc.get("title", "")),
+            ("Type", wc.KIND_LABELS.get(doc.get("kind"), "Document")),
+            ("Statut", doc.get("status", "Brouillon")),
+            ("Tiers lié", (self.dossier.partner(doc.get("partner_id")) or {}).get("name", "Aucun")),
+            ("Pièce liée", (self.dossier.doc(doc.get("document_id")) or {}).get("number", "Aucune")),
+            ("Créé le", _short_date(doc.get("created"))),
+            ("Modifié le", _short_date(doc.get("updated"))),
+            ("Mots", str(stats["words"])),
+            ("Caractères", str(stats["characters"])),
+            ("Pages estimées", str(stats["pages"])),
+            ("Référence", doc.get("id", ""))]
+    grid = tk.Frame(box, bg="#FAFAFA")
+    grid.pack(fill="both", expand=True, padx=18, pady=16)
+    for index, (label, value) in enumerate(rows):
+        tk.Label(grid, text=label, bg="#FAFAFA", fg=WC_MUTED, font=_f(8, True),
+                 anchor="w", width=18).grid(row=index, column=0, sticky="w", pady=3)
+        tk.Label(grid, text=value, bg="#FAFAFA", fg="#1F1F1F", font=_f(8),
+                 anchor="w", wraplength=440, justify="left").grid(
+            row=index, column=1, sticky="w", pady=3)
+
+
+def _wc_backstage_export(self, main, doc):
+    box = tk.Frame(main, bg=WC_RIBBON)
+    box.pack(fill="both", expand=True, padx=28, pady=(8, 18))
+    tk.Label(box, text="Exporter le document", bg=WC_RIBBON, fg=WC_MUTED,
+             font=_f(8)).pack(anchor="w", pady=(0, 10))
+    for label, command in (("PDF (.pdf)", lambda: self._wc_export_pdf(doc)),
+                           ("Word (.docx)", lambda: self._wc_export_docx(doc)),
+                           ("Page HTML (.html)", lambda: self._wc_export_other(doc, "html")),
+                           ("Texte (.txt)", lambda: self._wc_export_other(doc, "txt"))):
+        b = tk.Label(box, text=label, bg=WC_RIBBON, fg=WC_BLUE, font=_f(10),
+                     anchor="w", padx=4, pady=7, cursor="hand2")
+        b.pack(fill="x")
+        b.bind("<Button-1>", lambda e, cmd=command: (_wc_close_backstage(self), cmd()))
 
 
 def _wc_panels_menu(self):
@@ -248,7 +1385,7 @@ def _wc_toggle_panel(self, name):
 
 
 def _wc_apply_layout(self, width=None):
-    """Adapte les panneaux à la largeur : rien n'est coupé sur petit écran."""
+    """Word : la page d'abord ; les volets ne s'ouvrent que sur demande."""
     body = getattr(self, "wc_body", None)
     library = getattr(self, "wc_library", None)
     assistant = getattr(self, "wc_assistant", None)
@@ -267,12 +1404,10 @@ def _wc_apply_layout(self, width=None):
             library.grid_remove()
             assistant.grid_remove()
             return
-        show_lib = state.get("library")
-        if show_lib is None:
-            show_lib = width >= 900
-        show_assistant = state.get("assistant")
-        if show_assistant is None:
-            show_assistant = width >= 1080
+        show_lib = bool(state.get("library"))
+        show_assistant = bool(state.get("assistant"))
+        if width < 760:
+            show_assistant = False
         if show_lib and not library.winfo_ismapped():
             library.grid()
         elif not show_lib:
@@ -281,6 +1416,7 @@ def _wc_apply_layout(self, width=None):
             assistant.grid()
         elif not show_assistant:
             assistant.grid_remove()
+        self.root.after(30, lambda: _wc_draw_ruler(self))
     except tk.TclError:
         return
 
@@ -292,50 +1428,151 @@ def _wc_build_library(self, card):
     clear = UI.clear
     clear(card)
     state = self._wc_state
-    top = tk.Frame(card, bg=UI.CARD)
-    top.pack(fill="x", padx=11, pady=(10, 4))
-    tk.Label(top, text="Bibliothèque", bg=UI.CARD, fg=UI.TEXT,
+    if state.get("plan"):
+        _wc_build_plan(self, card)
+        return
+    top = tk.Frame(card, bg=WC_RIBBON)
+    top.pack(fill="x", padx=12, pady=(10, 6))
+    tk.Label(top, text="Navigation", bg=WC_RIBBON, fg=WC_TEXT,
              font=_f(11, True)).pack(side="left")
-    count = len([d for d in wc.all_documents(self.dossier) if d.get("status") != "Archivé"])
-    UI.badge(top, str(count), UI.BLUE, size=7).pack(side="right")
-    search = tk.Frame(card, bg=UI.CARD)
-    search.pack(fill="x", padx=10, pady=(2, 5))
+    close = tk.Label(top, text="✕", bg=WC_RIBBON, fg=WC_MUTED, font=_f(9),
+                     cursor="hand2", padx=4)
+    close.pack(side="right")
+    close.bind("<Button-1>", lambda e=None: _wc_toggle_panel(self, "library"))
+    search = tk.Frame(card, bg=WC_RIBBON, highlightbackground=WC_BORDER,
+                      highlightthickness=1)
+    search.pack(fill="x", padx=11, pady=(0, 7))
+    sc = tk.Canvas(search, width=18, height=18, bg=WC_RIBBON, highlightthickness=0)
+    sc.pack(side="left", padx=(4, 0))
+    _wc_draw_word_icon(sc, "search", 9, 9, 13, "#777777")
     self.wc_search_var = tk.StringVar(value=state.get("search", ""))
-    entry = ttk.Entry(search, textvariable=self.wc_search_var, font=_f(8))
-    entry.pack(fill="x")
+    entry = tk.Entry(search, textvariable=self.wc_search_var, font=_f(8),
+                     bg=WC_RIBBON, fg=WC_TEXT, relief="flat", bd=0,
+                     insertbackground=WC_BLUE)
+    entry.pack(side="left", fill="x", expand=True, padx=(2, 4), pady=4)
     self.wc_search_entry = entry
     self.wc_search_var.trace_add("write", lambda *_: self._wc_refresh_library())
-    tabs = tk.Frame(card, bg=UI.CARD)
-    tabs.pack(fill="x", padx=9, pady=(0, 4))
+    tabs = tk.Frame(card, bg="#F7F7F7", highlightbackground=WC_BORDER,
+                    highlightthickness=1)
+    tabs.pack(fill="x", padx=11, pady=(0, 7))
     self.wc_lib_tabs = {}
     for key, label in (("documents", "Documents"), ("templates", "Modèles"),
-                       ("tenders", "Appels d'offres"), ("archived", "Archivés")):
-        active = state.get("libtab") == key
-        b = tk.Label(tabs, text=label, bg=UI.ORANGE_SOFT if active else UI.CARD,
-                     fg=UI.ORANGE_DARK if active else UI.MUTED,
-                     font=_f(8, active), padx=7, pady=3, cursor="hand2")
-        b.pack(side="left", padx=(0, 2))
-        b.bind("<Button-1>", lambda e, k=key: self._wc_set_libtab(k))
+                       ("archived", "Archivés")):
+        active = (state.get("libtab") or "documents") == key
+        b = tk.Label(tabs, text=label, bg=WC_RIBBON if active else "#F7F7F7",
+                     fg=WC_BLUE if active else WC_MUTED,
+                     font=_f(7, active), padx=8, pady=4, cursor="hand2")
+        b.pack(side="left")
+        b.bind("<Button-1>", lambda e=None, k=key: self._wc_set_libtab(k))
         self.wc_lib_tabs[key] = b
-    self.wc_list_holder = UI.ScrollFrame(card, bg=UI.CARD, pad=0)
-    self.wc_list_holder.pack(fill="both", expand=True, padx=3, pady=(0, 3))
+    tip = tk.Label(card, text="RECHERCHER DANS LE DOCUMENT", bg=WC_RIBBON,
+                   fg="#9A9A9A", font=_f(6), anchor="w")
+    tip.pack(fill="x", padx=12, pady=(0, 2))
+    self.wc_list_holder = UI.ScrollFrame(card, bg=WC_RIBBON, pad=0)
+    self.wc_list_holder.pack(fill="both", expand=True, padx=4, pady=(0, 3))
     self.wc_doc_rows = []
     _wc_refresh_library(self)
-    bottom = tk.Frame(card, bg=UI.CARD)
-    bottom.pack(fill="x", padx=9, pady=(2, 9))
-    ttk.Button(bottom, text="Nouveau", style="Accent.TButton",
-               command=self._wc_new_dialog).pack(side="left", fill="x", expand=True, padx=(0, 3))
-    ttk.Button(bottom, text="Ouvrir", style="Ghost.TButton",
-               command=self._wc_open_from_computer).pack(side="left")
+    bottom = tk.Frame(card, bg=WC_RIBBON)
+    bottom.pack(fill="x", padx=10, pady=(2, 9))
+    nb = tk.Label(bottom, text="Nouveau document", bg=WC_BLUE, fg="white",
+                  font=_f(8, True), padx=8, pady=6, cursor="hand2")
+    nb.pack(fill="x", pady=(0, 4))
+    nb.bind("<Button-1>", lambda e=None: self._wc_new_dialog())
+    mb = tk.Label(bottom, text="Galerie de modèles", bg=WC_RIBBON, fg=WC_BLUE,
+                  font=_f(8), padx=8, pady=4, cursor="hand2",
+                  highlightbackground=WC_BORDER, highlightthickness=1)
+    mb.pack(fill="x")
+    mb.bind("<Button-1>", lambda e=None: self._wc_open_backstage("modeles"))
+
+
+def _wc_build_plan(self, card):
+    """Volet de navigation : le plan du document, comme dans WordCraft."""
+    state = self._wc_state
+    top = tk.Frame(card, bg=WC_RIBBON)
+    top.pack(fill="x", padx=12, pady=(10, 6))
+    tk.Label(top, text="Plan du document", bg=WC_RIBBON, fg=WC_TEXT,
+             font=_f(10, True)).pack(side="left")
+    close = tk.Label(top, text="✕", bg=WC_RIBBON, fg=WC_MUTED, font=_f(9),
+                     cursor="hand2", padx=4)
+    close.pack(side="right")
+    close.bind("<Button-1>", lambda e=None: _wc_toggle_panel(self, "library"))
+    tabs = tk.Frame(card, bg="#F7F7F7", highlightbackground=WC_BORDER,
+                    highlightthickness=1)
+    tabs.pack(fill="x", padx=11, pady=(0, 7))
+    lbl = tk.Label(tabs, text="← Documents", bg="#F7F7F7", fg=WC_BLUE,
+                   font=_f(7, True), padx=8, pady=4, cursor="hand2")
+    lbl.pack(side="left")
+    lbl.bind("<Button-1>", lambda e=None: _wc_toggle_plan(self))
+    doc = _wc_doc(self)
+    outline = [p for p in ((doc or {}).get("paragraphs") or [])
+               if p.get("style") in ("title", "h1", "h2", "h3")
+               and wc.paragraph_text(p).strip()]
+    tk.Label(card, text="TITRES DU DOCUMENT", bg=WC_RIBBON, fg="#9A9A9A",
+             font=_f(6), anchor="w").pack(fill="x", padx=12, pady=(0, 2))
+    holder = UI.ScrollFrame(card, bg=WC_RIBBON, pad=0)
+    holder.pack(fill="both", expand=True, padx=4, pady=(0, 3))
+    if not doc or not outline:
+        box = tk.Frame(holder.body, bg=WC_RIBBON)
+        box.pack(fill="x", padx=10, pady=12)
+        tk.Label(box, text="Aucun titre", bg=WC_RIBBON, fg=WC_TEXT,
+                 font=_f(8, True)).pack(anchor="w")
+        tk.Label(box, text=("Appliquez le style Titre 1 ou Titre 2 à une "
+                            "ligne pour la retrouver ici."),
+                 bg=WC_RIBBON, fg=WC_MUTED, font=_f(7), wraplength=190,
+                 justify="left").pack(anchor="w", pady=(2, 0))
+        return
+    for index, paragraph in enumerate(outline):
+        style = paragraph.get("style")
+        indent = {"title": 0, "h1": 0, "h2": 12, "h3": 24}.get(style, 0)
+        size = 8 if style in ("title", "h1") else 7
+        row = tk.Frame(holder.body, bg=WC_RIBBON, cursor="hand2")
+        row.pack(fill="x", padx=(6, 4), pady=1)
+        mark = {"title": "T", "h1": "1", "h2": "2", "h3": "3"}.get(style, "•")
+        tk.Label(row, text=mark, bg=WC_RIBBON, fg=WC_BLUE, font=_f(7, True),
+                 width=2).pack(side="left")
+        label = tk.Label(row, text=_elide(wc.paragraph_text(paragraph), 28),
+                         bg=WC_RIBBON, fg=WC_TEXT, font=_f(size, False),
+                         anchor="w")
+        label.pack(side="left", fill="x", expand=True, padx=(indent, 0))
+        for widget in (row, label):
+            widget.bind("<Button-1>",
+                        lambda e, i=index: _wc_goto_outline(self, i))
+        _wc_hover(row, WC_RIBBON, WC_HOVER)
+
+
+def _wc_toggle_plan(self):
+    state = self._wc_state
+    state["plan"] = not bool(state.get("plan"))
+    state["library"] = True
+    try:
+        _wc_build_library(self, self.wc_library)
+        _wc_apply_layout(self)
+    except tk.TclError:
+        pass
+
+
+def _wc_goto_outline(self, index):
+    if not hasattr(self, "wc_text"):
+        return
+    positions = []
+    for line in range(1, int(self.wc_text.index("end-1c").split(".")[0]) + 1):
+        tags = self.wc_text.tag_names("%d.0" % line)
+        if any(tag in ("title", "h1", "h2", "h3") for tag in tags):
+            positions.append("%d.0" % line)
+    if positions:
+        target = positions[min(index, len(positions) - 1)]
+        self.wc_text.see(target)
+        self.wc_text.mark_set("insert", target)
+        self.wc_text.focus_set()
 
 
 def _wc_set_libtab(self, key):
     self._wc_state["libtab"] = key
     for name, widget in (getattr(self, "wc_lib_tabs", {}) or {}).items():
         active = name == key
-        widget.configure(bg=UI.ORANGE_SOFT if active else UI.CARD,
-                         fg=UI.ORANGE_DARK if active else UI.MUTED,
-                         font=_f(8, active))
+        widget.configure(bg=WC_RIBBON if active else "#F7F7F7",
+                         fg=WC_BLUE if active else WC_MUTED,
+                         font=_f(7, active))
     _wc_refresh_library(self)
 
 
@@ -350,6 +1587,8 @@ def _wc_filtered_docs(self):
         docs = [d for d in docs if d.get("status") != "Archivé"]
         if tab == "templates":
             docs = [d for d in docs if d.get("kind") == "modele"]
+        elif tab == "documents":
+            docs = [d for d in docs if d.get("kind") != "modele"]
     if query:
         def match(doc):
             partner = self.dossier.partner(doc.get("partner_id")) or {}
@@ -359,6 +1598,28 @@ def _wc_filtered_docs(self):
             return query in haystack.lower()
         docs = [d for d in docs if match(d)]
     return docs
+
+
+def _wc_template_thumb(canvas, accent="#14263D", custom=False):
+    """Miniature A4 d'un modèle, dessinée (aucune image externe)."""
+    canvas.delete("all")
+    w = int(canvas.cget("width"))
+    h = int(canvas.cget("height"))
+    canvas.create_rectangle(1, 1, w - 1, h - 1, fill="#FFFFFF",
+                            outline="#D5D5D5")
+    canvas.create_rectangle(1, 1, w - 1, max(7, int(h * 0.14)),
+                            fill=accent or "#14263D", outline="")
+    canvas.create_text(w / 2, h * 0.30, text="Aa", fill="#444444",
+                       font=_f(max(8, int(h * 0.19)), True))
+    for index, width_ratio in enumerate((0.78, 0.62, 0.86, 0.55, 0.74, 0.48)):
+        y = h * (0.47 + index * 0.075)
+        if y > h - 8:
+            break
+        canvas.create_line(w * 0.14, y, w * (0.14 + width_ratio * 0.72), y,
+                           fill="#A9A9A9", width=1)
+    if custom:
+        canvas.create_rectangle(w - 12, h - 12, w - 2, h - 2,
+                                fill=WC_BLUE, outline="")
 
 
 def _wc_refresh_library(self):
@@ -375,72 +1636,106 @@ def _wc_refresh_library(self):
         _wc_tender_library(self)
         return
     if state.get("libtab") == "templates":
-        builtins = [t for t in wc.TEMPLATES if t["kind"] == "modele"] + [
-            t for t in wc.TEMPLATES if t["kind"] != "modele"]
-        for template in builtins:
-            row = tk.Frame(holder.body, bg=UI.CARD, cursor="hand2")
-            row.pack(fill="x", padx=3, pady=1)
-            icon = tk.Canvas(row, width=23, height=30, bg=UI.CARD, highlightthickness=0)
-            icon.pack(side="left", padx=(2, 3))
-            UI.draw_icon(icon, "pencil", 11, 15, 13, UI.ORANGE_DARK)
-            box = tk.Frame(row, bg=UI.CARD)
+        call = tk.Frame(holder.body, bg=WC_BLUE_SOFT, cursor="hand2")
+        call.pack(fill="x", padx=5, pady=(3, 6))
+        tk.Label(call, text="Galerie de modèles", bg=WC_BLUE_SOFT, fg=WC_BLUE,
+                 font=_f(8, True), anchor="w").pack(fill="x", padx=8, pady=(6, 0))
+        tk.Label(call, text="Choisir, modifier ou créer un modèle",
+                 bg=WC_BLUE_SOFT, fg=WC_MUTED, font=_f(6), anchor="w").pack(
+            fill="x", padx=8, pady=(0, 6))
+        for widget in (call, *call.winfo_children()):
+            widget.bind("<Button-1>", lambda e=None: self._wc_open_backstage("modeles"))
+        models = wc.model_documents(self.dossier)
+        if models:
+            tk.Label(holder.body, text="MES MODÈLES", bg=WC_RIBBON, fg="#8A8A8A",
+                     font=_f(6, True), anchor="w").pack(fill="x", padx=9, pady=(2, 1))
+        for doc in models:
+            row = tk.Frame(holder.body, bg=WC_RIBBON, cursor="hand2")
+            row.pack(fill="x", padx=4, pady=1)
+            thumb = tk.Canvas(row, width=30, height=42, bg=WC_RIBBON,
+                              highlightthickness=0)
+            thumb.pack(side="left", padx=(2, 5), pady=3)
+            _wc_template_thumb(thumb, doc.get("accent"), custom=True)
+            box = tk.Frame(row, bg=WC_RIBBON)
             box.pack(side="left", fill="x", expand=True, pady=3)
-            tk.Label(box, text=wc._text(template["name"]), bg=UI.CARD, fg=UI.TEXT,
-                     font=_f(8, True), anchor="w").pack(anchor="w")
-            tk.Label(box, text="%s · %s" % (template["category"], template["description"]),
-                     bg=UI.CARD, fg=UI.MUTED, font=_f(7), anchor="w",
-                     wraplength=170, justify="left").pack(anchor="w")
-            for widget in (row, box, *box.winfo_children()):
-                widget.bind("<Button-1>", lambda e, tid=template["id"]: self._wc_new_dialog(tid))
+            tk.Label(box, text=_elide(doc.get("title", "Modèle"), 26), bg=WC_RIBBON,
+                     fg=WC_TEXT, font=_f(8, True), anchor="w").pack(anchor="w")
+            meta = "★ Modèle par défaut" if doc.get("is_default_model") else "Modèle personnalisé"
+            tk.Label(box, text=meta, bg=WC_RIBBON, fg=WC_BLUE if doc.get(
+                "is_default_model") else WC_MUTED, font=_f(6), anchor="w").pack(anchor="w")
+            for widget in (row, box, *box.winfo_children(), thumb):
+                widget.bind("<Button-1>", lambda e=None, did=doc.get("id"): self._wc_open_doc(did))
+                widget.bind("<Double-1>", lambda e=None, did=doc.get("id"): self._wc_use_model(did))
             self.wc_doc_rows.append(row)
-        if not builtins and not docs:
-            _wc_library_empty(self, "Aucun modèle.")
-    if not docs and state.get("libtab") != "templates":
+        tk.Label(holder.body, text="MODÈLES INTÉGRÉS", bg=WC_RIBBON, fg="#8A8A8A",
+                 font=_f(6, True), anchor="w").pack(fill="x", padx=9, pady=(7, 1))
+        for template in wc.TEMPLATES[:7]:
+            row = tk.Frame(holder.body, bg=WC_RIBBON, cursor="hand2")
+            row.pack(fill="x", padx=4, pady=1)
+            thumb = tk.Canvas(row, width=30, height=42, bg=WC_RIBBON,
+                              highlightthickness=0)
+            thumb.pack(side="left", padx=(2, 5), pady=3)
+            _wc_template_thumb(thumb, template.get("accent"))
+            box = tk.Frame(row, bg=WC_RIBBON)
+            box.pack(side="left", fill="x", expand=True, pady=3)
+            tk.Label(box, text=_elide(wc._text(template["name"]), 26), bg=WC_RIBBON,
+                     fg=WC_TEXT, font=_f(8, True), anchor="w").pack(anchor="w")
+            tk.Label(box, text=template.get("category", ""), bg=WC_RIBBON,
+                     fg=WC_MUTED, font=_f(6), anchor="w").pack(anchor="w")
+            for widget in (row, box, *box.winfo_children(), thumb):
+                widget.bind("<Button-1>", lambda e, tid=template["id"]:
+                            self._wc_new_dialog(tid))
+            self.wc_doc_rows.append(row)
+        return
+    if not docs:
         _wc_library_empty(self, ("Aucun document archivé." if state.get("libtab") == "archived"
                                  else "Aucun document.\nCréez le premier depuis un modèle."))
         return
     for doc in docs:
         active = doc.get("id") == current
-        bg = UI.ORANGE_SOFT if active else UI.CARD
-        row = tk.Frame(holder.body, bg=bg, cursor="hand2",
-                       highlightbackground=UI.BORDER, highlightthickness=1)
-        row.pack(fill="x", padx=2, pady=1)
-        icon = tk.Canvas(row, width=23, height=38, bg=bg, highlightthickness=0)
-        icon.pack(side="left", padx=(2, 2))
-        UI.draw_icon(icon, "pencil", 11, 19, 13,
-                     UI.ORANGE_DARK if active else "#5C7187")
+        bg = WC_BLUE_SOFT if active else WC_RIBBON
+        row = tk.Frame(holder.body, bg=bg, cursor="hand2")
+        row.pack(fill="x", padx=3, pady=1)
+        marker = tk.Frame(row, bg=WC_BLUE if active else bg, width=3)
+        marker.pack(side="left", fill="y")
+        icon = tk.Canvas(row, width=26, height=36, bg=bg, highlightthickness=0)
+        icon.pack(side="left", padx=(5, 3), pady=3)
+        _wc_draw_word_icon(icon, "file", 13, 18, 18,
+                           WC_BLUE if active else "#7A7A7A")
         box = tk.Frame(row, bg=bg)
         box.pack(side="left", fill="x", expand=True, pady=3)
-        tk.Label(box, text=_elide(doc.get("title", "Document"), 34), bg=bg,
-                 fg=UI.ORANGE_DARK if active else UI.TEXT, font=_f(8, True),
+        tk.Label(box, text=_elide(doc.get("title", "Document"), 30), bg=bg,
+                 fg=WC_BLUE if active else WC_TEXT, font=_f(8, True),
                  anchor="w").pack(anchor="w")
         partner = self.dossier.partner(doc.get("partner_id")) or {}
         meta = "%s · %s" % (wc.KIND_LABELS.get(doc.get("kind"), "Document"),
                             _short_date(doc.get("updated")))
         if partner.get("name"):
-            meta += " · " + _elide(partner.get("name"), 15)
-        tk.Label(box, text=meta, bg=bg, fg=UI.MUTED, font=_f(7),
+            meta += " · " + _elide(partner.get("name"), 14)
+        tk.Label(box, text=meta, bg=bg, fg=WC_MUTED, font=_f(6),
                  anchor="w").pack(anchor="w")
-        dot = tk.Canvas(row, width=11, height=38, bg=bg, highlightthickness=0)
-        dot.pack(side="right", padx=(0, 5))
+        dot = tk.Canvas(row, width=10, height=36, bg=bg, highlightthickness=0)
+        dot.pack(side="right", padx=(0, 4))
         colour = (UI.GREEN if doc.get("status") == "Finalisé" else
-                  (UI.MUTED if doc.get("status") == "Archivé" else UI.ORANGE))
-        dot.create_oval(3, 17, 8, 22, fill=colour, outline="")
-        for widget in (row, box, *box.winfo_children(), icon, dot):
-            widget.bind("<Button-1>", lambda e, did=doc.get("id"): self._wc_open_doc(did))
-            widget.bind("<Button-3>", lambda e, did=doc.get("id"): self._wc_context_menu(e, did))
+                  (WC_MUTED if doc.get("status") == "Archivé" else "#E0A030"))
+        dot.create_oval(3, 16, 8, 21, fill=colour, outline="")
+        for widget in (row, box, *box.winfo_children(), icon, dot, marker):
+            widget.bind("<Button-1>", lambda e=None, did=doc.get("id"): self._wc_open_doc(did))
+            widget.bind("<Button-3>", lambda e=None, did=doc.get("id"): self._wc_context_menu(e, did))
         self.wc_doc_rows.append(row)
 
 
 def _wc_library_empty(self, text):
-    box = tk.Frame(self.wc_list_holder.body, bg=UI.CARD)
+    box = tk.Frame(self.wc_list_holder.body, bg=WC_RIBBON)
     box.pack(fill="both", expand=True, padx=14, pady=24)
-    tk.Label(box, text="Aucun document", bg=UI.CARD, fg=UI.TEXT,
+    tk.Label(box, text="Aucun document", bg=WC_RIBBON, fg=WC_TEXT,
              font=_f(9, True)).pack(anchor="w")
-    tk.Label(box, text=text, bg=UI.CARD, fg=UI.MUTED, font=_f(8),
+    tk.Label(box, text=text, bg=WC_RIBBON, fg=WC_MUTED, font=_f(8),
              wraplength=190, justify="left").pack(anchor="w", pady=(3, 8))
-    ttk.Button(box, text="Créer depuis un modèle", style="Ghost.TButton",
-               command=self._wc_new_dialog).pack(anchor="w")
+    b = tk.Label(box, text="Créer depuis un modèle", bg=WC_BLUE, fg="white",
+                 font=_f(8, True), padx=8, pady=5, cursor="hand2")
+    b.pack(anchor="w")
+    b.bind("<Button-1>", lambda e: self._wc_open_backstage("modeles"))
 
 
 def _wc_context_menu(self, event, doc_id):
@@ -480,68 +1775,86 @@ def _wc_open_doc(self, doc_id):
 # éditeur
 # ---------------------------------------------------------------------------
 def _wc_build_editor(self, card, doc):
-    clear = UI.clear
-    clear(card)
+    """Page A4 centrée, comme la zone de travail de Word."""
     state = self._wc_state
-    ribbon = tk.Frame(card, bg=UI.CARD)
-    ribbon.pack(fill="x")
-    self.wc_ribbon = ribbon
-    tabs_row = UI.ScrollRow(ribbon, bg=UI.CARD, height=34)
-    tabs_row.pack(fill="x", padx=5, pady=(3, 0))
-    self.wc_ribbon_tabs = tabs_row.body
-    body = UI.ScrollRow(ribbon, bg=UI.CARD, height=90)
-    body.pack(fill="x", padx=5, pady=(0, 3))
-    self.wc_ribbon_holder = body
-    self.wc_ribbon_body = body.body
-    _wc_ribbon_tabs(self)
-    _wc_ribbon_body(self)
-    bar = tk.Frame(card, bg=UI.CARD_ALT)
-    bar.pack(fill="x", padx=8, pady=(0, 3))
-    self.wc_title_var = tk.StringVar(value=doc.get("title", "Nouveau document") if doc else "")
-    title_entry = tk.Entry(bar, textvariable=self.wc_title_var, bg=UI.CARD_ALT,
-                           fg=UI.TEXT, relief="flat", font=_f(13, True),
-                           insertbackground=UI.TEXT)
-    title_entry.pack(side="left", fill="x", expand=True, padx=(5, 6), pady=5)
-    self.wc_title_entry = title_entry
-    self.wc_title_var.trace_add("write", lambda *_: _wc_title_changed(self))
-    self.wc_status_badge = tk.Label(bar, text="", bg=UI.CARD_ALT, fg=UI.MUTED,
-                                    font=_f(8, True), padx=6)
-    self.wc_status_badge.pack(side="right", padx=3)
-    self.wc_saved_label = tk.Label(bar, text="", bg=UI.CARD_ALT, fg=UI.MUTED,
-                                   font=_f(7), padx=6)
-    self.wc_saved_label.pack(side="right")
-    # Le pied est réservé avant la page : sur une petite fenêtre, les gestes
-    # d'enregistrement ne sont jamais repoussés hors de l'écran.
-    footer_host = tk.Frame(card, bg=UI.CARD)
-    footer_host.pack(fill="x", side="bottom")
-    self.wc_footer_host = footer_host
+    if doc and doc.get("kind") == "modele":
+        bar = tk.Frame(card, bg="#FFF4D6", highlightbackground="#E8D18A",
+                       highlightthickness=1)
+        bar.pack(fill="x")
+        tk.Label(bar, text="MODÈLE", bg="#FFF4D6", fg="#8A6500",
+                 font=_f(7, True)).pack(side="left", padx=(10, 8), pady=4)
+        tk.Label(bar, text="Ce document sert de modèle : les champs de fusion "
+                           "seront remplis lors de la création.",
+                 bg="#FFF4D6", fg="#6B5200", font=_f(7)).pack(side="left")
+        for label, command in (
+                ("Galerie", lambda: self._wc_open_backstage("modeles")),
+                ("Utiliser ce modèle", lambda: self._wc_use_model(doc.get("id"))),
+                ("Définir par défaut", lambda: _wc_default_model(self, doc.get("id")))):
+            b = tk.Label(bar, text=label, bg="#FFF4D6", fg=WC_BLUE,
+                         font=_f(7, True) if label != "Galerie" else _f(7),
+                         padx=6, cursor="hand2")
+            b.pack(side="right", padx=4)
+            b.bind("<Button-1>", lambda e, cmd=command: cmd())
+    page_host = tk.Frame(card, bg=WC_CANVAS)
+    page_host.pack(fill="both", expand=True)
+    canvas = tk.Canvas(page_host, bg=WC_CANVAS, highlightthickness=0)
+    scroll = ttk.Scrollbar(page_host, orient="vertical", command=canvas.yview)
+    scroll.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+    canvas.configure(yscrollcommand=scroll.set)
+    self.wc_page_canvas = canvas
+    host = tk.Frame(canvas, bg=WC_CANVAS)
+    window = canvas.create_window((0, 0), window=host, anchor="nw")
+    self.wc_page_host = host
+    self.wc_page_window = window
+
+    def sync(_event=None):
+        try:
+            canvas.itemconfigure(window, width=canvas.winfo_width())
+            host.update_idletasks()
+            canvas.configure(scrollregion=canvas.bbox("all"))
+        except tk.TclError:
+            pass
+
+    canvas.bind("<Configure>", sync)
+    host.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
     if not doc:
-        _wc_empty_editor(self, card)
+        _wc_empty_editor(self, host)
         return
     _wc_paper(self, doc)
-    page_wrap = tk.Frame(card, bg="#E8ECF1")
-    page_wrap.pack(fill="both", expand=True, padx=7, pady=(2, 4))
-    sheet_shadow = tk.Frame(page_wrap, bg="#D2DAE4")
-    sheet_shadow.pack(fill="both", expand=True, padx=13, pady=7)
-    sheet = tk.Frame(sheet_shadow, bg=UI.WHITE)
-    sheet.pack(fill="both", expand=True, padx=(0, 3), pady=(0, 3))
+    zoom = float(state.get("zoom") or 1.0)
+    page_w = int(round(680 * zoom))
+    page_h = int(round(page_w * 297 / 210))
+    self.wc_page_w, self.wc_page_h = page_w, page_h
+    holder = tk.Frame(host, bg=WC_CANVAS, width=page_w + 18, height=page_h + 18)
+    holder.pack(pady=18)
+    holder.pack_propagate(False)
+    self.wc_page_holder = holder
+    shadow = tk.Frame(holder, bg="#C7C7C7")
+    shadow.place(x=7, y=7, width=page_w, height=page_h)
+    self.wc_page_shadow = shadow
+    sheet = tk.Frame(holder, bg=WC_PAGE, highlightbackground="#C9C9C9",
+                     highlightthickness=1)
+    sheet.place(x=0, y=0, width=page_w, height=page_h)
+    sheet.pack_propagate(False)
     self.wc_sheet = sheet
     paper = doc.get("paper") or {}
     accent = doc.get("accent") or "#14263D"
     band = str(paper.get("header_style") or "band") == "band"
-    head_bg = accent if band else UI.WHITE
-    head_fg = UI.WHITE if band else "#6F7F91"
-    title_fg = "#E8EEF5" if band else "#40536A"
-    head = tk.Frame(sheet, bg=head_bg)
-    head.pack(fill="x", padx=(10 if band else 34),
-              pady=(6 if band else 12, 3))
+    head_bg = accent if band else WC_PAGE
+    head_fg = "#FFFFFF" if band else "#6F7F91"
+    title_fg = "#F2F2F2" if band else "#40536A"
+    head = tk.Frame(sheet, bg=head_bg, height=54)
+    head.pack(fill="x", padx=(10 if band else 30), pady=(6 if band else 10, 0))
+    head.pack_propagate(False)
+    self.wc_page_header = head
     logo_path = str(paper.get("logo_path")
                     or ((self.dossier.settings or {}).get("company") or {}).get(
                         "logo_path") or "")
     if band and paper.get("show_logo", True) and logo_path and os.path.isfile(logo_path):
         try:
             image = tk.PhotoImage(file=logo_path)
-            factor = max(1, int(image.height() / 28)) if image.height() > 28 else 1
+            factor = max(1, int(image.height() / 24)) if image.height() > 24 else 1
             if factor > 1:
                 image = image.subsample(factor, factor)
             self._wc_brand_logo = image
@@ -549,85 +1862,60 @@ def _wc_build_editor(self, card, doc):
         except Exception:
             pass
     self.wc_page_header_left = tk.Label(head, text="", bg=head_bg, fg=head_fg,
-                                        font=_f(8 if band else 7, band), anchor="w")
+                                        font=_f(7, band), anchor="w")
     self.wc_page_header_left.pack(side="left", fill="x", expand=True)
     self.wc_page_header_right = tk.Label(head, text="", bg=head_bg, fg=title_fg,
-                                         font=_f(7, True), anchor="e")
+                                         font=_f(6, True), anchor="e")
     self.wc_page_header_right.pack(side="right")
-    tk.Frame(sheet, bg=(accent if band else "#DCE3EB"), height=1).pack(
-        fill="x", padx=(0 if band else 34), pady=(1, 1))
-    text_wrap = tk.Frame(sheet, bg=UI.WHITE)
-    text_wrap.pack(fill="both", expand=True, padx=12, pady=(1, 2))
-    scroll = ttk.Scrollbar(text_wrap, orient="vertical")
-    scroll.pack(side="right", fill="y")
-    self.wc_text = tk.Text(text_wrap, wrap="word", undo=True, maxundo=200,
-                           bg=UI.WHITE, fg=UI.TEXT, relief="flat", bd=0,
-                           padx=22, pady=4, insertwidth=1,
-                           selectbackground="#CFE0F7", selectforeground=UI.TEXT,
-                           font=(state.get("font"), 10), spacing1=1, spacing3=2,
-                           yscrollcommand=scroll.set)
-    self.wc_text.pack(side="left", fill="both", expand=True)
-    scroll.configure(command=self.wc_text.yview)
-    self.wc_text.bind("<<Modified>>", lambda e: _wc_modified(self))
-    self.wc_text.bind("<Control-b>", lambda e: _wc_toggle_run(self, "bold"))
-    self.wc_text.bind("<Control-i>", lambda e: _wc_toggle_run(self, "italic"))
-    self.wc_text.bind("<Control-u>", lambda e: _wc_toggle_run(self, "underline"))
-    self.wc_text.bind("<Control-s>", lambda e: self._wc_save())
-    self.wc_text.bind("<Control-p>", lambda e: self._wc_preview())
-    self.wc_text.bind("<Control-Return>", lambda e: _wc_insert_pagebreak(self))
-    self.wc_text.bind("<Return>", lambda e: _wc_return(self, e))
-    self.wc_text.bind("<Tab>", lambda e: _wc_tab(self, e))
-    self.wc_text.bind("<ButtonRelease-1>", lambda e: _wc_sync_toolbar(self))
-    self.wc_text.bind("<KeyRelease>", lambda e: _wc_update_stats(self))
-    self.wc_text.bind("<Escape>", lambda e: "break")
-    self.wc_text.bind("<F5>", lambda e: "break")
-    self.wc_text.tag_configure("field", foreground="#2F6FED", background="#EAF1FF")
+    self.wc_page_rule = tk.Frame(sheet, bg=(accent if band else "#DCE3EB"),
+                                 height=1)
+    self.wc_page_rule.pack(fill="x", padx=(0 if band else 30), pady=(0, 1))
+    body_wrap = tk.Frame(sheet, bg=WC_PAGE)
+    body_wrap.pack(fill="both", expand=True)
+    scrollbar = ttk.Scrollbar(body_wrap, orient="vertical")
+    scrollbar.pack(side="right", fill="y")
+    text = tk.Text(body_wrap, wrap="word", undo=True, maxundo=200,
+                   bg=WC_PAGE, fg=WC_TEXT, relief="flat", bd=0,
+                   padx=max(26, int(54 * zoom)), pady=8, insertwidth=1,
+                   selectbackground=WC_SELECT, selectforeground=WC_TEXT,
+                   font=(state.get("font"), max(8, int(12.0 * zoom))),
+                   spacing1=1, spacing3=2, yscrollcommand=scrollbar.set)
+    text.pack(side="left", fill="both", expand=True)
+    scrollbar.configure(command=text.yview)
+    self.wc_text = text
+    text.bind("<<Modified>>", lambda e: _wc_modified(self))
+    for sequence, kind in (("<Control-b>", "bold"), ("<Control-i>", "italic"),
+                           ("<Control-u>", "underline")):
+        text.bind(sequence, lambda e, k=kind: _wc_toggle_run(self, k))
+    text.bind("<Control-s>", lambda e: self._wc_save())
+    text.bind("<Control-p>", lambda e: self._wc_preview())
+    text.bind("<Control-Return>", lambda e: _wc_insert_pagebreak(self))
+    text.bind("<Return>", lambda e: _wc_return(self, e))
+    text.bind("<Tab>", lambda e: _wc_tab(self, e))
+    text.bind("<ButtonRelease-1>", lambda e: _wc_sync_toolbar(self))
+    text.bind("<KeyRelease>", lambda e: _wc_update_stats(self))
+    text.bind("<Escape>", lambda e: "break")
+    text.bind("<F5>", lambda e: "break")
+    text.tag_configure("field", foreground="#2F6FED", background="#EAF1FF")
     self._wc_loading = True
     _wc_configure_tags(self, doc)
     _wc_load_editor(self, doc)
     self._wc_loading = False
-    self.wc_text.edit_modified(False)
-    foot = tk.Frame(sheet, bg=UI.WHITE)
-    foot.pack(fill="x", padx=34, pady=(2, 8))
-    self.wc_page_footer = tk.Label(foot, text="", bg=UI.WHITE, fg="#8A99A8",
+    text.edit_modified(False)
+    foot = tk.Frame(sheet, bg=WC_PAGE, height=24)
+    foot.pack(fill="x", padx=max(20, int(40 * zoom)), pady=(0, 4))
+    foot.pack_propagate(False)
+    self.wc_page_footer = tk.Label(foot, text="", bg=WC_PAGE, fg="#8A8A8A",
                                    font=_f(6), anchor="w")
     self.wc_page_footer.pack(side="left", fill="x", expand=True)
-    self.wc_page_number = tk.Label(foot, text="Page 1", bg=UI.WHITE, fg="#8A99A8",
+    self.wc_page_number = tk.Label(foot, text="Page 1", bg=WC_PAGE, fg="#8A8A8A",
                                    font=_f(6), anchor="e")
     self.wc_page_number.pack(side="right")
-    status = tk.Frame(footer_host, bg=UI.CARD)
-    status.pack(fill="x", padx=10, pady=(0, 3))
-    self.wc_stats_label = tk.Label(status, text="", bg=UI.CARD, fg=UI.MUTED,
-                                   font=_f(7))
-    self.wc_stats_label.pack(side="left")
-    self.wc_zoom_label = tk.Label(status, text="100 %", bg=UI.CARD, fg=UI.MUTED,
-                                  font=_f(7, True))
-    self.wc_zoom_label.pack(side="right", padx=4)
-    for label, delta in (("+", 0.1), ("−", -0.1)):
-        ttk.Button(status, text=label, style="Ghost.TButton", width=2,
-                   command=lambda d=delta: self._wc_zoom(d)).pack(side="right", padx=1)
-    tk.Label(status, text="A4", bg=UI.CARD, fg=UI.MUTED, font=_f(7, True)).pack(
-        side="right", padx=5)
-    # Barre d'actions fixe : les gestes d'enregistrement restent visibles même
-    # quand la fenêtre est petite ou que le document défile.
-    actions = tk.Frame(footer_host, bg=UI.CARD)
-    actions.pack(fill="x", padx=8, pady=(0, 5))
-    row1 = tk.Frame(actions, bg=UI.CARD)
-    row1.pack(fill="x")
-    row2 = tk.Frame(actions, bg=UI.CARD)
-    row2.pack(fill="x")
-    ttk.Button(row1, text="Enregistrer", style="Accent.TButton",
-               command=lambda: self._wc_save()).pack(side="right", padx=3, pady=1)
-    ttk.Button(row1, text="Enregistrer et nouveau", style="Ghost.TButton",
-               command=self._wc_save_and_new).pack(side="right", padx=3, pady=1)
-    ttk.Button(row2, text="Enregistrer et fermer", style="Ghost.TButton",
-               command=self._wc_save_and_close).pack(side="right", padx=3, pady=1)
-    ttk.Button(row2, text="Annuler les modifications", style="Ghost.TButton",
-               command=self._wc_cancel_edits).pack(side="right", padx=3, pady=1)
     _wc_update_page_head(self, doc)
     _wc_update_stats(self)
     _wc_update_save_label(self)
-    self.wc_text.focus_set()
+    self.root.after(40, lambda: (sync(), _wc_draw_ruler(self)))
+    text.focus_set()
 
 
 def _wc_empty_editor(self, card):
@@ -657,25 +1945,411 @@ def _wc_ribbon_tabs(self):
     clear = UI.clear
     clear(self.wc_ribbon_tabs)
     state = self._wc_state
-    for label in ("Fichier", "Accueil", "Insertion", "Dessin", "Mise en page",
-                  "Références", "Publipostage", "Révision", "Affichage",
-                  "Développeur"):
+    tabs = self.wc_ribbon_tabs
+    for label in ("Fichier", "Accueil", "Insertion", "Conception", "Dessin",
+                  "Mise en page", "Références", "Publipostage", "Révision",
+                  "Affichage", "Aide"):
         active = state.get("ribbon") == label
-        holder = tk.Frame(self.wc_ribbon_tabs, bg=UI.CARD)
-        holder.pack(side="left", padx=(0, 1))
-        lbl = tk.Label(holder, text=label, bg=UI.CARD,
-                       fg=UI.ORANGE_DARK if active else "#5D6E80",
-                       font=_f(8, active), padx=7, pady=3, cursor="hand2")
-        lbl.pack()
-        if active:
-            tk.Frame(holder, bg=UI.ORANGE, height=2).pack(fill="x")
+        holder = tk.Frame(tabs, bg=WC_RIBBON if active else "#F7F7F7",
+                          highlightbackground=WC_BORDER, highlightthickness=0)
+        holder.pack(side="left", padx=(0, 1), pady=(0, 0))
+        if label == "Fichier":
+            bg = WC_BLUE if (active or state.get("backstage")) else "#F7F7F7"
+            fg = "white" if bg == WC_BLUE else WC_BLUE
+            lbl = tk.Label(holder, text=label, bg=bg, fg=fg, font=_f(8, True),
+                           padx=12, pady=5, cursor="hand2")
+            lbl.pack(fill="both", expand=True)
+        else:
+            lbl = tk.Label(holder, text=label, bg=WC_RIBBON if active else "#F7F7F7",
+                           fg=WC_BLUE if active else "#444444",
+                           font=_f(9, active), padx=9, pady=5, cursor="hand2")
+            lbl.pack(fill="both", expand=True)
+            if active:
+                tk.Frame(holder, bg=WC_BLUE, height=2).pack(fill="x", side="bottom")
         lbl.bind("<Button-1>", lambda e, name=label: self._wc_set_ribbon(name))
+        _wc_hover(holder, holder.cget("bg"), WC_HOVER)
 
 
 def _wc_set_ribbon(self, name):
     self._wc_state["ribbon"] = name
+    if name == "Fichier":
+        _wc_open_backstage(self, "accueil")
+    else:
+        _wc_close_backstage(self)
     _wc_ribbon_tabs(self)
     _wc_ribbon_body(self)
+
+
+def _wc_ribbon_row(self, parent):
+    row = tk.Frame(parent, bg=WC_RIBBON)
+    row.pack(side="left", fill="y")
+    return row
+
+
+def _wc_ribbon_combo(self, parent, var, values, width=10, readonly=True):
+    combo = ttk.Combobox(parent, textvariable=var, values=values, width=width,
+                         state="readonly" if readonly else "normal",
+                         style="Word.TCombobox", font=_f(8))
+    combo.pack(side="left", padx=(1, 3), pady=1)
+    return combo
+
+
+def _wc_ribbon_body(self):
+    clear = UI.clear
+    clear(self.wc_ribbon_body)
+    body = self.wc_ribbon_body
+    name = self._wc_state.get("ribbon") or "Accueil"
+    if self._wc_state.get("ribbon_collapsed"):
+        return
+    doc = _wc_doc(self)
+    if not doc:
+        _wc_word_group(self, body, "Document", lambda row: (
+            _wc_big_button(self, row, "new", "Nouveau", self._wc_new_dialog),
+            _wc_big_button(self, row, "open", "Ouvrir", self._wc_open_from_computer)))
+        return
+    self.wc_style_var = getattr(self, "wc_style_var", tk.StringVar(value="Normal"))
+    if name == "Fichier":
+        _wc_word_group(self, body, "Fichier", lambda row: (
+            _wc_big_button(self, row, "new", "Nouveau", lambda: self._wc_open_backstage("nouveau")),
+            _wc_big_button(self, row, "open", "Ouvrir", self._wc_open_backstage("ouvrir")),
+            _wc_big_button(self, row, "save", "Enregistrer", lambda: self._wc_save()),
+            _wc_big_button(self, row, "print", "Imprimer", lambda: self._wc_preview(doc))))
+        return
+    if name == "Accueil":
+        def clipboard(row):
+            _wc_big_button(self, row, "paste", "Coller", lambda: _wc_clipboard(self, "paste"),
+                           tip="Coller (Ctrl+V)", dropdown=True)
+            col = tk.Frame(row, bg=WC_RIBBON)
+            col.pack(side="left", padx=(1, 0))
+            _wc_small_button(self, col, "Couper", lambda: _wc_clipboard(self, "cut"),
+                             icon="cut", tip="Couper (Ctrl+X)", side="top")
+            _wc_small_button(self, col, "Copier", lambda: _wc_clipboard(self, "copy"),
+                             icon="copy", tip="Copier (Ctrl+C)", side="top")
+            _wc_small_button(self, col, "", lambda: _wc_format_painter(self),
+                             icon="style", tip="Reproduire la mise en forme", side="top")
+        _wc_word_group(self, body, "Presse-papiers", clipboard, width=148)
+
+        def fonts(row):
+            self.wc_font_var = tk.StringVar(value=self._wc_state.get("font"))
+            combo = _wc_ribbon_combo(self, row, self.wc_font_var, wc.FONT_CHOICES, 12)
+            combo.bind("<<ComboboxSelected>>", lambda e: _wc_apply_font(self))
+            self.wc_font_combo = combo
+            self.wc_size_var = tk.StringVar(value=str(int(self._wc_state.get("size", 10))))
+            size = _wc_ribbon_combo(self, row, self.wc_size_var, wc.SIZE_CHOICES, 3)
+            size.bind("<<ComboboxSelected>>", lambda e: _wc_apply_size(self))
+            for symbol, command, tip in (("A+", lambda: self._wc_zoom(0.1), "Agrandir"),
+                                         ("A−", lambda: self._wc_zoom(-0.1), "Réduire")):
+                _wc_small_button(self, row, symbol, command, tip=tip)
+        _wc_word_group(self, body, "Police", fonts, width=250)
+
+        def fmt(row):
+            for icon, kind, tip in (("bold", "bold", "Gras (Ctrl+B)"),
+                                    ("italic", "italic", "Italique (Ctrl+I)"),
+                                    ("underline", "underline", "Souligné (Ctrl+U)"),
+                                    ("strike", "strike", "Barré")):
+                _wc_small_button(self, row, "", lambda k=kind: _wc_toggle_run(self, k),
+                                 icon=icon, tip=tip)
+            _wc_small_button(self, row, "", lambda: _wc_pick_colour(self), icon="color",
+                             tip="Couleur du texte")
+            _wc_small_button(self, row, "", lambda: _wc_highlight(self), icon="highlight",
+                             tip="Surligner")
+            _wc_small_button(self, row, "", lambda: _wc_toggle_script(self, "sup"),
+                             icon="field", tip="Exposant")
+            _wc_small_button(self, row, "", lambda: _wc_clear_format(self), icon="style",
+                             tip="Effacer la mise en forme")
+        _wc_word_group(self, body, "Mise en forme", fmt, width=174)
+
+        def paragraph(row):
+            _wc_small_button(self, row, "", lambda: _wc_apply_style(self, "bullet"),
+                             icon="bullet", tip="Liste à puces")
+            _wc_small_button(self, row, "", lambda: _wc_apply_style(self, "numbered"),
+                             icon="number", tip="Liste numérotée")
+            _wc_small_button(self, row, "", lambda: _wc_line_spacing(self), icon="spacing",
+                             tip="Interligne")
+            _wc_small_button(self, row, "", lambda: _wc_indent(self), icon="indent",
+                             tip="Retrait")
+            col = tk.Frame(row, bg=WC_RIBBON)
+            col.pack(side="left", padx=(4, 0))
+            for icon, align, tip in (("align_left", "left", "Aligner à gauche"),
+                                     ("align_center", "center", "Centrer"),
+                                     ("align_right", "right", "Aligner à droite"),
+                                     ("align_justify", "justify", "Justifier")):
+                _wc_small_button(self, col, "", lambda a=align: _wc_apply_align(self, a),
+                                 icon=icon, tip=tip)
+        _wc_word_group(self, body, "Paragraphe", paragraph, width=188)
+
+        def styles(row):
+            combo = _wc_ribbon_combo(self, row, self.wc_style_var,
+                                     [label for _key, label in wc.STYLE_LABELS], 10)
+            combo.bind("<<ComboboxSelected>>",
+                       lambda e: _wc_apply_style(self, wc.STYLE_FROM_LABEL.get(
+                           self.wc_style_var.get(), "body")))
+            col = tk.Frame(row, bg=WC_RIBBON)
+            col.pack(side="left")
+            _wc_small_button(self, col, "Titre 1",
+                             lambda: _wc_apply_style(self, "h1"), width=7)
+            _wc_small_button(self, col, "Titre 2",
+                             lambda: _wc_apply_style(self, "h2"), width=7)
+        _wc_word_group(self, body, "Styles", styles, width=136)
+
+        def editing(row):
+            _wc_big_button(self, row, "find", "Rechercher",
+                           lambda: _wc_find_replace(self, False),
+                           tip="Rechercher dans le document", width=64)
+            _wc_big_button(self, row, "replace", "Remplacer",
+                           lambda: _wc_find_replace(self, True),
+                           tip="Rechercher et remplacer", width=64)
+        _wc_word_group(self, body, "Édition", editing, width=138)
+        _wc_word_group(self, body, "Modèle", lambda row: (
+            _wc_big_button(self, row, "template", "Galerie",
+                           lambda: self._wc_open_backstage("modeles"), width=56),
+            _wc_big_button(self, row, "save", "Enreg.\nmodèle",
+                           self._wc_save_as_model, width=56)), width=116)
+        return
+    if name == "Insertion":
+        _wc_word_group(self, body, "Pages", lambda row: (
+            _wc_big_button(self, row, "pagebreak", "Saut de page",
+                           lambda: _wc_insert_pagebreak(self)),
+            _wc_big_button(self, row, "header", "En-tête", self._wc_page_settings)), width=112)
+        _wc_word_group(self, body, "Tableaux", lambda row: (
+            _wc_big_button(self, row, "table", "Tableau", lambda: _wc_insert_table(self)),
+            _wc_big_button(self, row, "table", "Grille", lambda: _wc_insert_table(self, 3))), width=100)
+        _wc_word_group(self, body, "Illustrations", lambda row: (
+            _wc_big_button(self, row, "image", "Image", self._wc_insert_logo_placeholder),
+            _wc_big_button(self, row, "clipart", "Formes",
+                           lambda: self._wc_insert_text("■"))), width=100)
+        _wc_word_group(self, body, "Liens", lambda row: (
+            _wc_big_button(self, row, "link", "Lien", lambda: _wc_insert_link(self)),
+            _wc_big_button(self, row, "field", "Champ", self._wc_insert_field)), width=84)
+        _wc_word_group(self, body, "En-tête et pied", lambda row: (
+            _wc_big_button(self, row, "header", "En-tête", self._wc_page_settings),
+            _wc_big_button(self, row, "footer", "Pied de page", self._wc_page_settings)), width=116)
+        _wc_word_group(self, body, "Texte", lambda row: (
+            _wc_big_button(self, row, "date", "Date", lambda: self._wc_insert_text(
+                model.fr_date(model.today()))),
+            _wc_big_button(self, row, "signature", "Signature", self._wc_insert_signature),
+            _wc_big_button(self, row, "toc", "Sommaire", lambda: _wc_insert_toc(self))), width=150)
+        _wc_word_group(self, body, "Champs de fusion", lambda row: (
+            _wc_big_button(self, row, "field", "Insérer un champ", self._wc_insert_field),
+            _wc_big_button(self, row, "merge", "Fusionner", self._wc_merge_fields)), width=110)
+        return
+    if name == "Conception":
+        doc = _wc_doc(self)
+        paper = _wc_paper(self, doc) if doc else {}
+        _wc_word_group(self, body, "Thèmes",
+                       lambda row: _wc_theme_swatches(self, row), width=290)
+        _wc_word_group(self, body, "Styles",
+                       lambda row: _wc_style_gallery(self, row), width=250)
+        _wc_word_group(self, body, "Espacement", lambda row: (
+            _wc_big_button(self, row, "spacing", "Simple",
+                           lambda: _wc_apply_spacing(self, 0), width=48),
+            _wc_big_button(self, row, "spacing", "1,5",
+                           lambda: _wc_apply_spacing(self, 4), width=44),
+            _wc_big_button(self, row, "spacing", "Double",
+                           lambda: _wc_apply_spacing(self, 9), width=48)), width=150)
+        _wc_word_group(self, body, "Filigrane", lambda row: (
+            _wc_big_button(self, row, "watermark", "Brouillon",
+                           lambda: _wc_toggle_watermark(self),
+                           active=bool((paper or {}).get("watermark_draft"))),
+            _wc_big_button(self, row, "watermark", "Aucun",
+                           lambda: _wc_clear_watermark(self))), width=104)
+        return
+    if name == "Dessin":
+        _wc_word_group(self, body, "Accent", lambda row: (
+            _wc_big_button(self, row, "color", "Couleur d'accent", self._wc_brand_dialog),
+            _wc_big_button(self, row, "highlight", "Surligner", lambda: _wc_highlight(self))), width=116)
+        _wc_word_group(self, body, "Filigrane", lambda row: (
+            _wc_big_button(self, row, "watermark", "Brouillon",
+                           lambda: _wc_toggle_watermark(self),
+                           active=bool(_wc_paper(self, doc).get("watermark_draft")))), width=84)
+        _wc_word_group(self, body, "Trait", lambda row: (
+            _wc_big_button(self, row, "pen", "Trait", lambda: self._wc_insert_text("─" * 54))), width=72)
+        return
+    if name == "Références":
+        _wc_word_group(self, body, "Table des matières", lambda row: (
+            _wc_big_button(self, row, "toc", "Sommaire", lambda: _wc_insert_toc(self))), width=84)
+        _wc_word_group(self, body, "Champs", lambda row: (
+            _wc_big_button(self, row, "field", "Insérer un champ", self._wc_insert_field),
+            _wc_big_button(self, row, "date", "Date du jour", lambda: self._wc_insert_text(
+                model.fr_date(model.today()))) ), width=112)
+        _wc_word_group(self, body, "Document lié", lambda row: (
+            _wc_big_button(self, row, "link", "Choisir le tiers", self._wc_choose_partner),
+            _wc_big_button(self, row, "file", "Choisir la pièce", self._wc_choose_document)))
+        return
+    if name == "Publipostage":
+        partner = self.dossier.partner(doc.get("partner_id")) or {}
+        linked = self.dossier.doc(doc.get("document_id")) if doc.get("document_id") else None
+        _wc_word_group(self, body, "Tiers lié", lambda row: (
+            _wc_big_button(self, row, "users", _elide(partner.get("name", "Choisir"), 14),
+                           self._wc_choose_partner),
+            _wc_big_button(self, row, "close", "Aucun", lambda: self._wc_set_partner(""))), width=104)
+        _wc_word_group(self, body, "Pièce liée", lambda row: (
+            _wc_big_button(self, row, "file", _elide(linked.get("number", "Choisir") if linked else "Choisir", 14),
+                           self._wc_choose_document)), width=88)
+        _wc_word_group(self, body, "Fusion", lambda row: (
+            _wc_big_button(self, row, "field", "Insérer un champ", self._wc_insert_field),
+            _wc_big_button(self, row, "merge", "Fusionner", self._wc_merge_fields),
+            _wc_big_button(self, row, "print", "Aperçu", self._wc_preview)), width=146)
+        return
+    if name == "Révision":
+        _wc_word_group(self, body, "Document", lambda row: (
+            _wc_big_button(self, row, "finalize", "Finaliser",
+                           lambda: self._wc_set_status("Finalisé")),
+            _wc_big_button(self, row, "open", "Rouvrir",
+                           lambda: self._wc_set_status("Brouillon")),
+            _wc_big_button(self, row, "archive", "Archiver",
+                           lambda: self._wc_archive(doc.get("id")))), width=132)
+        _wc_word_group(self, body, "Versions", lambda row: (
+            _wc_big_button(self, row, "save", "Nouvelle version", lambda: self._wc_version(doc)),
+            _wc_big_button(self, row, "history", "Historique", lambda: self._wc_history(doc)),
+            _wc_big_button(self, row, "stats", "Statistiques", lambda: self._wc_show_stats(doc))), width=150)
+        _wc_word_group(self, body, "Contrôle", lambda row: (
+            _wc_big_button(self, row, "finalize", "Vérifier les champs", self._wc_check_fields),
+            _wc_big_button(self, row, "style", "Effacer la mise en forme",
+                           lambda: _wc_clear_format(self))), width=136)
+        return
+    if name == "Affichage":
+        _wc_word_group(self, body, "Volets", lambda row: (
+            _wc_big_button(self, row, "pane", "Navigation",
+                           lambda: _wc_toggle_plan(self),
+                           active=bool(self._wc_state.get("plan"))),
+            _wc_big_button(self, row, "users", "Publipostage",
+                           lambda: _wc_toggle_panel(self, "assistant"),
+                           active=bool(self._wc_state.get("assistant")))), width=106)
+        _wc_word_group(self, body, "Affichage", lambda row: (
+            _wc_big_button(self, row, "page", "Mode page", lambda: _wc_mode_page(self),
+                           active=True),
+            _wc_big_button(self, row, "fullscreen", "Plein écran", self._wc_toggle_focus)), width=98)
+        _wc_word_group(self, body, "Zoom", lambda row: (
+            _wc_big_button(self, row, "zoom", "100 %", lambda: self._wc_zoom(0, absolute=1.0)),
+            _wc_big_button(self, row, "zoom", "Ajuster", lambda: _wc_fit_page(self))), width=86)
+        return
+    if name == "Mise en page":
+        paper = _wc_paper(self, doc)
+
+        def setup(row):
+            self.wc_margin_var = tk.StringVar(value=next(
+                (label for label, value in wc.MARGIN_PRESETS.items()
+                 if abs(value - float(paper.get("margin", wc.DEFAULT_MARGIN))) < 1),
+                "Normale (2,5 cm)"))
+            combo = _wc_ribbon_combo(self, row, self.wc_margin_var,
+                                     list(wc.MARGIN_PRESETS), 17)
+            combo.bind("<<ComboboxSelected>>", lambda e: _wc_apply_margin(self))
+            _wc_small_button(self, row, "Portrait", lambda: None, icon="orientation",
+                             tip="A4 portrait")
+            _wc_small_button(self, row, "A4", lambda: None, tip="Format A4")
+        _wc_word_group(self, body, "Mise en page", setup, width=214)
+        _wc_word_group(self, body, "En-tête et pied", lambda row: (
+            _wc_big_button(self, row, "header", "En-tête/pied", self._wc_page_settings),
+            _wc_big_button(self, row, "watermark", "Filigrane",
+                           lambda: _wc_toggle_watermark(self),
+                           active=bool(paper.get("watermark_draft")))), width=108)
+        _wc_word_group(self, body, "Paragraphe", lambda row: (
+            _wc_big_button(self, row, "spacing", "Interligne", lambda: _wc_line_spacing(self)),
+            _wc_big_button(self, row, "indent", "Retrait", lambda: _wc_indent(self))), width=96)
+        _wc_word_group(self, body, "Sauts", lambda row: (
+            _wc_big_button(self, row, "pagebreak", "Saut de page",
+                           lambda: _wc_insert_pagebreak(self))), width=76)
+        return
+    if name == "Aide":
+        _wc_word_group(self, body, "Aide", lambda row: (
+            _wc_big_button(self, row, "help", "Guide de prise en main", self._wc_help),
+            _wc_big_button(self, row, "help", "Raccourcis clavier", lambda: self._wc_help("raccourcis")),
+            _wc_big_button(self, row, "info", "À propos", lambda: self._wc_help("apropos")),
+            _wc_big_button(self, row, "template", "Galerie de modèles",
+                           lambda: self._wc_open_backstage("modeles"))), width=190)
+        return
+
+
+WC_THEMES = [
+    ("Studio", "#2B47B5"), ("Encre", "#14263D"), ("Forêt", "#1F5C4A"),
+    ("Prune", "#6E2239"), ("Océan", "#244A6B"), ("Ambre", "#B87916"),
+    ("Olive", "#4E5B31"), ("Violet", "#46346E"),
+]
+
+
+def _wc_theme_swatches(self, row):
+    doc = _wc_doc(self)
+    current = str((doc or {}).get("accent") or "").upper()
+    for start in (0, 4):
+        line = tk.Frame(row, bg=WC_RIBBON)
+        line.pack(side="top", anchor="w", pady=(0, 0))
+        for label, color in WC_THEMES[start:start + 4]:
+            box = tk.Frame(line, bg=WC_RIBBON, cursor="hand2")
+            box.pack(side="left", padx=2)
+            active = color.upper() == current
+            swatch = tk.Canvas(box, width=34, height=19, bg=color,
+                               highlightthickness=2 if active else 1,
+                               highlightbackground=WC_BLUE if active else WC_BORDER,
+                               bd=0, cursor="hand2")
+            swatch.pack()
+            swatch.create_text(17, 9, text="Aa", fill="#FFFFFF",
+                               font=_f(7, True))
+            tk.Label(box, text=label, bg=WC_RIBBON, fg=WC_TEXT,
+                     font=_f(5, active)).pack()
+            for widget in (box, swatch):
+                widget.bind("<Button-1>",
+                            lambda e, c=color: _wc_apply_accent(self, c))
+            UI.tooltip(box, "Thème %s" % label)
+
+
+def _wc_style_gallery(self, row):
+    for key, label, size, italic in (
+            ("body", "Normal", 9, False), ("h1", "Titre 1", 14, False),
+            ("h2", "Titre 2", 11, False), ("quote", "Citation", 9, True)):
+        box = tk.Frame(row, bg=WC_RIBBON, cursor="hand2")
+        box.pack(side="left", padx=2)
+        canvas = tk.Canvas(box, width=54, height=36, bg="#FFFFFF",
+                           highlightbackground=WC_BORDER, highlightthickness=1,
+                           bd=0, cursor="hand2")
+        canvas.pack()
+        canvas.create_text(4, 4, anchor="nw", text="Aa", fill="#1F1F1F",
+                           font=_f(size, key in ("h1", "h2"), italic))
+        canvas.create_line(4, 30, 50, 30, fill="#D8D8D8")
+        tk.Label(box, text=label, bg=WC_RIBBON, fg=WC_TEXT,
+                 font=_f(6)).pack()
+        for widget in (box, canvas):
+            widget.bind("<Button-1>",
+                        lambda e, k=key: _wc_apply_style(self, k))
+
+
+def _wc_apply_accent(self, color):
+    doc = _wc_doc(self)
+    if not doc:
+        return
+    doc["accent"] = color
+    paper = _wc_paper(self, doc)
+    band = str(paper.get("header_style") or "band") == "band"
+    if band:
+        for widget in (getattr(self, "wc_page_header", None),
+                       getattr(self, "wc_page_header_left", None),
+                       getattr(self, "wc_page_header_right", None),
+                       getattr(self, "wc_page_rule", None)):
+            try:
+                if widget is not None:
+                    widget.configure(bg=color)
+            except tk.TclError:
+                pass
+    _wc_mark_dirty(self)
+    try:
+        _wc_update_page_head(self, doc)
+    except Exception:
+        pass
+    _wc_ribbon_body(self)
+    label = next((name for name, value in WC_THEMES
+                  if value.upper() == str(color).upper()), color)
+    self.toast("Thème du document : %s." % label, "ok")
+
+
+def _wc_clear_watermark(self):
+    doc = _wc_doc(self)
+    if not doc:
+        return
+    paper = _wc_paper(self, doc)
+    paper["watermark_draft"] = False
+    _wc_mark_dirty(self)
+    _wc_ribbon_body(self)
+    self.toast("Filigrane retiré.", "ok")
 
 
 def _wc_button(self, parent, text, command, width=None, bold=False, tip=None, style=None):
@@ -704,7 +2378,7 @@ def _wc_group(self, parent, label, builder):
     sep.pack(side="left", fill="y", padx=(0, 5), pady=3)
 
 
-def _wc_ribbon_body(self):
+def _wc_ribbon_body_legacy(self):
     clear = UI.clear
     clear(self.wc_ribbon_body)
     body = self.wc_ribbon_body
@@ -958,10 +2632,10 @@ def _wc_configure_tags(self, doc):
         return
     paper = _wc_paper(self, doc)
     family = paper.get("font") or self._wc_state.get("font") or _doc_fonts(self.root)
-    base = float(paper.get("font_size") or self._wc_state.get("size") or 10.5)
+    base = float(paper.get("font_size") or self._wc_state.get("size") or 12.0)
     zoom = float(self._wc_state.get("zoom") or 1.0)
     for key, metric in wc.STYLE_METRICS.items():
-        size = max(6, int(round(float(metric.get("size", 10)) * (base / 10.0) * zoom)))
+        size = max(6, int(round(float(metric.get("size", 12)) * (base / 12.0) * zoom)))
         style = "italic" if metric.get("italic") else ("bold" if metric.get("bold") else "normal")
         text.tag_configure(key, font=(family, size, style),
                            foreground=metric.get("color") or UI.TEXT,
@@ -990,9 +2664,9 @@ def _wc_configure_run_tags(self, style="body"):
         return
     paper = _wc_paper(self, _wc_doc(self) or {})
     family = paper.get("font") or self._wc_state.get("font") or _doc_fonts(self.root)
-    base = float(paper.get("font_size") or self._wc_state.get("size") or 10.5)
+    base = float(paper.get("font_size") or self._wc_state.get("size") or 12.0)
     metric = wc.STYLE_METRICS.get(style, wc.STYLE_METRICS["body"])
-    size = max(6, int(round(float(metric.get("size", 10)) * (base / 10.0)
+    size = max(6, int(round(float(metric.get("size", 12)) * (base / 12.0)
                             * float(self._wc_state.get("zoom") or 1.0))))
     text.tag_configure("bold", font=(family, size, "bold"))
     text.tag_configure("italic", font=(family, size, "italic"))
@@ -1395,6 +3069,121 @@ def _wc_insert_logo_placeholder(self):
     _wc_insert_text(self, "\n[Emplacement du logo — ajoutez l'image dans le modèle d'impression]\n")
 
 
+def _wc_insert_table(self, columns=3):
+    columns = max(2, min(6, int(columns or 3)))
+    header = " | ".join("Colonne %d" % (index + 1) for index in range(columns))
+    rule = " | ".join("---" for _index in range(columns))
+    rows = ["", header, rule]
+    for _row in range(2):
+        rows.append(" | ".join("" for _index in range(columns)))
+    rows.append("")
+    _wc_insert_text(self, "\n".join(rows))
+    self.toast("Tableau de %d colonnes inséré." % columns, "info")
+
+
+def _wc_insert_link(self):
+    text = simpledialog.askstring("Insérer un lien", "Adresse du lien :",
+                                   initialvalue="https://", parent=self.root)
+    if not text:
+        return
+    label = simpledialog.askstring("Insérer un lien", "Texte affiché :",
+                                    initialvalue=text, parent=self.root) or text
+    _wc_insert_text(self, "%s (%s)" % (label, text))
+
+
+def _wc_format_painter(self):
+    text = getattr(self, "wc_text", None)
+    if text is None:
+        return
+    try:
+        if not text.tag_ranges("sel"):
+            self.toast("Sélectionnez d'abord le texte à mettre en forme.", "info")
+            return
+        start, stop = text.index("sel.first"), text.index("sel.last")
+        source = set(text.tag_names("insert"))
+        for tag in ("bold", "italic", "bolditalic", "underline", "strike"):
+            text.tag_remove(tag, start, stop)
+        for tag in source:
+            if tag in RUN_TAGS or tag.startswith(("colour_", "font_", "size_")):
+                text.tag_add(tag, start, stop)
+        text.edit_modified(True)
+        _wc_mark_dirty(self)
+        self.toast("Mise en forme reproduite.", "info")
+    except tk.TclError:
+        pass
+
+
+def _wc_mode_page(self):
+    self._wc_zoom(0, absolute=1.0)
+
+
+def _wc_fit_page(self):
+    canvas = getattr(self, "wc_page_canvas", None)
+    try:
+        width = max(400, canvas.winfo_width()) if canvas is not None else 900
+    except tk.TclError:
+        width = 900
+    self._wc_zoom(0, absolute=max(0.7, min(1.2, (width - 80) / 680.0)))
+
+
+def _wc_help(self, section=None):
+    win = tk.Toplevel(self.root)
+    win.title("Aide — Document")
+    win.configure(bg=WC_RIBBON)
+    win.transient(self.root)
+    header = tk.Frame(win, bg=WC_BLUE, height=54)
+    header.pack(fill="x")
+    tk.Label(header, text="Aide de Document", bg=WC_BLUE, fg="white",
+             font=_f(14, True)).pack(side="left", padx=16, pady=14)
+    body = tk.Frame(win, bg=WC_RIBBON)
+    body.pack(fill="both", expand=True, padx=18, pady=14)
+    title = tk.Label(body, text="Guide de prise en main", bg=WC_RIBBON,
+                     fg="#1F1F1F", font=_f(12, True))
+    title.pack(anchor="w", pady=(0, 8))
+    content = tk.Text(body, bg="#FAFAFA", fg="#333333", relief="flat",
+                      font=_f(9), wrap="word", padx=12, pady=10, height=18)
+    content.pack(fill="both", expand=True)
+    text = ("Document reprend les repères de Word :\n\n"
+            "• Le ruban en haut regroupe les commandes par onglets (Accueil, "
+            "Insertion, Mise en page, Publipostage, Révision, Affichage).\n"
+            "• La page A4 est au centre ; la règle indique les marges, la barre "
+            "bleue en bas le nombre de mots, la langue et le zoom.\n"
+            "• Fichier > Nouveau ouvre la galerie de modèles. Un modèle peut "
+            "être intégré ou créé par vous : Fichier > Modèles > Nouveau modèle, "
+            "ou Accueil > Enregistrer comme modèle.\n"
+            "• Les champs entre doubles accolades ({{tiers.nom}}, "
+            "{{document.numero}}, {{societe.siret}}) sont remplis à la création "
+            "du document. Un modèle les conserve.\n"
+            "• Publipostage relie un tiers et une pièce ; l'aperçu et le PDF "
+            "joignent la pièce au courrier.\n"
+            "• Ctrl+S enregistre, Ctrl+B/I/U met en forme, Ctrl+F ouvre la "
+            "recherche, Échap ferme le volet Fichier.\n\n"
+            "Raccourcis : F5 actualise l'aperçu, Ctrl+P ouvre l'aperçu avant "
+            "impression, Suppr efface la sélection.")
+    if section == "raccourcis":
+        text = ("Raccourcis clavier\n\n"
+                "Ctrl+S : enregistrer\nCtrl+B : gras\nCtrl+I : italique\n"
+                "Ctrl+U : souligné\nCtrl+F : rechercher\nCtrl+P : aperçu\n"
+                "Ctrl+Retour : saut de page\nF5 : actualiser\n"
+                "Échap : fermer le volet Fichier\nTab : taquet dans le texte")
+        title.configure(text="Raccourcis clavier")
+    elif section == "apropos":
+        text = ("Document — Gestion Plus\n\n"
+                "Studio de documents inspiré de l'ergonomie de Microsoft Word. "
+                "Réimplémentation indépendante : aucun fichier, logo ni texte "
+                "de Microsoft n'est inclus.\n\n"
+                "Modèles, publipostage, export PDF et Word (.docx), pièce "
+                "commerciale liée, champs de fusion.")
+        title.configure(text="À propos de Document")
+    content.insert("1.0", text)
+    content.configure(state="disabled")
+    tk.Button(body, text="Fermer", command=win.destroy, bg=WC_BLUE, fg="white",
+              relief="flat", font=_f(9, True), padx=14, pady=6).pack(
+        side="right", pady=(10, 0))
+    self._center(win, 620, 500)
+    win.bind("<Escape>", lambda e: win.destroy())
+
+
 def _wc_clipboard(self, action):
     text = getattr(self, "wc_text", None)
     if text is None:
@@ -1719,12 +3508,15 @@ def _wc_update_page_head(self, doc):
 def _wc_build_assistant(self, card, doc):
     clear = UI.clear
     clear(card)
-    top = tk.Frame(card, bg=UI.CARD)
+    top = tk.Frame(card, bg=WC_RIBBON)
     top.pack(fill="x", padx=11, pady=(10, 2))
-    tk.Label(top, text="Assistant", bg=UI.CARD, fg=UI.TEXT,
+    tk.Label(top, text="Publipostage", bg=WC_RIBBON, fg=WC_TEXT,
              font=_f(11, True)).pack(side="left")
-    UI.badge(top, "Document", UI.PURPLE, size=7).pack(side="right")
-    self.wc_assistant_body = tk.Frame(card, bg=UI.CARD)
+    close = tk.Label(top, text="✕", bg=WC_RIBBON, fg=WC_MUTED, font=_f(9),
+                     cursor="hand2", padx=4)
+    close.pack(side="right")
+    close.bind("<Button-1>", lambda e: _wc_toggle_panel(self, "assistant"))
+    self.wc_assistant_body = tk.Frame(card, bg=WC_RIBBON)
     self.wc_assistant_body.pack(fill="both", expand=True, padx=11, pady=(2, 8))
     _wc_fill_assistant(self, self.wc_assistant_body, doc)
 
@@ -2126,10 +3918,17 @@ def _wc_update_stats(self):
     value = self.wc_text.get("1.0", "end-1c")
     count = wc.words(value)
     pages = max(1, (len(value) + 2399) // 2400)
-    self.wc_stats_label.configure(text="%d mot(s) · %d caractère(s) · %d page(s)" % (
-        count, len(value), pages))
-    self.wc_page_number.configure(text="Page %d" % pages) if hasattr(
-        self, "wc_page_number") else None
+    self._wc_state["pages"] = pages
+    if hasattr(self, "wc_stats_label"):
+        self.wc_stats_label.configure(text="%d mot%s · %d caractère%s" % (
+            count, "s" if count > 1 else "", len(value), "s" if len(value) > 1 else ""))
+    if hasattr(self, "wc_status_page"):
+        self.wc_status_page.configure(text="Page 1 sur %d" % pages)
+    if hasattr(self, "wc_status_words"):
+        self.wc_status_words.configure(text="%d mot%s" % (
+            count, "s" if count > 1 else ""))
+    if hasattr(self, "wc_page_number"):
+        self.wc_page_number.configure(text="Page 1 sur %d" % pages)
 
 
 def _wc_update_save_label(self, doc=None):
@@ -2148,12 +3947,68 @@ def _wc_update_save_label(self, doc=None):
 def _wc_zoom(self, delta, absolute=None):
     current = float(self._wc_state.get("zoom") or 1.0)
     value = absolute if absolute is not None else current + delta
-    self._wc_state["zoom"] = max(0.7, min(1.6, round(value, 2)))
+    self._wc_state["zoom"] = max(0.5, min(3.0, round(value, 2)))
+    zoom = self._wc_state["zoom"]
     if hasattr(self, "wc_zoom_label"):
-        self.wc_zoom_label.configure(text="%d %%" % int(self._wc_state["zoom"] * 100))
+        self.wc_zoom_label.configure(text="%d %%" % int(zoom * 100))
+    page_w = int(round(680 * zoom))
+    page_h = int(round(page_w * 297 / 210))
+    self.wc_page_w, self.wc_page_h = page_w, page_h
+    try:
+        holder = getattr(self, "wc_page_holder", None)
+        if holder is not None:
+            holder.configure(width=page_w + 18, height=page_h + 18)
+            if hasattr(self, "wc_page_shadow"):
+                self.wc_page_shadow.place_configure(x=7, y=7, width=page_w, height=page_h)
+            if hasattr(self, "wc_sheet"):
+                self.wc_sheet.place_configure(x=0, y=0, width=page_w, height=page_h)
+    except tk.TclError:
+        pass
     if hasattr(self, "wc_text"):
         doc = _wc_doc(self)
+        family = (doc.get("paper") or {}).get("font") or self._wc_state.get("font")
+        try:
+            self.wc_text.configure(font=(family, max(8, int(10.5 * zoom))),
+                                   padx=max(26, int(54 * zoom)))
+        except tk.TclError:
+            pass
         _wc_configure_tags(self, doc or {})
+    _wc_draw_ruler(self)
+
+
+def _wc_undo(self):
+    if hasattr(self, "wc_text"):
+        try:
+            self.wc_text.edit_undo()
+            self._wc_state["dirty"] = True
+            _wc_update_stats(self)
+            _wc_update_save_label(self)
+        except tk.TclError:
+            pass
+
+
+def _wc_redo(self):
+    if hasattr(self, "wc_text"):
+        try:
+            self.wc_text.edit_redo()
+            self._wc_state["dirty"] = True
+            _wc_update_stats(self)
+            _wc_update_save_label(self)
+        except tk.TclError:
+            pass
+
+
+def _wc_focus_search(self):
+    self._wc_state["library"] = True
+    _wc_apply_layout(self)
+    entry = getattr(self, "wc_search_entry", None)
+    if entry is not None:
+        try:
+            entry.focus_set()
+            entry.select_range(0, "end")
+        except tk.TclError:
+            pass
+    return "break"
 
 
 def _wc_toggle_focus(self):
@@ -2855,25 +4710,10 @@ def _wc_save_as_model(self):
     if not doc:
         return
     self._wc_save(silent=True)
-    title = simpledialog.askstring("Enregistrer comme modèle", "Nom du modèle :",
-                                    initialvalue="Modèle — " + doc.get("title", ""),
-                                    parent=self.root)
-    if not title:
+    if doc.get("kind") == "modele":
+        self.toast("Modèle enregistré.")
         return
-    copy_doc = wc.duplicate(self.dossier, doc.get("id"))
-    if not copy_doc:
-        return
-    copy_doc["kind"] = "modele"
-    copy_doc["title"] = title
-    copy_doc["status"] = "Brouillon"
-    # Le modèle conserve les champs de fusion non résolus : on ne peut pas les
-    # reconstituer après fusion, donc on repart du modèle d'origine quand il
-    # existe, sinon le document est conservé tel quel.
-    if doc.get("template_id") and doc.get("template_id") in wc.TEMPLATE_BY_ID:
-        copy_doc["paragraphs"] = copy.deepcopy(wc.TEMPLATE_BY_ID[doc["template_id"]]["paragraphs"])
-    wc.save_document(self.dossier, copy_doc["id"], action="Enregistré comme modèle")
-    self._wc_open_doc(copy_doc["id"])
-    self.toast("Modèle enregistré.")
+    _wc_new_model_dialog(self, doc)
 
 
 # ---------------------------------------------------------------------------

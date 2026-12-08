@@ -163,8 +163,9 @@
     const installed = window.RiskPlusAndroid || navigator.standalone || matchMedia("(display-mode: standalone)").matches;
     html += '<div class="sidebar-foot"><div class="local-card"><div class="local-title"><span class="local-dot"></span>Données locales</div><div class="local-sub">Sauvegarde automatique sur cet appareil</div><button class="local-btn" data-action="export-json">Enregistrer une copie</button><button class="local-btn" style="margin-top:5px" data-action="nav" data-page="dossiers">Nouveau diagnostic daté</button>';
     html += '<button class="local-btn" style="margin-top:5px" data-action="import-json">Ouvrir une copie</button>';
+    html += '<button class="local-btn" style="margin-top:5px" ' + (window.RiskPlusAndroid ? 'data-action="check-update"' : 'data-check-update') + '>Vérifier la mise à jour</button>';
     if (!installed) html += '<button class="local-btn" style="margin-top:5px" data-action="install-app">Installer Risk Plus</button>';
-    html += '</div><div class="version">Risk Plus 2.0.5</div></div></aside>';
+    html += '</div><div class="version">Risk Plus 2.0.6</div></div></aside>';
     return html;
   }
   function searchResults(view) {

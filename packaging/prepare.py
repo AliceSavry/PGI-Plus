@@ -16,6 +16,7 @@ ROOT = PACKAGING.parent
 BUILD = ROOT / ".build"
 OUTPUT = ROOT / "dist"
 APP = ROOT / "application"
+EXTRA_FILES = ()
 VERSION = os.environ.get("COMPTAPLUS_VERSION", "1.1.0")
 
 
@@ -50,6 +51,8 @@ def make_mac_stage(name="Gestion Plus"):
     (contents / "MacOS").mkdir(parents=True, exist_ok=True)
     resources = contents / "Resources"
     shutil.copytree(APP, resources / "application", dirs_exist_ok=True)
+    for path in EXTRA_FILES:
+        shutil.copyfile(path, resources / "application" / path.name)
     (resources / "application" / "release-version.txt").write_bytes(version_file())
     launcher = contents / "MacOS" / "ComptaPlus"
     shutil.copyfile(PACKAGING / "compta-plus-mac.sh", launcher)
@@ -89,6 +92,8 @@ def prepare_windows(name="Gestion Plus", icon=None):
     stage = BUILD / "win-stage"
     python = stage / "Python"
     shutil.copytree(APP, stage / "Application", dirs_exist_ok=True)
+    for path in EXTRA_FILES:
+        shutil.copyfile(path, stage / "Application" / path.name)
     (stage / "Application" / "release-version.txt").write_bytes(version_file())
     ns = "http://schemas.microsoft.com/wix/2006/wi"
     ET.register_namespace("", ns)

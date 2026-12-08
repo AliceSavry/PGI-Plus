@@ -338,6 +338,11 @@ class App:
         self._build_tabs()
         self._build_sidebar()
 
+    def check_release(self):
+        from release_updates import open_update_check
+
+        open_update_check(self.root)
+
     def _build_topbar(self):
         top = self.topbar
         right = tk.Frame(top, bg=TOPBAR)
@@ -413,6 +418,9 @@ class App:
         icon_button(right, "save", lambda: self.save_now(False), TOPBAR, TOPBAR_SOFT, "#cbd5e1", 30, "Enregistrer (Ctrl+S)").pack(side="left")
         icon_button(right, "download", self.export_report, TOPBAR, TOPBAR_SOFT, "#cbd5e1", 30, "Exporter le rapport").pack(side="left")
         icon_button(right, "help", lambda: self.navigate("guide"), TOPBAR, TOPBAR_SOFT, "#cbd5e1", 30, "Guide & échelles").pack(side="left")
+        tk.Button(right, text="Vérifier la mise à jour", font=font(8),
+                  command=self.check_release, relief="flat", bg=TOPBAR_SOFT,
+                  fg="#ffffff", cursor="hand2").pack(side="left", padx=(6, 0))
 
         avatar = tk.Canvas(right, width=30, height=30, bg=TOPBAR, highlightthickness=0, cursor="hand2")
         avatar.pack(side="left", padx=(8, 2))
@@ -1789,6 +1797,9 @@ def run(screenshot: str | None = None, start_page: str | None = None, start_duer
         root.after(250, finish)
         root.mainloop()
     else:
+        from release_updates import watch_for_updates
+
+        watch_for_updates(root)
         root.mainloop()
 
 

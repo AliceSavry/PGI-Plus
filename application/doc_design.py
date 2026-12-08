@@ -364,6 +364,12 @@ def _theme(template):
         "header_text": TEXT if transparent else WHITE,
         "header_muted": (MUTED if transparent else _blend(accent, WHITE, 0.80)),
         "row_h": row_h,
+        # Hauteur de la barre de titres du tableau : la mise en page
+        # « une page » peut la resserrer avec les lignes.
+        "head_h": _TABLE_HEAD_H,
+        # Espace ajouté au texte d'une ligne : la mise en page « une page »
+        # peut le réduire sans jamais rogner le texte lui-même.
+        "row_pad": 7.0,
     }
 
 
@@ -911,7 +917,7 @@ def _line_row_height(line, theme):
     base = float(theme.get("row_h", _ROW_H))
     text_h = (len(_line_caption_lines(line)) * _CAPTION_LINE_H
               + len(_line_date_lines(line)) * _DATE_LINE_H)
-    height = max(base, text_h + 7.0)
+    height = max(base, text_h + float(theme.get("row_pad", 7.0)))
     discount = model.parse_number(line.get("discount"))
     if discount and model.parse_number(line.get("line_discount_amount")) > 0:
         height += 7.5
@@ -921,6 +927,7 @@ def _line_row_height(line, theme):
 def _draw_table(page, doc, lines, top, theme):
     accent = theme["accent"]
     row_h = theme["row_h"]
+    head_h = float(theme.get("head_h", _TABLE_HEAD_H))
     table_right = A4_W - MARGIN
     # Demande de prix « sans tarif » : les colonnes de prix restent vides,
     # le fournisseur les complète à la main sur le document imprimé.
@@ -930,7 +937,7 @@ def _draw_table(page, doc, lines, top, theme):
         head_fill, head_text = accent, WHITE
     else:
         head_fill, head_text = CARD_ALT, TEXT
-    page.round(MARGIN, top, CONTENT_W, _TABLE_HEAD_H, 5, head_fill,
+    page.round(MARGIN, top, CONTENT_W, head_h, 5, head_fill,
                accent if theme["table"] == "line" else None, 0.8)
     heads = (("DÉSIGNATION", MARGIN + 11, "w"), ("QTÉ", 300, "e"),
              ("UNITÉ", 338, "e"), ("PU HT", 395, "e"),
@@ -939,7 +946,7 @@ def _draw_table(page, doc, lines, top, theme):
     for label, x, _anchor in heads:
         anchor = "nw" if _anchor == "w" else "ne"
         page.text(x, top + 7.5, label, 5.9, True, head_text, anchor)
-    y = top + _TABLE_HEAD_H
+    y = top + head_h
     if not lines:
         page.text(MARGIN + 11, y + 14, "Aucune ligne à afficher.", 6.5, False,
                   MUTED, "nw")
@@ -951,12 +958,19 @@ def _draw_table(page, doc, lines, top, theme):
         page.line(MARGIN, y, table_right, y,
                   BORDER if index else _blend(accent, WHITE, 0.86), 0.45)
         # Désignation repliée, puis les dates des sessions juste en dessous.
-        text_y = y + 4.5
-        for caption_line in _line_caption_lines(line):
+        # Le retrait du haut suit la hauteur réelle de la ligne : une ligne
+        # resserrée pour tenir sur une page ne fait jamais déborder le texte
+        # sur la ligne suivante.
+        caption_lines = _line_caption_lines(line)
+        date_lines = _line_date_lines(line)
+        text_h = (len(caption_lines) * _CAPTION_LINE_H
+                  + len(date_lines) * _DATE_LINE_H)
+        text_y = y + min(4.5, max(2.0, height - text_h - 1.2))
+        for caption_line in caption_lines:
             page.text(_CAPTION_X, text_y, caption_line, _CAPTION_SIZE, False,
                       TEXT, "nw")
             text_y += _CAPTION_LINE_H
-        for date_line in _line_date_lines(line):
+        for date_line in date_lines:
             page.text(_CAPTION_X + 8, text_y, date_line, _DATE_SIZE, False,
                       SOFT_MUTED, "nw")
             text_y += _DATE_LINE_H
@@ -1236,6 +1250,51 @@ def build_cgv_pages(dossier, doc=None):
     return pages
 
 
+def _paginate_chunks(lines, heights, first_full, cont_full, cont_last, total):
+    """Répartit les lignes sur le nombre minimal de pages, à hauteur égale.
+
+    L'ancienne pagination remplissait la dernière page à l'envers : une pièce
+    de trois lignes pouvait laisser une première page presque vide et tout le
+    reste sur la seconde. On calcule d'abord le nombre minimal de pages, puis
+    on répartit les lignes équitablement ; la dernière page garde la place du
+    pied de document. Aucune page intermédiaire n'est laissée à moitié vide.
+    """
+    count = 2
+    capacity = first_full + cont_last
+    while capacity < total - 0.01 and count < len(lines):
+        count += 1
+        capacity = first_full + cont_full * (count - 2) + cont_last
+    count = max(1, min(count, len(lines)))
+    caps = ([first_full] + [cont_full] * (count - 2) + [cont_last]
+            if count > 1 else [first_full])
+    chunks, offset, remaining = [], 0, total
+    for index in range(count):
+        left = count - index
+        if left == 1:
+            take = len(lines) - offset
+        else:
+            rest_cap = sum(caps[index + 1:])
+            minimum = max(0.0, remaining - rest_cap)
+            target = remaining / left
+            cap = caps[index]
+            used, take = 0.0, 0
+            while offset + take < len(lines):
+                height = heights[offset + take]
+                if used + height > cap + 0.01:
+                    break
+                if used >= minimum - 0.01 and used >= target - 0.01:
+                    break
+                used += height
+                take += 1
+            take = max(1, take)
+            take = min(take, len(lines) - offset - (left - 1))
+            take = max(1, take)
+        chunks.append(lines[offset:offset + take])
+        remaining -= sum(heights[offset:offset + take])
+        offset += take
+    return chunks
+
+
 def build_document_pages(dossier, doc, totals=None, template_override=None):
 
     """Construit les pages A4 d'une piece commerciale.
@@ -1283,7 +1342,6 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
 
     # Pages : on reserve sur la derniere page la place des totaux et d'un
     # bloc de mentions lisible. Le reste des lignes remplit les pages.
-    row_h = theme["row_h"]
     cont_top = 62.0
     first_page = Page("first")
     _draw_header(first_page, company, doc, settings, theme)
@@ -1301,57 +1359,66 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
     table_top += 4
 
     # Hauteur disponible pour le tableau sur une page qui porte les totaux.
+    # La reserve des mentions ne garde que leur hauteur reelle (plus une
+    # petite respiration) : l'ancien minimum fixe de 76 pt laissait une bande
+    # vide sous les totaux et poussait des lignes sur une seconde page alors
+    # qu'elles tenaient sur la premiere.
     totals_gap = 22.0
     notes_gap = 26.0
-    last_bottom = (CONTENT_BOTTOM - totals_gap - footer_h - notes_gap
-                   - max(76.0, min(notes_h, 150.0)))
+    notes_reserve = max(34.0, min(notes_h + 6.0, 150.0))
 
-    # Hauteur réelle de chaque ligne : un intitulé replié ou les dates d'une
+    def _caps(variant, gap_totals, gap_notes):
+        """Hauteurs utiles du tableau : premiere/continuation, avec/sans pied."""
+        head = float(variant.get("head_h", _TABLE_HEAD_H))
+        bottom = (CONTENT_BOTTOM - gap_totals - footer_h - gap_notes
+                  - notes_reserve)
+        return (
+            max(0.0, bottom - (table_top + head)),
+            max(0.0, CONTENT_BOTTOM - 4 - (table_top + head)),
+            max(0.0, bottom - (cont_top + head)),
+            max(0.0, CONTENT_BOTTOM - 4 - (cont_top + head)),
+        )
+
+    # « Une page si possible » : on essaie d'abord la presentation normale,
+    # puis on resserre progressivement les lignes, le titre du tableau et les
+    # ecarts du pied. On garde le premier reglage qui tient sur une seule
+    # page, donc une piece courte garde toute sa respiration.
+    fit_levels = (
+        (1.00, 22.0, 26.0, _TABLE_HEAD_H, 7.0),
+        (0.96, 19.0, 22.0, 21.0, 6.4),
+        (0.92, 17.0, 19.0, 20.0, 5.8),
+        (0.88, 15.0, 17.0, 19.0, 5.2),
+        (0.84, 13.0, 15.0, 18.0, 4.6),
+        (0.80, 12.0, 13.0, 17.5, 4.0),
+        (0.76, 11.0, 12.0, 17.0, 3.6),
+    )
+    line_heights = [_line_row_height(line, theme) for line in lines]
+    single_page = False
+    for scale, gap_totals, gap_notes, head_h, row_pad in fit_levels:
+        variant = dict(theme)
+        variant["row_h"] = max(11.2, round(theme["row_h"] * scale, 2))
+        variant["head_h"] = head_h
+        variant["row_pad"] = row_pad
+        heights = [_line_row_height(line, variant) for line in lines]
+        caps = _caps(variant, gap_totals, gap_notes)
+        if sum(heights) <= caps[0] + 0.01:
+            theme, line_heights = variant, heights
+            totals_gap, notes_gap = gap_totals, gap_notes
+            single_page = True
+            break
+
+    first_cap_last, first_cap_full, cont_cap_last, cont_cap_full = _caps(
+        theme, totals_gap, notes_gap)
+
+    # Hauteur reelle de chaque ligne : un intitule replie ou les dates d'une
     # facture de planification prennent plusieurs lignes. La pagination suit
     # donc les hauteurs, pas un nombre fixe de lignes par page.
-    line_heights = [_line_row_height(line, theme) for line in lines]
-    first_cap_last = max(0.0, last_bottom - (table_top + _TABLE_HEAD_H))
-    first_cap_full = max(0.0, CONTENT_BOTTOM - 4 - (table_top + _TABLE_HEAD_H))
-    cont_cap_last = max(0.0, last_bottom - (cont_top + _TABLE_HEAD_H))
-    cont_cap_full = max(0.0, CONTENT_BOTTOM - 4 - (cont_top + _TABLE_HEAD_H))
-
-    # Remplit les pages sans jamais dépasser le bas. La dernière page est
-    # réservée d'abord : on lui garde la plus grande fin de document qui tient
-    # au-dessus des totaux, puis les pages précédentes se remplissent. Sans
-    # cette réserve, une page trop chargée repoussait les totaux sous le pied
-    # de page.
     total_height = sum(line_heights)
-    if total_height <= first_cap_last + 0.01:
+    if single_page or total_height <= first_cap_last + 0.01:
         chunks = [lines]
     else:
-        # Dernière page : continuation, donc hauteur utile cont_cap_last.
-        last_count = 0
-        last_height = 0.0
-        for height in reversed(line_heights):
-            if last_count and last_height + height > cont_cap_last + 0.01:
-                break
-            last_height += height
-            last_count += 1
-        # Garde au moins une ligne sur la première page.
-        last_count = max(1, min(last_count, len(lines) - 1))
-        body = lines[:len(lines) - last_count]
-        last_lines = lines[len(lines) - last_count:]
-        body_heights = line_heights[:len(body)]
-        chunks, offset = [], 0
-        full_cap = first_cap_full
-        while offset < len(body):
-            used = 0.0
-            take = 0
-            while (offset + take < len(body)
-                   and used + body_heights[offset + take] <= full_cap + 0.01):
-                used += body_heights[offset + take]
-                take += 1
-            if take == 0:
-                take = 1
-            chunks.append(body[offset:offset + take])
-            offset += take
-            full_cap = cont_cap_full
-        chunks.append(last_lines)
+        chunks = _paginate_chunks(lines, line_heights, first_cap_full,
+                                  cont_cap_full, cont_cap_last, total_height)
     if not chunks:
         chunks = [[]]
 

@@ -34,8 +34,21 @@ DATA_KEY = "wordcraft_docs"
 META_KEY = "wordcraft_meta"
 PAGE_W = dd.A4_W
 PAGE_H = dd.A4_H
-DEFAULT_MARGIN = 56.0
-DEFAULT_MARGIN_MM = 20
+# WordCraft 0.20.1, SectionProps::default (crates/doc/src/section.rs) : marges
+# de 72 pt = 1 pouce = 25,4 mm, en-tête et pied à 36 pt. La page reste A4
+# (595,28 x 841,89 pt) pour les documents français de Gestion Plus.
+DEFAULT_MARGIN = 72.0
+DEFAULT_MARGIN_MM = 25.4
+DEFAULT_HEADER_FOOTER = 36.0
+# WordCraft 0.20.1, StyleSheet::builtin : corps Aptos 12 pt, titres Aptos Display.
+BODY_FONT = "Aptos"
+HEADING_FONT = "Aptos Display"
+HEADING_BLUE = "#0F4761"
+# Jeux de styles proposés par WordCraft 0.20.1 (galerie « Styles », chaîne
+# « CraftAptos DisplayAptosStudioGeorgiaGalleryHelvetica NeueAtelier… »).
+STYLE_SETS = ["Craft", "Aptos", "Studio", "Georgia", "Gallery", "Helvetica Neue",
+              "Atelier", "Palatino", "Darkroom", "Futura", "Avenir Next",
+              "Sketchbook", "Gill Sans"]
 PAGE_BREAK = "\f"
 PAGE_BREAK_LABEL = "··········  saut de page  ··········"
 STATUSES = ["Brouillon", "Finalisé", "Archivé"]
@@ -62,18 +75,19 @@ STYLE_LABELS = [
     ("numbered", "Numérotation"),
 ]
 STYLE_FROM_LABEL = {label: key for key, label in STYLE_LABELS}
-FONT_CHOICES = ["Georgia", "Times New Roman", "Segoe UI", "Arial", "Calibri", "Courier New"]
+FONT_CHOICES = ["Aptos", "Aptos Display", "Calibri", "Georgia", "Times New Roman",
+                "Segoe UI", "Arial", "Courier New"]
 SIZE_CHOICES = ["8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28"]
-MARGIN_PRESETS = {"Normale (2,5 cm)": 71.0, "Étroite (1,5 cm)": 43.0,
-                  "Large (3,5 cm)": 99.0, "Document (2 cm)": DEFAULT_MARGIN}
+MARGIN_PRESETS = {"Normale (2,54 cm)": 72.0, "Étroite (1,27 cm)": 36.0,
+                  "Modérée (2,54 / 1,91 cm)": 72.0, "Large (5,08 cm)": 144.0}
 
 # ---------------------------------------------------------------------------
 # Charte graphique commune à tous les documents Document
 # ---------------------------------------------------------------------------
 BRAND_KEY = "wordcraft_brand"
 DEFAULT_BRAND = {
-    "font": "Georgia",
-    "base_size": 10.5,
+    "font": BODY_FONT,
+    "base_size": 12.0,
     "accent": "#14263D",
     "header_style": "band",
     "header": "{{societe.nom}}",
@@ -1548,6 +1562,10 @@ def normalise(doc):
     doc.setdefault("status", "Brouillon")
     doc["status"] = doc["status"] if doc["status"] in STATUSES else "Brouillon"
     doc.setdefault("template_id", "")
+    doc.setdefault("model_id", "")
+    doc.setdefault("template_category", "Mes modèles")
+    doc.setdefault("template_description", "")
+    doc.setdefault("is_default_model", False)
     doc.setdefault("partner_id", "")
     doc.setdefault("contact_id", "")
     doc.setdefault("document_id", "")
@@ -1706,6 +1724,138 @@ def create_from_template(dossier, template_id="lettre", partner_id="", document_
     try:
         dossier.log("Document — document créé",
                     "%s · %s" % (doc["title"], template["name"]), doc["id"])
+        dossier.save()
+    except Exception:
+        pass
+    return doc
+
+
+def model_documents(dossier):
+    """Modèles personnalisés enregistrés dans le dossier (kind = modele)."""
+    docs = [doc for doc in ensure(dossier)
+            if doc.get("kind") == "modele" and doc.get("status") != "Archivé"]
+    docs.sort(key=lambda doc: (not bool(doc.get("is_default_model")),
+                               str(doc.get("title") or "").lower()))
+    return docs
+
+
+def default_model(dossier):
+    models = model_documents(dossier)
+    return next((doc for doc in models if doc.get("is_default_model")),
+                models[0] if models else None)
+
+
+def set_default_model(dossier, model_id):
+    """Un seul modèle par défaut ; None retire le drapeau."""
+    for doc in model_documents(dossier):
+        doc["is_default_model"] = bool(model_id and doc.get("id") == model_id)
+    try:
+        dossier.save()
+    except Exception:
+        pass
+    return next((doc for doc in model_documents(dossier)
+                 if doc.get("is_default_model")), None)
+
+
+def new_model(dossier, title="Nouveau modèle", description="",
+              category="Mes modèles"):
+    """Modèle vierge éditable : il conserve les champs de fusion."""
+    doc = normalise({
+        "id": "WC-" + uuid.uuid4().hex[:10].upper(),
+        "title": _text(title) or "Nouveau modèle",
+        "kind": "modele",
+        "status": "Brouillon",
+        "template_id": "",
+        "template_category": _text(category) or "Mes modèles",
+        "template_description": _text(description),
+        "paragraphs": [
+            block("TITRE DU MODÈLE", style="title", align="left"),
+            block("{{societe.nom}}", style="body", align="left"),
+            block("", style="body", align="left"),
+            block("Objet : {{document.objet}}", style="body", align="left"),
+            block("", style="body", align="left"),
+            block("{{client.nom}}", style="body", align="left"),
+            block("{{client.adresse}}", style="body", align="left"),
+            block("{{client.cpville}}", style="body", align="left"),
+            block("", style="body", align="left"),
+            block("Madame, Monsieur,", style="body", align="left"),
+            block("", style="body", align="left"),
+            block("Rédigez ici le corps de votre modèle. Les champs entre "
+                  "doubles accolades sont remplacés à la création du document.", "body"),
+            block("", style="body", align="left"),
+            block("Nous vous prions d'agréer, Madame, Monsieur, l'expression de "
+                  "nos salutations distinguées.", "body"),
+            block("", style="body", align="left"),
+            block("{{societe.nom}}", style="signature"),
+        ],
+        "history": [{"at": dt.datetime.now().isoformat(timespec="seconds"),
+                     "action": "Modèle créé", "user": "Administrateur"}],
+    })
+    apply_brand(doc, dossier)
+    ensure(dossier).insert(0, doc)
+    try:
+        dossier.log("Document — modèle créé", doc["title"], doc["id"])
+        dossier.save()
+    except Exception:
+        pass
+    return doc
+
+
+def create_from_model(dossier, model_id, partner_id="", document_id="",
+                      contact_id="", title="", resolve_now=True):
+    """Crée un document à partir d'un modèle personnalisé (pas un modèle intégré)."""
+    source = get(dossier, model_id)
+    if not source or source.get("kind") != "modele":
+        return None
+    partner = dossier.partner(partner_id) if partner_id else None
+    linked = dossier.doc(document_id) if document_id else None
+    if not partner and linked:
+        partner = dossier.partner(linked.get("partner_id"))
+    if not partner:
+        partner = next((p for p in dossier.partners
+                        if p.get("kind") == "customer" and p.get("active_state", 0) == 0),
+                       None)
+    chosen_contact = model.partner_contact(partner, contact_id) if partner else None
+    paragraphs = copy.deepcopy(source.get("paragraphs") or [])
+    merge_extra = copy.deepcopy(source.get("merge_extra") or {})
+    if resolve_now:
+        paragraphs = resolve_paragraphs(
+            paragraphs, dossier, linked, partner, merge_extra,
+            contact_id=str((chosen_contact or {}).get("id") or ""))
+    base_title = re.sub(r"^(?:Modèle|Modele)\s*[—\-:]\s*", "",
+                        str(source.get("title") or "Document"), flags=re.I)
+    if not title:
+        title = resolve(base_title, dossier, linked, partner, merge_extra, blank="",
+                        contact_id=str((chosen_contact or {}).get("id") or ""))
+    doc = normalise({
+        "id": "WC-" + uuid.uuid4().hex[:10].upper(),
+        "title": title or base_title or "Document",
+        "kind": "document",
+        "status": "Brouillon",
+        "template_id": source.get("template_id") or "",
+        "model_id": model_id,
+        "template_category": source.get("template_category") or "Mes modèles",
+        "template_description": source.get("template_description") or "",
+        "partner_id": partner.get("id") if partner else "",
+        "contact_id": str((chosen_contact or {}).get("id") or ""),
+        "document_id": linked.get("id") if linked else "",
+        "accent": source.get("accent") or "#14263D",
+        "paper": copy.deepcopy(source.get("paper") or {}),
+        "paragraphs": paragraphs,
+        "merge_extra": merge_extra,
+        "merge_snapshot": merge_values(
+            dossier, linked, partner, merge_extra,
+            contact_id=str((chosen_contact or {}).get("id") or "")),
+        "created": dt.datetime.now().isoformat(timespec="seconds"),
+        "updated": dt.datetime.now().isoformat(timespec="seconds"),
+        "history": [{"at": dt.datetime.now().isoformat(timespec="seconds"),
+                     "action": "Créé depuis le modèle Â« %s Â»" % source.get("title", ""),
+                     "user": "Administrateur"}],
+    })
+    ensure(dossier).insert(0, doc)
+    try:
+        dossier.log("Document — document créé depuis un modèle",
+                    "%s · %s" % (doc["title"], source.get("title", "")), doc["id"])
         dossier.save()
     except Exception:
         pass
@@ -2099,7 +2249,7 @@ def _docx_paragraph(element, style_map):
     return {"style": style, "align": align, "runs": runs}
 
 
-def _run_xml(item, default_font="Georgia"):
+def _run_xml(item, default_font="Aptos"):
     text = str(item.get("text", ""))
     props = []
     if item.get("bold"):
@@ -2119,7 +2269,7 @@ def _run_xml(item, default_font="Georgia"):
             props.append("<w:sz w:val=\"%d\"/>" % int(float(item.get("size")) * 2))
         except (TypeError, ValueError):
             pass
-    font = item.get("font") or default_font or "Georgia"
+    font = item.get("font") or default_font or "Aptos"
     props.append("<w:rFonts w:ascii=\"%s\" w:hAnsi=\"%s\"/>" % (
         xml_escape(font), xml_escape(font)))
     rpr = "<w:rPr>%s</w:rPr>" % "".join(props) if props else ""
@@ -2139,14 +2289,14 @@ DOCX_STYLE_IDS = {
     "h3": "Heading3", "quote": "Quote", "signature": "Signature",
 }
 DOCX_STYLE_SPACING = {
-    "title": ("0", "220"), "subtitle": ("0", "260"), "h1": ("260", "100"),
-    "h2": ("200", "80"), "h3": ("160", "60"), "quote": ("100", "120"),
-    "signature": ("180", "40"), "body": ("0", "100"), "bullet": ("0", "60"),
-    "numbered": ("0", "60"),
+    "title": ("0", "160"), "subtitle": ("0", "160"), "h1": ("360", "80"),
+    "h2": ("160", "80"), "h3": ("160", "80"), "quote": ("80", "160"),
+    "signature": ("80", "40"), "body": ("0", "160"), "bullet": ("0", "80"),
+    "numbered": ("0", "80"),
 }
 
 
-def _paragraph_xml(paragraph, default_font="Georgia"):
+def _paragraph_xml(paragraph, default_font="Aptos"):
     style = paragraph.get("style", "body")
     if style == "pagebreak" or paragraph_text(paragraph) == PAGE_BREAK:
         return "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
@@ -2176,28 +2326,30 @@ def _paragraph_xml(paragraph, default_font="Georgia"):
     return "<w:p><w:pPr>%s</w:pPr>%s</w:p>" % ("".join(ppr), "".join(runs))
 
 
-def _docx_styles(font="Georgia", base_size=10.5, accent="#14263D"):
-    font = xml_escape(font or "Georgia")
-    half = max(16, int(round(float(base_size or 10.5) * 2)))
-    accent = accent.lstrip("#").upper() or "14263D"
-    title_size = max(half + 8, int(round(half * 2.0)))
-    subtitle_size = max(half + 2, int(round(half * 1.1)))
-    h1_size = max(half + 4, int(round(half * 1.3)))
-    h2_size = max(half + 2, int(round(half * 1.12)))
+def _docx_styles(font="Aptos", base_size=12.0, accent="#0F4761"):
+    font = xml_escape(font or "Aptos")
+    half = max(16, int(round(float(base_size or 12.0) * 2)))
+    accent = accent.lstrip("#").upper() or "0F4761"
+    # WordCraft 0.20.1 : Title 28 pt, Subtitle 14 pt, titres 1 à 3 20/16/14 pt.
+    title_size = max(half + 8, 56)
+    subtitle_size = max(half + 2, 28)
+    h1_size = max(half + 4, 40)
+    h2_size = max(half + 2, 32)
+    h3_size = max(half, 28)
     return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="%s" w:hAnsi="%s"/><w:sz w:val="%d"/><w:color w:val="1D2B3A"/></w:rPr></w:rPrDefault>
-<w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="%s" w:hAnsi="%s"/><w:sz w:val="%d"/><w:color w:val="141414"/></w:rPr></w:rPrDefault>
+<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="220"/></w:pPr><w:rPr><w:b/><w:sz w:val="%d"/><w:color w:val="%s"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="260"/></w:pPr><w:rPr><w:i/><w:sz w:val="%d"/><w:color w:val="6F7F91"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="260" w:after="100"/></w:pPr><w:rPr><w:b/><w:sz w:val="%d"/><w:color w:val="%s"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="200" w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="%d"/><w:color w:val="1D3552"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="160" w:after="60"/></w:pPr><w:rPr><w:b/><w:sz w:val="22"/><w:color w:val="244A6B"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="100" w:after="120"/><w:ind w:left="567"/></w:pPr><w:rPr><w:i/><w:color w:val="6F7F91"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Signature"><w:name w:val="Signature"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="180" w:after="40"/></w:pPr><w:rPr><w:i/><w:color w:val="40536A"/></w:rPr></w:style>
-</w:styles>""" % (font, font, half, title_size, accent, subtitle_size,
-                 h1_size, accent, h2_size)
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="160"/></w:pPr><w:rPr><w:b/><w:sz w:val="%d"/><w:color w:val="141414"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="160"/></w:pPr><w:rPr><w:sz w:val="%d"/><w:color w:val="595959"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="360" w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="%d"/><w:color w:val="%s"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="160" w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="%d"/><w:color w:val="%s"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="160" w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="%d"/><w:color w:val="%s"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="80" w:after="160"/><w:ind w:left="480"/></w:pPr><w:rPr><w:i/><w:color w:val="595959"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Signature"><w:name w:val="Signature"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="80" w:after="40"/></w:pPr><w:rPr><w:i/><w:color w:val="595959"/></w:rPr></w:style>
+</w:styles>""" % (font, font, half, title_size, subtitle_size,
+                 h1_size, accent, h2_size, accent, h3_size, accent)
 
 
 def _docx_logo_xml(path):
@@ -2293,8 +2445,8 @@ def export_docx(doc, dossier, path):
     paper = doc.get("paper") or {}
     margin_mm = int(paper.get("margin_mm") or DEFAULT_MARGIN_MM)
     margin = max(720, int(margin_mm * 56.6929))
-    body_font = str(paper.get("font") or "Georgia")
-    body_size = float(paper.get("font_size") or 10.5)
+    body_font = str(paper.get("font") or "Aptos")
+    body_size = float(paper.get("font_size") or 12.0)
     accent = str(doc.get("accent") or "#14263D")
     body = "".join(_paragraph_xml(p, body_font) for p in doc.get("paragraphs") or [])
     logo_path = str(paper.get("logo_path")
@@ -2439,27 +2591,31 @@ def text_width(value, size, bold=False):
 
 
 STYLE_METRICS = {
-    "title": {"size": 20.0, "bold": True, "line": 25.0, "before": 0.0, "after": 10.0,
-              "color": "#14263D"},
-    "subtitle": {"size": 11.0, "bold": False, "italic": True, "line": 15.0,
-                 "before": 0.0, "after": 14.0, "color": "#6F7F91"},
-    "h1": {"size": 13.0, "bold": True, "line": 18.0, "before": 12.0, "after": 5.0,
-           "color": "#14263D"},
-    "h2": {"size": 11.2, "bold": True, "line": 16.0, "before": 9.0, "after": 4.0,
-           "color": "#1D3552"},
-    "h3": {"size": 10.4, "bold": True, "line": 15.0, "before": 7.0, "after": 3.0,
-           "color": "#244A6B"},
-    "body": {"size": 10.0, "line": 15.0, "before": 0.0, "after": 4.0, "color": "#1D2B3A"},
-    "quote": {"size": 9.8, "italic": True, "line": 14.5, "before": 4.0, "after": 5.0,
-              "color": "#6F7F91", "indent": 14.0},
-    "signature": {"size": 9.8, "italic": True, "line": 14.0, "before": 4.0, "after": 2.0,
-                  "color": "#40536A"},
-    "bullet": {"size": 10.0, "line": 14.5, "before": 0.0, "after": 2.0,
-               "color": "#1D2B3A", "indent": 14.0},
-    "numbered": {"size": 10.0, "line": 14.5, "before": 0.0, "after": 2.0,
-                 "color": "#1D2B3A", "indent": 14.0},
-    "pagebreak": {"size": 10.0, "line": 1.0, "before": 0.0, "after": 0.0,
-                  "color": "#1D2B3A"},
+    # WordCraft 0.20.1, StyleSheet::builtin (crates/doc/src/styles.rs) :
+    # Normal = Aptos 12 pt, interligne 1,15, 8 pt après ; Title = 28 pt ;
+    # Subtitle = 14 pt #595959 ; titres 1 à 3 = 20/16/14 pt, 18/8/8 pt avant,
+    # 4 pt après, couleur #0F4761.
+    "title": {"size": 28.0, "bold": True, "line": 32.2, "before": 0.0, "after": 8.0,
+              "color": "#141414"},
+    "subtitle": {"size": 14.0, "bold": False, "italic": False, "line": 16.1,
+                 "before": 0.0, "after": 8.0, "color": "#595959"},
+    "h1": {"size": 20.0, "bold": True, "line": 23.0, "before": 18.0, "after": 4.0,
+           "color": HEADING_BLUE},
+    "h2": {"size": 16.0, "bold": True, "line": 18.4, "before": 8.0, "after": 4.0,
+           "color": HEADING_BLUE},
+    "h3": {"size": 14.0, "bold": True, "line": 16.1, "before": 8.0, "after": 4.0,
+           "color": HEADING_BLUE},
+    "body": {"size": 12.0, "line": 13.8, "before": 0.0, "after": 8.0, "color": "#141414"},
+    "quote": {"size": 12.0, "italic": True, "line": 13.8, "before": 4.0, "after": 8.0,
+              "color": "#595959", "indent": 24.0},
+    "signature": {"size": 12.0, "italic": True, "line": 13.8, "before": 4.0, "after": 2.0,
+                  "color": "#595959"},
+    "bullet": {"size": 12.0, "line": 13.8, "before": 0.0, "after": 4.0,
+               "color": "#141414", "indent": 18.0},
+    "numbered": {"size": 12.0, "line": 13.8, "before": 0.0, "after": 4.0,
+                 "color": "#141414", "indent": 18.0},
+    "pagebreak": {"size": 12.0, "line": 1.0, "before": 0.0, "after": 0.0,
+                  "color": "#141414"},
 }
 
 
@@ -2769,15 +2925,15 @@ def render_html(doc, dossier, standalone=True):
     margin_mm = int(paper.get("margin_mm") or DEFAULT_MARGIN_MM)
     css = """
     @page { size: A4; margin: %dmm; }
-    body { font-family: Georgia, 'Times New Roman', serif; color:#1D2B3A; font-size:10pt; }
+    body { font-family: Aptos, Calibri, 'Segoe UI', Arial, sans-serif; color:#141414; font-size:12pt; line-height:1.15; }
     .page { background:white; max-width: 170mm; margin: 0 auto; padding: 6mm 0; }
     .p { margin: 0 0 4pt; line-height:1.4; }
-    .title { font-size:20pt; font-weight:bold; color:#14263D; margin-bottom:10pt; }
-    .subtitle { font-size:11pt; font-style:italic; color:#6F7F91; margin-bottom:14pt; }
+    .title { font-size:28pt; font-weight:bold; color:#141414; margin-bottom:8pt; }
+    .subtitle { font-size:14pt; color:#595959; margin-bottom:8pt; }
     .h1 { font-size:13pt; font-weight:bold; margin:12pt 0 5pt; }
     .h2 { font-size:11.2pt; font-weight:bold; margin:9pt 0 4pt; }
     .h3 { font-size:10.4pt; font-weight:bold; margin:7pt 0 3pt; }
-    .quote { font-style:italic; color:#6F7F91; margin-left:14pt; }
+    .quote { font-style:italic; color:#595959; margin-left:24pt; }
     .signature { font-style:italic; color:#40536A; }
     .bullet { margin-left:14pt; }
     .numbered { margin-left:14pt; }

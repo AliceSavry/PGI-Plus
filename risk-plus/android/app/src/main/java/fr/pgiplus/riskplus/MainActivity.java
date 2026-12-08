@@ -38,6 +38,19 @@ public class MainActivity extends Activity {
     private static final int EXPORT = 2;
     private ValueCallback<Uri[]> pendingImport;
     private String pendingExport;
+    private final ReleaseReminder releaseReminder = new ReleaseReminder(this);
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        releaseReminder.start();
+    }
+
+    @Override
+    protected void onPause() {
+        releaseReminder.stop();
+        super.onPause();
+    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -114,6 +127,10 @@ public class MainActivity extends Activity {
         if (pendingExport != null || message == null || message.length() > 16000000) return;
         try {
             JSONObject export = new JSONObject(message);
+            if ("check-update".equals(export.optString("action"))) {
+                releaseReminder.checkManually();
+                return;
+            }
             String name = export.getString("name");
             if (!name.matches("risk-plus-[a-zA-Z0-9_-]+\\.(json|html)")) return;
             Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)

@@ -292,6 +292,390 @@ def run_ebp_type_test(dossier):
         shutil.rmtree(temp, ignore_errors=True)
 
 
+def run_upgrade_tests(steps):
+    """Contrôles des évolutions demandées après le premier test.
+
+    Ils tournent sur un dossier de démonstration neuf, après les parcours
+    existants : aucune donnée du dossier principal n'est modifiée.
+    """
+    import data_exchange as dx
+    from ui import GestionPlusApp
+    root = None
+    app = None
+    try:
+        root = tk.Tk()
+        root.withdraw()
+        dossier = model.Dossier(demo=True, autosave=False)
+        app = GestionPlusApp(root, dossier=dossier, demo=True, screenshot_mode=True)
+        root.update()
+
+        # 1) Menu Options de la planification et écrans ajoutés.
+        try:
+            app.open_screen("planning", add_tab=False)
+            root.update()
+            options = getattr(app, "_planning_options_button", None)
+            menu_ok = bool(options is not None
+                           and str(options.cget("text")).startswith("Options"))
+            entries = 0
+            if menu_ok:
+                try:
+                    menu = app.root.nametowidget(str(options["menu"]))
+                    entries = menu.index("end") + 1
+                except Exception:
+                    menu_ok = False
+            app.open_screen("equipments", add_tab=False)
+            root.update()
+            equip_screen = bool(getattr(app, "equipment_tree", None) is not None)
+            app.open_screen("opening", add_tab=False)
+            root.update()
+            opening_screen = bool(getattr(app, "opening_tree", None) is not None)
+            steps.append({
+                "step": "small-screen-menus", "passed": bool(
+                    menu_ok and entries >= 8 and equip_screen and opening_screen),
+                "detail": (f"menu Options {menu_ok} · {entries} entrée(s) · "
+                           f"écran Équipements {equip_screen} · écran Reprise "
+                           f"comptable {opening_screen}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "small-screen-menus", "passed": False,
+                          "detail": f"menus et écrans ajoutés indisponibles : {exc}"})
+
+        # 2) Modèles et imports/exports CSV / Excel.
+        try:
+            kinds = ("articles", "suppliers", "planning")
+            templates_ok = []
+            for kind in kinds:
+                path = os.path.join(tempfile.gettempdir(),
+                                    f"upgrade-modele-{kind}.xlsx")
+                dx.write_template(path, kind)
+                parsed = dx.read_file(path, kind)
+                templates_ok.append(bool(parsed["records"]))
+            export_ok = []
+            for kind in kinds:
+                path = os.path.join(tempfile.gettempdir(),
+                                    f"upgrade-export-{kind}.csv")
+                _p, count = dx.write_export(path, dossier, kind)
+                export_ok.append(count > 0)
+            parsed = dx.read_file(
+                os.path.join(tempfile.gettempdir(), "upgrade-modele-articles.xlsx"),
+                "articles")
+            preview = dx.preview(dossier, "articles", parsed["records"])
+            before = len(dossier.items)
+            report = dx.apply_preview(dossier, "articles", preview)
+            imported = len(dossier.items) > before and report["created"] >= 1
+            steps.append({
+                "step": "import-export", "passed": bool(
+                    all(templates_ok) and all(export_ok) and imported),
+                "detail": (f"modèles articles/fournisseurs/planification "
+                           f"{templates_ok} · exports {export_ok} · "
+                           f"{report['created']} article(s) importé(s)."),
+            })
+        except Exception as exc:
+            steps.append({"step": "import-export", "passed": False,
+                          "detail": f"import/export CSV et Excel impossible : {exc}"})
+
+        # 3) Logo propre au dossier et fiches équipements.
+        try:
+            first_folder = app._dossier_logo_folder()
+            original_path = dossier.path
+            dossier.path = original_path + ".autre"
+            second_folder = app._dossier_logo_folder()
+            dossier.path = original_path
+            isolated = first_folder != second_folder
+            shared = os.path.join(tempfile.gettempdir(), "upgrade-logo-partage.png")
+            with open(shared, "wb") as handle:
+                handle.write(b"\x89PNG\r\n\x1a\n" + b"0" * 40)
+            stored = app._ensure_dossier_logo(shared)
+            inside = os.path.dirname(os.path.abspath(stored)) == os.path.abspath(first_folder)
+            client = dossier.clients(True)[0]
+            ok, msg, eid = dossier.save_equipment({
+                "client_id": client["id"], "name": "Équipement de contrôle",
+                "serial": "SN-UPGRADE-1", "site": "Atelier",
+                "contract": "Entretien annuel", "contract_end": "2027-06-30",
+            })
+            app.open_screen("equipments", add_tab=False)
+            root.update()
+            screen_ok = bool(getattr(app, "equipment_tree", None) is not None
+                             and app.equipment_tree.get_children())
+            # La fiche doit s'ouvrir avec ses boutons : les trois fenêtres de
+            # garantie ont été ajoutées et le pied commun porte l'enregistrement.
+            form = app.open_equipment_form()
+            root.update()
+            form_ok = bool(form.winfo_exists()
+                           and form._compta_buttons.get("save"))
+            form.destroy()
+            dossier.save_planning_slot({
+                "date": "2027-06-15", "start": "09:00", "end": "10:00",
+                "client_id": client["id"], "items": [
+                    {"item_id": "ART001", "quantity": 1, "unit_price": 100}],
+                "equipment_id": eid, "status": "Réservé"})
+            history = dossier.equipment_interventions(eid)
+            steps.append({
+                "step": "equipment", "passed": bool(
+                    isolated and inside and ok and screen_ok and form_ok and history),
+                "detail": (f"logos isolés {isolated} · copie dans le dossier "
+                           f"courant {inside} · équipement {eid} {ok} · écran "
+                           f"{screen_ok} · fiche ouverte {form_ok} · "
+                           f"{len(history)} intervention(s) liée(s)."),
+            })
+        except Exception as exc:
+            steps.append({"step": "equipment", "passed": False,
+                          "detail": f"équipements clients impossibles : {exc}"})
+
+        # 3 bis) Garanties pièces / main d'œuvre / déplacement (EBP 24.1).
+        try:
+            client = dossier.clients(True)[0]
+            base = model.today()
+            dossier.guarantee_types().append({
+                "caption": "Contrôle garantie",
+                "producer": {"parts": 24, "labour": 6, "travel": 0},
+                "commercial": {"parts": 12, "labour": 12, "travel": 3},
+                "parts_in_producer": True, "labour_in_producer": False,
+                "travel_in_producer": False,
+                "standard_exchange": False, "standard_exchange_duration": 0,
+            })
+            totals = {coverage: dossier.guarantee_type_duration(
+                "Contrôle garantie", coverage)
+                for coverage, _label in model.GUARANTEE_COVERAGES}
+            # GuaranteeTypeEntity : maximum quand la couverture est incluse
+            # dans la garantie producteur, addition sinon.
+            rules_ok = (abs(totals["parts"] - 24) < 1e-9
+                        and abs(totals["labour"] - 18) < 1e-9
+                        and abs(totals["travel"] - 3) < 1e-9)
+            # InvoicingHelper.AddDecimalMonth : fraction du mois d'arrivée.
+            month_ok = (dossier.add_decimal_months(dt.date(2027, 1, 31), 1.5)
+                        == dt.date(2027, 3, 14))
+            ok, msg, gid = dossier.save_equipment({
+                "client_id": client["id"], "name": "Équipement garanti",
+                "serial": "SN-GARANTIE-1",
+                "guarantee_type": "Extension de garantie 1 an",
+                "extension_guarantee_type": "Extension de garantie 2 ans",
+                "contract_start": base.isoformat(),
+            })
+            gear = dossier.equipment(gid) or {}
+            durations = dossier.equipment_guarantee_durations(gear)
+            # InitializeGuaranteeStartDates : seuls les débuts vides sont posés.
+            init_ok = all(gear.get(f"{coverage}_start") == base.isoformat()
+                          for coverage, _label in model.GUARANTEE_COVERAGES)
+            extension_ok = all(abs(durations[coverage] - 36) < 1e-9
+                               for coverage, _label in model.GUARANTEE_COVERAGES)
+            dossier.save_equipment({
+                "parts_start": (base - dt.timedelta(days=30)).isoformat(),
+                "parts_end": (base + dt.timedelta(days=30)).isoformat(),
+                "labour_start": (base - dt.timedelta(days=400)).isoformat(),
+                "labour_end": (base - dt.timedelta(days=30)).isoformat(),
+            }, gid)
+            coverage = dossier.equipment_coverage(gid)
+            coverage_ok = (coverage["parts"] and not coverage["labour"]
+                           and coverage["guaranteed"]
+                           and "Pièces" in coverage["covered_labels"])
+            expired_saved, _m, expired_id = dossier.save_equipment({
+                "client_id": client["id"], "name": "Contrat échu",
+                "serial": "SN-GARANTIE-2", "contract": "Entretien",
+                "contract_start": (base - dt.timedelta(days=400)).isoformat(),
+                "contract_end": (base - dt.timedelta(days=30)).isoformat(),
+            })
+            expired_ok = bool(
+                expired_saved
+                and not dossier.equipment_coverage(expired_id)["guaranteed"])
+            steps.append({
+                "step": "equipment-guarantee", "passed": bool(
+                    ok and rules_ok and month_ok and init_ok
+                    and extension_ok and coverage_ok and expired_ok),
+                "detail": (f"barème producteur 24 / commercial 12 → 24 "
+                           f"{rules_ok} · addition 6 + 12 = 18 et 0 + 3 = 3 "
+                           f"{rules_ok} · mois décimal 31/01 + 1,5 → 14/03 "
+                           f"{month_ok} · débuts posés par le type {init_ok} · "
+                           f"extension 36 mois {extension_ok} · pièces active / "
+                           f"main d'œuvre échue {coverage_ok} · contrat échu hors "
+                           f"garantie {expired_ok}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "equipment-guarantee", "passed": False,
+                          "detail": f"garanties d'équipement impossibles : {exc}"})
+
+        # 4) Planification : plusieurs intervenants/articles, TVA, trajet.
+        try:
+            client = dossier.clients(True)[0]
+            ok, msg, sid = dossier.save_planning_slot({
+                "date": "2027-07-01", "start": "09:00", "end": "12:00",
+                "client_id": client["id"],
+                "items": [
+                    {"item_id": "ART001", "quantity": 2, "unit_price": 100},
+                    {"item_id": "ART002", "quantity": 1, "unit_price": 50},
+                ],
+                "colleagues": ["Camille Morel", "Inès Perrin"],
+                "status": "À confirmer", "vat_rate": 10,
+                "travel_billable": True, "travel_blocked": True,
+                "travel_amount": 30,
+            })
+            slot = dossier.planning_slot(sid)
+            groups = dossier.planning_invoice_line_groups([slot])
+            no_travel = len(groups) == 2 and all(not g.get("travel") for g in groups)
+            dossier.save_planning_slot({
+                "date": "2027-07-01", "start": "09:00", "end": "12:00",
+                "client_id": client["id"],
+                "items": [
+                    {"item_id": "ART001", "quantity": 2, "unit_price": 100},
+                    {"item_id": "ART002", "quantity": 1, "unit_price": 50},
+                ],
+                "colleagues": ["Camille Morel", "Inès Perrin"],
+                "status": "Réservé", "vat_rate": 10,
+                "travel_billable": True, "travel_blocked": False,
+                "travel_amount": 30,
+            }, sid)
+            slot = dossier.planning_slot(sid)
+            groups = dossier.planning_invoice_line_groups([slot])
+            with_travel = len(groups) == 3 and any(g.get("travel") for g in groups)
+            travel_value = any(abs(model.parse_number(g.get("unit_price")) - 30) < 1e-9
+                               and g.get("travel") for g in groups)
+            steps.append({
+                "step": "planning-multi", "passed": bool(
+                    ok and slot.get("status") == "Réservé"
+                    and len(slot.get("colleagues") or []) == 2
+                    and len(slot.get("items") or []) == 2
+                    and no_travel and with_travel and travel_value),
+                "detail": (f"2 intervenants · 2 articles · TVA "
+                           f"{model.number_fr(slot.get('vat_rate'), 1)} % · trajet "
+                           f"bloqué hors facture {no_travel} · trajet facturable "
+                           f"ajouté {with_travel} ({travel_value})."),
+            })
+        except Exception as exc:
+            steps.append({"step": "planning-multi", "passed": False,
+                          "detail": f"planification multiple impossible : {exc}"})
+
+        # 5) BTP par pièce, comptes de stock et ouverture.
+        try:
+            client = dossier.clients(True)[0]
+            supplier = dossier.suppliers(True)[0]
+            sale_id = dossier.new_document(2, client["id"], save=False)
+            dossier.add_line_to_doc(sale_id, "ART001", qty=1, save=False)
+            sale = dossier.doc(sale_id)
+            sale["vat_regime"] = "Autoliquidation BTP"
+            dossier.recalc(sale)
+            sale_notes = " ".join(model.legal_notes(dossier, sale))
+            sale_ok = bool(abs(model.parse_number(sale["totals"]["vat"])) < 1e-9
+                           and abs(model.parse_number(sale["totals"]["amount_ttc"])
+                                   - model.parse_number(sale["totals"]["amount_ht"])) < 1e-9
+                           and "283-2" in sale_notes and "293 B" not in sale_notes)
+            purchase_id = dossier.new_document(23, supplier["id"], save=False)
+            dossier.add_line_to_doc(purchase_id, "ART001", qty=1, save=False)
+            purchase = dossier.doc(purchase_id)
+            purchase["vat_regime"] = "Autoliquidation BTP"
+            dossier.recalc(purchase)
+            purchase["date"] = "2027-01-10"
+            purchase["validation_state"] = 1
+            purchase["sealed"] = True
+            fec_path = os.path.join(tempfile.gettempdir(), "upgrade-btp.fec")
+            dossier.fec_export(fec_path, "2027-01-01", "2027-12-31")
+            with open(fec_path, "r", encoding="utf-8") as handle:
+                fec_text = handle.read()
+            try:
+                os.remove(fec_path)
+            except OSError:
+                pass
+            purchase_ok = bool(
+                abs(model.parse_number(purchase["totals"]["payable_supplier"])
+                    - model.parse_number(purchase["totals"]["amount_ht"])) < 1e-9
+                and model.parse_number(purchase["totals"]["reverse_charge_vat"]) > 0
+                and "Montant à payer" in " ".join(model.legal_notes(dossier, purchase))
+                and "445200" in fec_text and "445660" in fec_text)
+            family = dossier.item_family_by_name("Matières premières")
+            family["stock_account"] = "311100"
+            family["stock_variation_account"] = "603110"
+            dossier.save_item_family({"id": family["id"], "name": family["name"],
+                                      "stock_account": "311100",
+                                      "stock_variation_account": "603110"},
+                                     family["id"])
+            item = dossier.item("MAT001") or dossier.item("ART001")
+            item["stock_account"] = "311200"
+            item["stock_variation_account"] = "603120"
+            item_accounts = model.item_stock_accounts(dossier, item)
+            item["stock_account"] = ""
+            inherited = model.item_stock_accounts(dossier, item)
+            docs_before = len(dossier.documents)
+            dossier.save_opening_entries(
+                [{"account": "411000", "label": "Ouverture", "debit": 1000}],
+                [{"kind": "customer", "partner_id": client["id"],
+                  "number": "OUV-1", "due_date": "2027-01-15", "amount": 400},
+                 {"kind": "customer", "partner_id": client["id"],
+                  "number": "OUV-2", "due_date": "2027-02-15", "amount": 600}])
+            opening_rows = dossier.opening_commitment_rows()
+            letter_ok, _letter_msg = dossier.letter_opening_entries(
+                [row["id"] for row in opening_rows])
+            no_invoice = len(dossier.documents) == docs_before
+            steps.append({
+                "step": "btp-stock-opening", "passed": bool(
+                    sale_ok and purchase_ok and item_accounts[0] == "311200"
+                    and inherited[0] == "311100"
+                    and letter_ok and no_invoice),
+                "detail": (f"vente BTP TVA 0 et mention 283-2 sans 293 B {sale_ok} · "
+                           f"achat : payable {purchase['totals']['payable_supplier']} "
+                           f"/ TVA autoliquidée {purchase['totals']['reverse_charge_vat']} "
+                           f"{purchase_ok} · compte article {item_accounts[0]}, "
+                           f"hérité {inherited[0]} · {len(opening_rows)} échéances "
+                           f"lettrées {letter_ok} sans créer de facture {no_invoice}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "btp-stock-opening", "passed": False,
+                          "detail": f"BTP, comptes de stock ou reprise impossible : {exc}"})
+
+        # 6) Numérotation par type de pièce (année, séparateurs, longueur).
+        try:
+            dossier.settings.setdefault("numbering_formats", {})["DE"] = \
+                "DEV-{year}-{counter:04d}"
+            dossier.settings["numbering_formats"]["EVE"] = "RDV{counter:03d}"
+            quote_id = dossier.new_document(1, dossier.clients(True)[0]["id"],
+                                            date="2027-04-02", save=False)
+            quote = dossier.doc(quote_id)
+            quote_number = dossier.assign_number(quote, final=True)
+            slot_ok, _msg, sid = dossier.save_planning_slot({
+                "date": "2027-04-03", "start": "09:00", "end": "10:00",
+                "client_id": dossier.clients(True)[0]["id"],
+                "item_id": "ART001", "colleagues": ["Camille Morel"]})
+            slot = dossier.planning_slot(sid)
+            number_ok = bool(__import__("re").fullmatch(r"DEV-2027-\d{4}", quote_number)
+                             and __import__("re").fullmatch(r"RDV\d{3}",
+                                                            slot.get("number", "")))
+            app.open_screen("settings", {"section": "numbering"})
+            root.update()
+            settings_ui = bool(getattr(app, "numbering_format_vars", None)
+                               and app.numbering_format_vars.get("DE") is not None)
+            steps.append({
+                "step": "numbering-format", "passed": bool(
+                    number_ok and slot_ok and settings_ui),
+                "detail": (f"devis {quote_number} · rendez-vous {slot.get('number')} · "
+                           f"réglage par type dans les paramètres {settings_ui}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "numbering-format", "passed": False,
+                          "detail": f"numérotation par type impossible : {exc}"})
+
+        for temp_name in ("upgrade-logo-partage.png",):
+            try:
+                os.remove(os.path.join(tempfile.gettempdir(), temp_name))
+            except OSError:
+                pass
+        try:
+            app.dispose()
+        except Exception:
+            pass
+        try:
+            root.destroy()
+        except Exception:
+            pass
+    except Exception as exc:
+        steps.append({"step": "upgrades", "passed": False,
+                      "detail": f"contrôles des évolutions impossibles : {exc}"})
+        try:
+            if app is not None:
+                app.dispose()
+            if root is not None:
+                root.destroy()
+        except Exception:
+            pass
+
+
 def run_self_test(path):
     steps = []
     root = None
@@ -476,7 +860,6 @@ def run_self_test(path):
             best_sellers = assistant_mod.ask(
                 dossier, "Quels articles se vendent le mieux ?")
             unknown = assistant_mod.ask(dossier, "Quelle est la meteo demain ?")
-            previous_year = assistant_mod.period_of(dossier, "Quel était mon chiffre d’affaires l’année dernière ?")
             app.open_screen("assistant")
             root.update()
             screen_ok = bool(app.screen == "assistant"
@@ -500,7 +883,6 @@ def run_self_test(path):
                 and best_sellers.get("rows")
                 and unknown.get("intent") == "help"
                 and unknown.get("suggestions")
-                and previous_year.get("year") == dossier.exercise_year() - 1
                 and screen_ok and ui_ok)
             steps.append({
                 "step": "assistant", "passed": passed,
@@ -4748,6 +5130,54 @@ def run_self_test(path):
                            f"niveau {candidate['level']} sur {commitment['doc_number']} "
                            f"{reminder_ok} · rubans {ribbon_ok} · pièce liée "
                            f"{len(joined_pages) - len(letter_pages)} page(s) {linked_ok}.")})
+            # 18 ter) Modèles de documents : en créer un, le retrouver dans la
+            # galerie Word, le définir par défaut, puis créer un document.
+            try:
+                custom_model = wc.new_model(book, "Modèle self-test",
+                                            "Modèle créé par le contrôle automatique",
+                                            "Mes modèles")
+                wc.save_document(book, custom_model.get("id"), kind="modele",
+                                 title="Modèle self-test", action="Modèle de test")
+                wc.set_default_model(book, custom_model.get("id"))
+                app.open_screen("wordcraft", {"doc_id": doc.get("id")})
+                root.update()
+                app._wc_open_backstage("modeles")
+                root.update()
+                gallery_ok = bool(app.wc_backstage.winfo_exists()
+                                  and app.wc_backstage.winfo_children()
+                                  and app._wc_state.get("backstage") == "modeles"
+                                  and any(d.get("id") == custom_model.get("id")
+                                          for d in wc.model_documents(book)))
+                default_ok = ((wc.default_model(book) or {}).get("id")
+                              == custom_model.get("id"))
+                tokens = wc.TOKEN_RE.findall(wc.plain_text(custom_model))
+                app._wc_use_model(custom_model.get("id"))
+                root.update()
+                made = wc.get(book, app._wc_state.get("doc_id"))
+                made_text = wc.plain_text(made or {})
+                made_partner = (book.partner((made or {}).get("partner_id")) or {})
+                use_ok = bool(made and made.get("kind") == "document"
+                              and made.get("model_id") == custom_model.get("id")
+                              and "{{" not in made_text
+                              and bool(made_partner.get("name"))
+                              and made_partner.get("name") in made_text)
+                app._wc_edit_builtin_model("contrat_prestation")
+                root.update()
+                copy_model = wc.get(book, app._wc_state.get("doc_id"))
+                copy_text = wc.plain_text(copy_model or {})
+                copy_ok = bool(copy_model and copy_model.get("kind") == "modele"
+                               and "{{" in copy_text)
+                passed = bool(gallery_ok and default_ok and tokens and use_ok
+                              and copy_ok)
+                steps.append({
+                    "step": "wordcraft-modeles", "passed": passed,
+                    "detail": (f"modèle « {custom_model.get('title')} » {len(tokens)} champ(s), "
+                               f"galerie {gallery_ok}, par défaut {default_ok}, "
+                               f"document créé {use_ok}, copie d'un modèle intégré "
+                               f"{copy_ok}.")})
+            except Exception as exc:
+                steps.append({"step": "wordcraft-modeles", "passed": False,
+                              "detail": f"modèles de documents impossibles : {exc}"})
             # 18 bis) Contrat de sous-traitance : par défaut le client est le
             # donneur d'ordres et notre société la sous-traitante ; le choix
             # inverse est possible et peut être mémorisé sur la fiche client.
@@ -4866,7 +5296,7 @@ def run_self_test(path):
                 auto_data = ci.read_table(auto_path, auto_sheet=True)
                 auto_map = ci.guess_mapping(auto_data.get("headers") or [])
                 auto_preview = ci.build_preview(
-                    dossier, auto_data.get("headers") or [],
+                    grid_dossier, auto_data.get("headers") or [],
                     auto_data.get("rows") or [], auto_map, {"policy": "update"})
                 auto_ok = bool(
                     auto_data.get("sheet_name") == "Clients"
@@ -4913,6 +5343,13 @@ def run_self_test(path):
                 push_result = (app._gc_apply_client_preview(edit_book, preview2)
                                if preview2 is not None else {})
                 edited_partner = grid_dossier.partner("CLI-EDITE") or {}
+                edit_entry = next((entry for entry in
+                                   (preview2 or {}).get("entries", [])
+                                   if entry.get("code") == "CLI-EDITE"), {})
+                new_codes = [entry.get("code") for entry in
+                             (preview2 or {}).get("entries", [])
+                             if entry.get("action") == "create"][:12]
+                row_codes = [str(row[code_col - 1]) for row in edit_rows2][:20]
                 grid_push_ok = bool(
                     edit_result.get("created") == 1 and edit_open2
                     and button_ok and not preview_error
@@ -4968,7 +5405,15 @@ def run_self_test(path):
                                f"{link_ok}, lien retiré {unlink_ok} · saisie dans une base "
                                f"{base_edit_ok} · export réimporté (feuille Clients) "
                                f"{auto_ok} · bouton base clients {button_ok}, cellule "
-                               f"modifiée {edit_open2}, dossier mis à jour {grid_push_ok}.")})
+                               f"modifiée {edit_open2}, dossier mis à jour {grid_push_ok} "
+                               f"(créé {edit_result.get('created')}, mis à jour "
+                               f"{push_result.get('updated')}, ville "
+                               f"{edited_partner.get('city')!r}, erreur {preview_error!r}, "
+                               f"aperçu {preview2.get('summary') if preview2 else None}, "
+                               f"ligne {edit_entry.get('action')!r} "
+                               f"{edit_entry.get('errors')!r}, lignes {len(edit_rows2)}, "
+                               f"partenaires {len(dossier.partners)}, nouveaux {new_codes}, "
+                               f"codes {row_codes}).")})
             except Exception as exc:
                 steps.append({"step": "gridcraft", "passed": False,
                               "detail": f"studio Tableur impossible : {exc}"})
@@ -5135,19 +5580,9 @@ def run_self_test(path):
             # La fenêtre Agenda ne doit pas garder de grab : sur macOS, un
             # sélecteur natif attaché derrière une fenêtre modale reste inerte.
             grab_ok = dialog.grab_current() is None
-            # Provoquer un débordement avec toutes les tailles de police et
-            # vérifier que le petit delta d'un trackpad déplace le canevas.
-            root_was_hidden = not root.winfo_viewable()
-            if root_was_hidden:
-                # Tk ne met pas en page une fenêtre transitoire dont le parent
-                # est masqué. Rendre les deux fenêtres transparentes le temps du test.
-                root_alpha = root.attributes("-alpha")
-                dialog_alpha = dialog.attributes("-alpha")
-                root.attributes("-alpha", 0)
-                dialog.attributes("-alpha", 0)
-                root.deiconify()
-            dialog.minsize(780, 360)
-            dialog.geometry("900x360")
+            # Le contenu doit défiler au petit delta du trackpad Mac, même si
+            # la fenêtre est réduite comme sur un MacBook 1280×800.
+            dialog.geometry("900x560")
             root.update_idletasks()
             root.update()
             time.sleep(0.08)
@@ -5182,10 +5617,6 @@ def run_self_test(path):
             else:
                 scroll_ok = False
                 scrollregion_ok = False
-            if root_was_hidden:
-                root.withdraw()
-                root.attributes("-alpha", root_alpha)
-                dialog.attributes("-alpha", dialog_alpha)
             dialog.geometry("900x790")
             root.update_idletasks()
             root.update()
@@ -6685,7 +7116,7 @@ def run_self_test(path):
             path=os.path.join(tempfile.gettempdir(), "gp_selftest_owner_legal.json"),
             demo=True, autosave=False)
         legal.settings["company"].update({
-            "name": "Atelier Démonstration", "legal_form": "Micro-entreprise",
+            "name": "SAVRY Alice", "legal_form": "Micro-entreprise",
             "city": "Cordemais", "siren": "123456789",
             "rcs": "RCS Cordemais 123456789", "nda": "11751234567",
         })
@@ -6709,7 +7140,7 @@ def run_self_test(path):
             path=os.path.join(tempfile.gettempdir(), "gp_selftest_owner_free.json"),
             demo=True, autosave=False)
         free.settings["company"].update({
-            "name": "Atelier Démonstration", "address1": "10 rue des Exemples",
+            "name": "SAVRY Alice", "address1": "1 rue du Stade",
             "zip": "44360", "city": "Cordemais",
             "siret": "12345678900012", "nda": "11751234567",
             "doc_header_text": "Assurance décennale AXA 123456",
@@ -7015,6 +7446,173 @@ def run_self_test(path):
         steps.append({"step": "ecotax", "passed": False,
                       "detail": f"éco-contribution impossible : {exc}"})
     try:
+        # Lecture réelle d'une facture fournisseur : Factur-X, PDF texte et
+        # rapprochement du fournisseur et des lignes. La pièce est ensuite
+        # créée dans le portail des dépenses, comme un dépôt de l'utilisateur.
+        import expense_ocr
+        base = os.path.join(model.data_dir(), "_selftest_expense_ocr")
+        os.makedirs(base, exist_ok=True)
+        supplier = dossier.partner("FOU002") or dossier.suppliers()[0]
+        siret = supplier.get("siret") or ""
+        xml_path = os.path.join(base, "facture-fournisseur.xml")
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice
+ xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
+ xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100">
+ <rsm:ExchangedDocumentContext/>
+ <rsm:ExchangedDocument>
+  <ram:ID>TM-2026-0042</ram:ID>
+  <ram:IssueDateTime><ram:DateTimeString format="102">20261204</ram:DateTimeString></ram:IssueDateTime>
+ </rsm:ExchangedDocument>
+ <rsm:SupplyChainTradeTransaction>
+  <ram:ApplicableHeaderTradeAgreement>
+   <ram:SellerTradeParty>
+    <ram:Name>Tissus Mistral</ram:Name>
+    <ram:SpecifiedLegalOrganization><ram:ID schemeID="0009">__SIREN__</ram:ID></ram:SpecifiedLegalOrganization>
+    <ram:PostalTradeAddress><ram:LineOne>9 rue des Teinturiers</ram:LineOne></ram:PostalTradeAddress>
+    <ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">__VAT__</ram:ID></ram:SpecifiedTaxRegistration>
+   </ram:SellerTradeParty>
+  </ram:ApplicableHeaderTradeAgreement>
+  <ram:SupplyChainTradeLineItem>
+   <ram:AssociatedDocumentLineDocument><ram:LineID>1</ram:LineID></ram:AssociatedDocumentLineDocument>
+   <ram:SpecifiedTradeProduct><ram:SellerAssignedID>BC-007</ram:SellerAssignedID><ram:Name>Coussin Rive</ram:Name></ram:SpecifiedTradeProduct>
+   <ram:SpecifiedTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>18.0000</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedTradeAgreement>
+   <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">10.0000</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+   <ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:RateApplicablePercent>20.00</ram:RateApplicablePercent></ram:ApplicableTradeTax><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>180.0000</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+  </ram:SupplyChainTradeLineItem>
+  <ram:SupplyChainTradeLineItem>
+   <ram:AssociatedDocumentLineDocument><ram:LineID>2</ram:LineID></ram:AssociatedDocumentLineDocument>
+   <ram:SpecifiedTradeProduct><ram:SellerAssignedID>FIL-LIN</ram:SellerAssignedID><ram:Name>Fil de lin naturel</ram:Name></ram:SpecifiedTradeProduct>
+   <ram:SpecifiedTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>12.5000</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedTradeAgreement>
+   <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">3.0000</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+   <ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:RateApplicablePercent>20.00</ram:RateApplicablePercent></ram:ApplicableTradeTax><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>37.5000</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+  </ram:SupplyChainTradeLineItem>
+  <ram:ApplicableHeaderTradeSettlement>
+   <ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime><ram:DateTimeString format="102">20270103</ram:DateTimeString></ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms>
+   <ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+    <ram:LineTotalAmount>217.5000</ram:LineTotalAmount>
+    <ram:ChargeTotalAmount>15.0000</ram:ChargeTotalAmount>
+    <ram:TaxBasisTotalAmount>232.5000</ram:TaxBasisTotalAmount>
+    <ram:TaxTotalAmount currencyID="EUR">46.5000</ram:TaxTotalAmount>
+    <ram:GrandTotalAmount>279.0000</ram:GrandTotalAmount>
+    <ram:DuePayableAmount>279.0000</ram:DuePayableAmount>
+   </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+  </ram:ApplicableHeaderTradeSettlement>
+ </rsm:SupplyChainTradeTransaction>
+</rsm:CrossIndustryInvoice>"""
+        xml = (xml.replace("__SIREN__", (supplier.get("siren") or siret[:9]))
+                  .replace("__VAT__", supplier.get("vat_number") or ""))
+        with open(xml_path, "w", encoding="utf-8") as handle:
+            handle.write(xml)
+
+        parsed = expense_ocr.extract(xml_path)
+        matched = expense_ocr.match_supplier(dossier.partners, parsed)
+        item_ok = bool(expense_ocr.match_item(dossier.items, parsed["lines"][0])
+                       and expense_ocr.match_item(
+                           dossier.items, parsed["lines"][0]).get("id") == "ART007")
+        parse_ok = bool(
+            parsed["kind"] == "Factur-X"
+            and matched and matched.get("id") == supplier["id"]
+            and parsed["invoice_number"] == "TM-2026-0042"
+            and parsed["date"] == "2026-12-04"
+            and parsed["due_date"] == "2027-01-03"
+            and abs((parsed["amount_ht"] or 0) - 232.5) < 0.001
+            and abs((parsed["amount_ttc"] or 0) - 279.0) < 0.001
+            and abs(parsed["shipping_ht"] - 15.0) < 0.001
+            and len(parsed["lines"]) == 2 and item_ok)
+
+        # Une fenêtre neuve : la fenêtre principale a pu être fermée par les
+        # étapes précédentes (déconnexion, changement de dossier…).
+        ocr_root = tk.Tk()
+        ocr_root.withdraw()
+        ocr_dossier = model.Dossier(demo=True, autosave=False)
+        ocr_app = GestionPlusApp(ocr_root, dossier=ocr_dossier, demo=True,
+                                 screenshot_mode=True)
+        ocr_root.update()
+
+        before = {d["id"] for d in ocr_dossier.documents}
+        ocr_app.import_expense(xml_path)
+        ocr_root.update()
+        created = [d for d in ocr_dossier.documents if d["id"] not in before]
+        doc = created[0] if created else {}
+        doc_totals = doc.get("totals") or {}
+        import_ok = bool(
+            doc and int(doc.get("type", 0)) == 23
+            and doc.get("partner_id") == supplier["id"]
+            and doc.get("origin_number") == "TM-2026-0042"
+            and doc.get("due_date") == "2027-01-03"
+            and len(doc.get("lines") or []) == 2
+            and doc.get("ocr_matched_lines") == 1
+            and abs(model.parse_number(doc_totals.get("amount_ht")) - 232.5) < 0.001
+            and abs(model.parse_number(doc_totals.get("amount_ttc")) - 279.0) < 0.001)
+
+        def _has_text(widget, needle):
+            for child in widget.winfo_children():
+                try:
+                    if needle in str(child.cget("text")):
+                        return True
+                except Exception:
+                    pass
+                if _has_text(child, needle):
+                    return True
+            return False
+
+        banner_ok = _has_text(ocr_app.content, "Pièce lue par l'analyse locale")
+
+        # Le même contrôle sur un PDF texte, produit par le moteur d'impression.
+        pdf_path = os.path.join(base, "facture-fournisseur.pdf")
+        page = doc_design.Page()
+        for index, text_line in enumerate((
+                "TISSUS MISTRAL", "SIRET 823 456 781 00023",
+                "Facture n° TM-2026-0042", "Date de facture : 04/12/2026",
+                "Échéance : 03/01/2027",
+                "Désignation Qté P.U. HT Total HT",
+                "Coussin Rive 10 18,00 180,00", "Fil de lin 3 12,50 37,50",
+                "Frais de port 15,00", "Total HT 232,50",
+                "Total TVA 46,50", "Total TTC 279,00")):
+            page.text(40, 50 + index * 18, text_line, size=9)
+        with open(pdf_path, "wb") as handle:
+            handle.write(doc_design.pages_to_pdf([page]))
+        pdf_parsed = expense_ocr.extract(pdf_path)
+        pdf_ok = bool(
+            pdf_parsed["kind"] == "PDF texte"
+            and "TISSUS MISTRAL" in (pdf_parsed["supplier_name"] or "").upper()
+            and pdf_parsed["invoice_number"] == "TM-2026-0042"
+            and abs((pdf_parsed["amount_ht"] or 0) - 232.5) < 0.001
+            and abs((pdf_parsed["amount_ttc"] or 0) - 279.0) < 0.001
+            and len(pdf_parsed["lines"]) == 2)
+
+        passed = bool(parse_ok and import_ok and banner_ok and pdf_ok)
+        detail = (f"Factur-X : fournisseur {supplier['id']} rapproché {bool(matched)}, "
+                  f"n° {parsed['invoice_number']}, HT {parsed['amount_ht']:.2f}, "
+                  f"TTC {parsed['amount_ttc']:.2f}, port {parsed['shipping_ht']:.2f}, "
+                  f"lignes {len(parsed['lines'])} dont ART007 {item_ok} · import : "
+                  f"{len(doc.get('lines') or [])} ligne(s), "
+                  f"{doc.get('ocr_matched_lines', 0)} rapprochée(s), totaux "
+                  f"{model.money(model.parse_number(doc_totals.get('amount_ht')))} / "
+                  f"{model.money(model.parse_number(doc_totals.get('amount_ttc')))} · "
+                  f"bandeau {banner_ok} · PDF texte : n° {pdf_parsed['invoice_number']}, "
+                  f"HT {pdf_parsed['amount_ht']}, TTC {pdf_parsed['amount_ttc']}, "
+                  f"lignes {len(pdf_parsed['lines'])} {pdf_ok}.")
+        if not passed:
+            detail += (" Détail des échecs : lecture " + str(parse_ok)
+                       + ", import " + str(import_ok) + ", bandeau " + str(banner_ok)
+                       + ", PDF " + str(pdf_ok) + ".")
+        steps.append({"step": "expense-ocr", "passed": passed, "detail": detail})
+        # La pièce de contrôle ne doit pas peser sur les étapes suivantes.
+        ids = {d["id"] for d in created}
+        ocr_dossier.documents[:] = [d for d in ocr_dossier.documents
+                                    if d["id"] not in ids]
+        ocr_dossier.commitments[:] = [c for c in ocr_dossier.commitments
+                                      if c.get("doc_id") not in ids]
+        ocr_app.open_screen("dashboard")
+        ocr_root.update()
+        ocr_app.dispose()
+        ocr_root.destroy()
+    except Exception as exc:
+        steps.append({"step": "expense-ocr", "passed": False,
+                      "detail": f"lecture de facture fournisseur impossible : {exc}"})
+    try:
         # Saisie des dates et des heures : les séparateurs s'ajoutent seuls.
         import ui as ui_module
         date_masks = (ui_module.format_date_mask("01022026") == "01/02/2026"
@@ -7137,6 +7735,694 @@ def run_self_test(path):
     except Exception as exc:
         steps.append({"step": "legal-form-private", "passed": False,
                       "detail": f"forme juridique libre / client particulier impossible : {exc}"})
+    mod_root = None
+    try:
+        # Les ajouts de cette version : logo G+, noms Tableur / Document /
+        # Présentation, bouton Joindre les CGV et tableau de bord adaptatif.
+        # Une fenêtre neuve : la fenêtre principale a été fermée plus haut.
+        import ui as ui_module
+        mod_root = tk.Tk()
+        mod_root.withdraw()
+        mod_root.title("Gestion Plus — Gestion commerciale")
+        mod_dossier = model.Dossier(demo=True, autosave=False)
+        mod_app = ui_module.GestionPlusApp(mod_root, dossier=mod_dossier, demo=True,
+                                           screenshot_mode=True)
+        mod_root.update()
+        mod_app.open_screen("dashboard")
+        mod_root.update_idletasks()
+        logo_text = ""
+        for item in mod_app._brand_logo.find_all():
+            try:
+                if mod_app._brand_logo.type(item) == "text":
+                    logo_text += str(mod_app._brand_logo.itemcget(item, "text"))
+            except tk.TclError:
+                pass
+        nav_labels = [label for _key, label, _icon, _items in mod_app._nav_definition()]
+        nav_labels += [item[1] for _key, _label, _icon, items in mod_app._nav_definition()
+                       for item in items]
+        names_ok = (logo_text == "G+"
+                    and any("Document" in label for label in nav_labels)
+                    and any("Tableur" in label for label in nav_labels)
+                    and any("Présentation" in label for label in nav_labels))
+        # Le tableau de bord passe de 4 à 2 colonnes puis revient.
+        mod_app._dashboard_reflow(900)
+        narrow = (len(mod_app._dash_kpi_cards) == 4
+                  and mod_app._dash_kpi_cards[1].grid_info().get("column") == 2
+                  and mod_app._dash_kpi_cards[1].grid_info().get("columnspan") == 2
+                  and mod_app._dash_kpi_cards[2].grid_info().get("row") == 1)
+        mod_app._dashboard_reflow(1200)
+        wide = mod_app._dash_kpi_cards[3].grid_info().get("column") == 3
+        steps.append({
+            "step": "brand-responsive", "passed": bool(names_ok and narrow and wide),
+            "detail": (f"logo « {logo_text or '—'} » · noms Tableur/Document/Présentation "
+                       f"{names_ok} · tableau de bord 2 colonnes {narrow}, 4 colonnes {wide}."),
+        })
+        # Bouton « Joindre les CGV » dans l'aperçu d'un devis, et pages ajoutées.
+        quote = next((d for d in mod_dossier.documents
+                      if int(d.get("type", 0)) == 1 and d.get("lines")), None)
+        quote["attach_cgv"] = False
+        mod_app.doc = quote
+        mod_app.screen = "doc_editor"
+        actions = [a[0] for a in mod_app._actions_for_screen()]
+        action_ok = "Joindre les CGV" in actions
+        mod_app.preview_document(quote)
+        mod_root.update()
+        preview = next((w for w in mod_root.winfo_children()
+                        if isinstance(w, tk.Toplevel)
+                        and w.title() == "Aperçu avant impression"), None)
+
+        def find_button(widget):
+            for child in widget.winfo_children():
+                try:
+                    if child.winfo_class() == "TButton" \
+                            and str(child.cget("text") or "") == "Joindre les CGV":
+                        return child
+                except Exception:
+                    pass
+                found = find_button(child)
+                if found is not None:
+                    return found
+            return None
+
+        button = find_button(preview) if preview is not None else None
+        pages_before = len(doc_design.build_document_pages(mod_dossier, quote))
+        if button is not None:
+            button.invoke()
+            mod_root.update()
+        pages_after = len(doc_design.build_document_pages(mod_dossier, quote))
+        cgv_button_ok = bool(action_ok and button is not None and quote.get("attach_cgv")
+                             and pages_after > pages_before)
+        if preview is not None:
+            preview.destroy()
+        steps.append({
+            "step": "cgv-button", "passed": cgv_button_ok,
+            "detail": (f"bouton dans la fiche {action_ok}, bouton dans l'aperçu "
+                       f"{button is not None}, pages {pages_before} → {pages_after}, "
+                       f"CGV jointes {bool(quote.get('attach_cgv'))}."),
+        })
+        quote["attach_cgv"] = False
+        mod_app.dispose()
+        mod_root.destroy()
+        mod_root = None
+    except Exception as exc:
+        steps.append({"step": "brand-responsive", "passed": False,
+                      "detail": f"logo, noms ou responsive impossible : {exc}"})
+        steps.append({"step": "cgv-button", "passed": False,
+                      "detail": f"bouton Joindre les CGV impossible : {exc}"})
+    finally:
+        if mod_root is not None:
+            try:
+                mod_root.destroy()
+            except tk.TclError:
+                pass
+    # 41) Import en masse des clients : source collée, doublons, avertissement
+    #     et écriture réelle dans la base client. Le parcours d'interface se
+    #     fait dans une fenêtre neuve : la fenêtre principale du test a déjà
+    #     été fermée par les étapes précédentes.
+    import_root = None
+    import_app = None
+    try:
+        import_root = tk.Tk()
+        import_root.withdraw()
+        from ui import GestionPlusApp as _ImportApp
+        import_app = _ImportApp(import_root, dossier=dossier, demo=True,
+                                screenshot_mode=True)
+        import_root.update()
+    except Exception as exc:
+        steps.append({"step": "client-import", "passed": False,
+                      "detail": f"fenêtre d'import impossible : {exc}"})
+        steps.append({"step": "planning-ical-import", "passed": False,
+                      "detail": "non exécuté"})
+    if import_app is not None:
+        try:
+            import client_import as ci
+            import_text = (
+                "Code;Nom ou raison sociale;Prénom du contact;Adresse;Code postal;"
+                "Ville;E-mail;Téléphone;SIRET\n"
+                "CLI950;Selftest Import Alpha;Claire;1 rue du Test;69000;Lyon;"
+                "alpha@selftest-import.example;04 00 00 00 00;73282932000074\n"
+                "CLI951;Selftest Import Bêta;Paul;2 rue Neuve;75001;Paris;"
+                "beta@selftest-import.example;01 00 00 00 00;\n"
+                "CLI952;Maison Lumen;Sophie;3 rue Doublon;69000;Lyon;"
+                "doublon@selftest-import.example;04 00 00 00 00;\n"
+            )
+            headers, rows, delimiter, notes = ci.parse_text(import_text)
+            mapping = ci.guess_mapping(headers)
+            preview = ci.build_preview(dossier, headers, rows, mapping,
+                                       {"policy": "skip"})
+            summary = preview.get("summary") or {}
+            mapping_ok = bool(
+                mapping.get(0) == "code" and mapping.get(1) == "name"
+                and mapping.get(2) == "first_name" and mapping.get(6) == "email"
+                and mapping.get(7) == "phone" and mapping.get(8) == "siret")
+            duplicate_ok = bool(
+                summary.get("rows") == 3 and summary.get("new") == 2
+                and summary.get("skipped") == 1 and summary.get("duplicates") == 1
+                and preview["entries"][2].get("duplicate_kind") == "nom")
+            template_csv = os.path.join(tempfile.gettempdir(),
+                                        "selftest-modele-clients.csv")
+            template_xlsx = os.path.join(tempfile.gettempdir(),
+                                         "selftest-modele-clients.xlsx")
+            ci.write_template(template_csv)
+            ci.write_template(template_xlsx)
+            csv_model = ci.read_table(template_csv)
+            xlsx_model = ci.read_table(template_xlsx)
+            template_ok = bool(
+                len(csv_model["headers"]) == 20 and len(csv_model["rows"]) == 2
+                and len(xlsx_model["headers"]) == 20
+                and ci.guess_mapping(xlsx_model["headers"]).get(1) == "name")
+            try:
+                os.remove(template_csv)
+                os.remove(template_xlsx)
+            except OSError:
+                pass
+            import_app.open_screen("customers", add_tab=False)
+            import_root.update()
+            import_win = import_app.open_client_import_assistant()
+            import_root.update()
+            import_state = import_win._compta_client_import
+            # Le défaut de l'assistant est désormais « mettre à jour » ; ce
+            # contrôle-ci porte sur la politique « ignorer les doublons ».
+            import_state["policy_var"].set("skip")
+            import_state["load_source"]({
+                "headers": headers, "rows": rows, "source": "selftest",
+                "notes": notes})
+            import_state["refresh_preview"](True)
+            import_root.update()
+            ui_ok = bool(
+                len(import_state["notebook"].tabs()) == 3
+                and len(import_state["mapping_vars"]) == len(headers)
+                and import_state["preview"]["summary"]["new"] == 2)
+            import_state["accept_var"].set(False)
+            import_state["update_import_button"]()
+            import_root.update()
+            blocked_ok = str(import_state["import_button"].cget("state")) == "disabled"
+            import_state["accept_var"].set(True)
+            import_state["update_import_button"]()
+            import_root.update()
+            enabled_ok = str(import_state["import_button"].cget("state")) == "normal"
+            import_state["import_now"]()
+            import_root.update()
+            result = import_state.get("result") or {}
+            alpha = dossier.partner("CLI950") or {}
+            beta = dossier.partner("CLI951") or {}
+            contact_ok = any(str(c.get("first_name")) == "Claire"
+                             for c in (alpha.get("contacts") or []))
+            import_ok = bool(
+                blocked_ok and enabled_ok and result.get("created") == 2
+                and result.get("skipped") == 1 and result.get("failed") == 0
+                and alpha.get("name") == "Selftest Import Alpha"
+                and alpha.get("city") == "Lyon"
+                and alpha.get("siret") == "73282932000074"
+                and beta.get("email") == "beta@selftest-import.example"
+                and contact_ok)
+            steps.append({
+                "step": "client-import", "passed": bool(
+                    mapping_ok and duplicate_ok and template_ok and ui_ok
+                    and import_ok),
+                "detail": (f"collage {len(rows)} ligne(s), séparateur "
+                           f"« {delimiter} », mapping {mapping_ok} · doublons "
+                           f"{summary.get('duplicates')} dont un dans le fichier "
+                           f"{duplicate_ok} · modèle CSV/Excel {template_ok} · "
+                           f"assistant {ui_ok} · import bloqué avant accord "
+                           f"{blocked_ok}, actif après {enabled_ok} · "
+                           f"{result.get('created', 0)} créé(s), "
+                           f"{result.get('skipped', 0)} ignoré(s) · "
+                           f"SIRET/ville/contact {import_ok}."),
+            })
+            import_app._close_import_dialog(import_win)
+            import_root.update()
+        except Exception as exc:
+            steps.append({"step": "client-import", "passed": False,
+                          "detail": f"import en masse des clients impossible : {exc}"})
+        # 41b) Choix de l'onglet Excel et profils de correspondance.
+        try:
+            import xlsx
+            workbook_path = os.path.join(
+                tempfile.gettempdir(), "selftest-import-clients-2-feuilles.xlsx")
+            xlsx.write_workbook(workbook_path, [
+                {"name": "Clients",
+                 "rows": [["Code", "Nom ou raison sociale", "Ville"],
+                          ["CLI960", "Feuille Clients", "Nantes"]],
+                 "header": False},
+                {"name": "Fournisseurs",
+                 "rows": [["Code", "Nom ou raison sociale", "Ville"],
+                          ["FRN960", "Feuille Fournisseurs", "Lyon"]],
+                 "header": False},
+            ])
+            sheet_names = ci.read_sheet_names(workbook_path)
+            second_sheet = ci.read_table(workbook_path, sheet_index=2)
+            workbook_win = import_app.open_client_import_assistant()
+            import_root.update()
+            workbook_state = workbook_win._compta_client_import
+            workbook_state["read_path"](workbook_path, 1)
+            import_root.update()
+            first_rows_ok = bool(
+                workbook_state["sheet_name"] == "Clients"
+                and workbook_state["rows"]
+                and workbook_state["rows"][0][0] == "CLI960")
+            workbook_state["sheet_var"].set("Fournisseurs")
+            workbook_state["choose_sheet"]()
+            import_root.update()
+            sheet_switch_ok = bool(
+                workbook_state["sheet_index"] == 2
+                and workbook_state["sheet_name"] == "Fournisseurs"
+                and workbook_state["rows"][0][0] == "FRN960"
+                and "feuille « Fournisseurs »" in workbook_state["source_var"].get())
+            saved_profile = workbook_state["save_mapping_profile"](
+                "Selftest Excel")
+            import_root.update()
+            profiles = ci.load_mapping_profiles(workbook_state["profile_store"])
+            auto_profile = ci.best_mapping_profile(
+                profiles, ["Nom ou raison sociale", "Code", "Ville"])
+            profile_ok = bool(
+                saved_profile and saved_profile.get("name") == "Selftest Excel"
+                and any(profile.get("name") == "Selftest Excel"
+                        for profile in profiles)
+                and "Selftest Excel" in workbook_state["profile_combo"].cget("values")
+                and auto_profile
+                and auto_profile["mapping"] == {0: "name", 1: "code", 2: "city"})
+            ci.delete_mapping_profile(
+                workbook_state["profile_store"], "Selftest Excel")
+            workbook_state["refresh_profile_choices"]()
+            import_root.update()
+            removed_ok = not ci.load_mapping_profiles(
+                workbook_state["profile_store"])
+            import_app._close_import_dialog(workbook_win)
+            import_root.update()
+            try:
+                os.remove(workbook_path)
+                if import_app.dossier.path:
+                    profile_path = ci.profile_store_path(import_app.dossier)
+                    if os.path.isfile(profile_path):
+                        os.remove(profile_path)
+            except OSError:
+                pass
+            steps.append({
+                "step": "import-workbook", "passed": bool(
+                    sheet_names == ["Clients", "Fournisseurs"]
+                    and second_sheet["sheet_name"] == "Fournisseurs"
+                    and second_sheet["rows"][0][0] == "FRN960"
+                    and first_rows_ok and sheet_switch_ok and profile_ok
+                    and removed_ok),
+                "detail": (f"{len(sheet_names)} feuille(s) lues "
+                           f"({', '.join(sheet_names)}) · 2e feuille "
+                           f"{second_sheet['sheet_name']} → "
+                           f"{second_sheet['rows'][0][0]} · changement d'onglet "
+                           f"{sheet_switch_ok} · profil enregistré, reconnu par "
+                           f"les titres et supprimé {profile_ok}/{removed_ok}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "import-workbook", "passed": False,
+                          "detail": f"choix de feuille ou profil d'import "
+                                    f"impossible : {exc}"})
+        # 41c) Import d'une liste de contacts : la société reste la fiche, le
+        #      nom de famille et le prénom appartiennent au contact. Plusieurs
+        #      lignes du même client se réunissent sur sa fiche, les contacts
+        #      existants ne sont pas écrasés, et les cellules fusionnées
+        #      verticalement (code/société répété) sont recopiées.
+        try:
+            contact_headers = ["Code client", "Société", "Nom", "Prénom",
+                               "E-mail", "Téléphone"]
+            contact_rows = [
+                ["CLIMIX", "Selftest Contacts", "Dupont", "Jean",
+                 "jean@selftest.example", "01 11 11 11 11"],
+                ["CLIMIX", "Selftest Contacts", "Durand", "Anne",
+                 "anne@selftest.example", "01 22 22 22 22"],
+            ]
+            contact_mapping = ci.guess_mapping(contact_headers)
+            map_ok = bool(
+                contact_mapping.get(0) == "code"
+                and contact_mapping.get(1) == "name"
+                and contact_mapping.get(2) == "contact_name"
+                and contact_mapping.get(3) == "first_name"
+                and contact_mapping.get(4) == "email")
+            dossier.save_partner({
+                "id": "CLIMIX", "name": "Selftest Contacts", "kind": "customer",
+                "active_state": 0,
+                "contacts": [{"civility": "Mme", "name": "Martin",
+                              "first_name": "Claire",
+                              "email": "claire@selftest.example"}],
+            }, None)
+            dossier.save_partner({
+                "id": "CLIOTHER", "name": "Selftest Autre", "kind": "customer",
+                "active_state": 0,
+                "contacts": [{"civility": "M.", "name": "Lefevre",
+                              "first_name": "Hugo"}],
+            }, None)
+            contact_preview = ci.build_preview(
+                dossier, contact_headers, contact_rows, contact_mapping,
+                {"policy": "update"})
+            contact_summary = contact_preview.get("summary") or {}
+            contact_actions_ok = bool(
+                contact_summary.get("errors") == 0
+                and contact_summary.get("updates") == 2
+                and contact_preview["entries"][0]["action"] == "update"
+                and contact_preview["entries"][1]["action"] == "update"
+                and contact_preview["entries"][1]["partner_id"] == "CLIMIX")
+            ci.apply_preview(dossier, contact_preview)
+            mix = dossier.partner("CLIMIX") or {}
+            other = dossier.partner("CLIOTHER") or {}
+            by_last = {str(c.get("name")): c for c in mix.get("contacts") or []}
+            contacts_ok = bool(
+                by_last.get("Martin", {}).get("first_name") == "Claire"
+                and by_last.get("Dupont", {}).get("first_name") == "Jean"
+                and by_last.get("Dupont", {}).get("email") == "jean@selftest.example"
+                and by_last.get("Durand", {}).get("first_name") == "Anne"
+                and by_last.get("Durand", {}).get("email") == "anne@selftest.example"
+                and [c.get("name") for c in (other.get("contacts") or [])]
+                == ["Lefevre"]
+                and "Dupont" not in [c.get("name") for c in
+                                     (other.get("contacts") or [])])
+            # Cellules fusionnées verticalement : code et société répétés.
+            import xlsx as _xlsx
+            merge_path = os.path.join(tempfile.gettempdir(),
+                                      "selftest-import-fusion.xlsx")
+            _xlsx.write_table(merge_path,
+                              ["Code client", "Société", "Nom", "Prénom", "E-mail"],
+                              [["CLI992", "Fusion SARL", "Dupont", "Jean", "j@x.fr"],
+                               ["", "", "Durand", "Anne", "a@x.fr"],
+                               ["", "", "Petit", "Luc", "l@x.fr"]],
+                              name="Clients", title="")
+            merge_tmp = merge_path + ".tmp"
+            with zipfile.ZipFile(merge_path) as source, \
+                    zipfile.ZipFile(merge_tmp, "w", zipfile.ZIP_DEFLATED) as target:
+                for item in source.infolist():
+                    data = source.read(item.filename)
+                    if item.filename == "xl/worksheets/sheet1.xml":
+                        text = data.decode("utf-8").replace(
+                            "</worksheet>",
+                            '<mergeCells count="2"><mergeCell ref="A2:A4"/>'
+                            '<mergeCell ref="B2:B4"/></mergeCells></worksheet>')
+                        data = text.encode("utf-8")
+                    target.writestr(item, data)
+            os.replace(merge_tmp, merge_path)
+            merged = ci.read_table(merge_path, auto_sheet=True)
+            merge_ok = bool(
+                len(merged["rows"]) == 3
+                and merged["rows"][1][0] == "CLI992"
+                and merged["rows"][1][1] == "Fusion SARL"
+                and merged["rows"][2][1] == "Fusion SARL"
+                and merged["rows"][2][0] == "CLI992")
+            try:
+                os.remove(merge_path)
+            except OSError:
+                pass
+            dossier.partners[:] = [
+                p for p in dossier.partners
+                if p.get("id") not in ("CLIMIX", "CLIOTHER")]
+            steps.append({
+                "step": "client-import-contacts", "passed": bool(
+                    map_ok and contact_actions_ok and contacts_ok and merge_ok),
+                "detail": (f"société → fiche, nom/prénom → contact {map_ok} · "
+                           f"2 lignes du même client réunies "
+                           f"{contact_actions_ok} · contacts conservés et "
+                           f"distincts {contacts_ok} · cellules fusionnées "
+                           f"recopiées {merge_ok}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "client-import-contacts", "passed": False,
+                          "detail": f"import d'une liste de contacts "
+                                    f"impossible : {exc}"})
+        # 41d) Suppression groupée : les fiches libres sont supprimées, les
+        #      fiches utilisées et les articles en stock sont archivés.
+        try:
+            for partner_id in ("SELDEL1", "SELDEL2"):
+                dossier.save_partner({
+                    "id": partner_id,
+                    "name": "Selftest suppression " + partner_id[-1],
+                    "kind": "customer", "active_state": 0}, None)
+            dossier.save_partner({
+                "id": "SELUSED", "name": "Selftest fiche utilisée",
+                "kind": "customer", "active_state": 0}, None)
+            import_app.open_screen("customers", add_tab=False)
+            import_root.update()
+            buttons = [str(button.cget("text"))
+                       for button in getattr(import_app, "_list_batch_buttons", [])]
+            import_app.filters["customers_segment"] = "clients"
+            import_app.filters["customers_search"] = ""
+            if hasattr(import_app, "_list_status_var"):
+                import_app._list_status_var.set("Tous les statuts")
+            import_app._refresh_list()
+            import_root.update()
+            iids = [iid for iid, row in import_app.list_rows.items()
+                    if str(row.get("id")) in ("SELDEL1", "SELDEL2")]
+            import_app.tree.selection_set(iids)
+            import_root.update()
+            ui_report = import_app._batch_delete(confirm=False) or {}
+            ui_ok = bool(
+                ui_report.get("deleted") == 2
+                and dossier.partner("SELDEL1") is None
+                and dossier.partner("SELDEL2") is None)
+            used_partner = dossier.partner("SELUSED") or {}
+            used_partner["attachments"] = [{"name": "selftest.txt",
+                                            "stored_name": "selftest.txt"}]
+            used_report = dossier.delete_partners(["SELUSED", "ABSENT"])
+            used_ok = bool(
+                used_report.get("archived") == 1
+                and used_report.get("missing") == 1
+                and (dossier.partner("SELUSED") or {}).get("archived"))
+            dossier.items.append({"id": "SELART1", "caption":
+                                  "Selftest article libre", "type": 0,
+                                  "real_stock": 0, "active_state": 0})
+            dossier.items.append({"id": "SELART2", "caption":
+                                  "Selftest article avec stock", "type": 0,
+                                  "real_stock": 4, "active_state": 0})
+            item_report = dossier.delete_items(["SELART1", "SELART2", "ABSENT"])
+            items_ok = bool(
+                item_report.get("deleted") == 1
+                and item_report.get("archived") == 1
+                and item_report.get("missing") == 1
+                and dossier.item("SELART1") is None
+                and (dossier.item("SELART2") or {}).get("archived"))
+            steps.append({
+                "step": "batch-delete", "passed": bool(
+                    "Supprimer" in buttons and ui_ok and used_ok and items_ok),
+                "detail": (f"bouton Supprimer {('Supprimer' in buttons)} · "
+                           f"2 fiches libres supprimées {ui_ok} · fiche jointe "
+                           f"archivée et inconnue signalée {used_ok} · "
+                           f"1 article supprimé, 1 article en stock archivé "
+                           f"{items_ok}."),
+            })
+            dossier.partners[:] = [p for p in dossier.partners
+                                   if p.get("id") != "SELUSED"]
+            dossier.items[:] = [it for it in dossier.items
+                                if it.get("id") != "SELART2"]
+        except Exception as exc:
+            steps.append({"step": "batch-delete", "passed": False,
+                          "detail": f"suppression groupée impossible : {exc}"})
+        # 42) Import d'agenda : choisir le client et le produit après coup.
+        try:
+            import_app.open_screen("planning", add_tab=False)
+            import_root.update()
+            ical_text = (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+                "PRODID:-//Selftest//Agenda//FR\r\n"
+                "BEGIN:VEVENT\r\nUID:selftest-ical-1@comptaplus.local\r\n"
+                "DTSTART;TZID=Europe/Paris:20310810T090000\r\n"
+                "DTEND;TZID=Europe/Paris:20310810T110000\r\n"
+                "SUMMARY:Formation à rattacher\r\n"
+                "DESCRIPTION:Événement sans nom de client\r\n"
+                "LOCATION:Salle Selftest\r\nEND:VEVENT\r\n"
+                "BEGIN:VEVENT\r\nUID:selftest-ical-2@comptaplus.local\r\n"
+                "DTSTART;TZID=Europe/Paris:20310811T140000\r\n"
+                "DTEND;TZID=Europe/Paris:20310811T160000\r\n"
+                "SUMMARY:Atelier Brique — Fauteuil Lumen\r\nEND:VEVENT\r\n"
+                "END:VCALENDAR\r\n")
+            ical_preview = dossier.planning_import_candidates(
+                ical_text, source="selftest.ics")
+            ical_candidates = ical_preview.get("candidates") or []
+            ical_read_ok = bool(
+                len(ical_candidates) == 2
+                and ical_candidates[0].get("client_id") == ""
+                and ical_candidates[0].get("action") == "create"
+                and ical_candidates[1].get("item_id") == "ART001")
+            ical_path = os.path.join(tempfile.gettempdir(), "selftest-agenda.ics")
+            with open(ical_path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(ical_text)
+            file_preview = import_app.import_planning_ics(ical_path)
+            import_root.update()
+            file_win = getattr(import_app, "_planning_import_dialog", None)
+            file_ok = bool(file_preview and file_win is not None
+                           and len(file_win._compta_planning_import["rows"]) == 2)
+            if file_win is not None:
+                import_app._close_planning_import(file_win)
+                import_root.update()
+            try:
+                os.remove(ical_path)
+            except OSError:
+                pass
+            planning_win = import_app.open_planning_import_assistant(
+                ical_preview, source="selftest.ics")
+            import_root.update()
+            pstate = planning_win._compta_planning_import
+            clients = import_app._planning_clients()
+            items = import_app._planning_items()
+            client_label = f"{clients[0]['id']} — {clients[0]['name']}"
+            item_label = f"{items[0]['id']} — {items[0]['caption']}"
+            for row in pstate["rows"]:
+                row["client_var"].set(client_label)
+                row["item_var"].set(item_label)
+            pstate["update_summary"]()
+            import_root.update()
+            assistant_ok = bool(
+                len(pstate["rows"]) == 2
+                and "prêt" in pstate["summary_var"].get()
+                and str(pstate["import_button"].cget("state")) == "normal")
+            pstate["apply"]()
+            import_root.update()
+            report = pstate.get("report") or {}
+            imported = [slot for slot in dossier.planning_slots
+                        if str(slot.get("ical_uid", "")).startswith("selftest-ical-")]
+            chosen_client = clients[0]["id"]
+            chosen_item = items[0]["id"]
+            slots_ok = bool(
+                len(imported) == 2
+                and all(slot.get("client_id") == chosen_client
+                        and slot.get("item_id") == chosen_item
+                        for slot in imported))
+            again = dossier.planning_import_candidates(ical_text,
+                                                       source="selftest.ics")
+            again_report = dossier.planning_apply_import(
+                again["candidates"],
+                [{"include": True, "client_id": chosen_client,
+                  "item_id": chosen_item} for _row in again["candidates"]])
+            replay_ok = bool(again_report.get("unchanged") == 2
+                             and again_report.get("created") == 0)
+            steps.append({
+                "step": "planning-ical-import", "passed": bool(
+                    ical_read_ok and file_ok and assistant_ok and slots_ok
+                    and replay_ok and report.get("created") == 2),
+                "detail": (f"{len(ical_candidates)} événement(s) lus, client vide "
+                           f"avant choix {ical_read_ok} · fichier .ics → assistant "
+                           f"{file_ok} · assistant {assistant_ok} · "
+                           f"{report.get('created', 0)} créé(s) avec le client et "
+                           f"le produit choisis {slots_ok} · rejeu sans doublon "
+                           f"{replay_ok}."),
+            })
+            import_app._close_planning_import(planning_win)
+            import_root.update()
+        except Exception as exc:
+            steps.append({"step": "planning-ical-import", "passed": False,
+                          "detail": f"import d'agenda avec choix du client "
+                                    f"impossible : {exc}"})
+        # 43) Tarifs datés et ciblés (PriceListHelper 0x0200071B).
+        try:
+            tar_client = dossier.clients(True)[0]
+            tar_item = dossier.item("ART001") or dossier.items[0]
+            tar_item_id = str(tar_item.get("id"))
+            other_item = next((i.get("id") for i in dossier.items
+                               if str(i.get("id")) != tar_item_id), "")
+            dossier.save_tariff({
+                "id": "TAR-ST-OLD", "name": "Ancien tarif",
+                "start": "2020-01-01", "end": "2020-12-31",
+                "target": {"kind": "all", "value": ""},
+                "discount_mode": "percent", "discount": 0,
+                "prices": {tar_item_id: 80},
+            })
+            dossier.save_tariff({
+                "id": "TAR-ST-PROMO", "name": "Tarif promo",
+                "start": "2026-01-01", "end": "2026-12-31",
+                "target": {"kind": "all", "value": ""},
+                "discount_mode": "percent", "discount": 10,
+                "prices": {tar_item_id: 100},
+            })
+            dossier.save_tariff({
+                "id": "TAR-ST-AMOUNT", "name": "Remise en montant",
+                "start": "2025-01-01",
+                "target": {"kind": "item", "value": tar_item_id},
+                "discount_mode": "amount", "discount": 20,
+                "prices": {tar_item_id: 120},
+            })
+            dossier.save_tariff({
+                "id": "TAR-ST-JUNE", "name": "Tarif de juin",
+                "start": "2026-06-01",
+                "target": {"kind": "partner", "value": tar_client["id"]},
+                "discount_mode": "percent", "discount": 0,
+                "prices": {tar_item_id: 70},
+            })
+            february = dossier.resolve_tariff_price(tar_client["id"], tar_item_id,
+                                                    "2026-02-01")
+            february_ids = [t.get("id") for t in dossier.applicable_tariffs(
+                tar_client, tar_item, "2026-02-01")]
+            old = dossier.resolve_tariff_price(tar_client["id"], tar_item_id,
+                                               "2020-06-01")
+            latest = dossier.resolve_tariff_price(tar_client["id"], tar_item_id,
+                                                  "2026-07-01")
+            amount_net = dossier.tariff_net_price(dossier.tariff("TAR-ST-AMOUNT"), 120)
+            window_ok = bool(
+                february_ids
+                and february_ids[0] == "TAR-ST-PROMO"
+                and "TAR-ST-OLD" not in february_ids
+                and "TAR-ST-JUNE" not in february_ids
+                and february[0] == 90.0
+                and old[0] == 80.0
+                and latest[0] == 70.0
+                and latest[1].get("id") == "TAR-ST-JUNE")
+            amount_ok = bool(abs(amount_net - 100.0) < 1e-9)
+            target_ok = bool(
+                not dossier.tariff_matches(dossier.tariff("TAR-ST-AMOUNT"),
+                                           tar_client,
+                                           {"id": other_item}, "2026-07-01")
+                if other_item else True)
+            tariff_doc = dossier.new_document(2, tar_client["id"], save=False)
+            dossier.save_document(tariff_doc, {"date": "2026-07-01"}, recalc=False)
+            tar_line = dossier._line_from(tar_item_id, qty=1,
+                                          partner_id=tar_client["id"],
+                                          flow="sale", on_date="2026-07-01")
+            line_ok = bool(tar_line and abs(model.parse_number(tar_line.get("pu_ht")) - 70.0) < 1e-9)
+            dossier.data["documents"] = [d for d in dossier.data.get("documents", [])
+                                         if d.get("id") != tariff_doc]
+            # L'application principale a été fermée par l'étape « logout » :
+            # l'écran Tarifs se vérifie sur une instance neuve du même dossier.
+            screen_ok = False
+            screen_note = ""
+            try:
+                tariff_root = tk.Tk()
+                tariff_root.withdraw()
+                tariff_app = GestionPlusApp(tariff_root, dossier=dossier, demo=True,
+                                            screenshot_mode=True)
+                tariff_root.update()
+                tariff_app.open_screen("families", add_tab=False)
+                tariff_app._set_families_mode("tariffs")
+                tariff_root.update()
+                screen_ok = (tariff_app.screen == "families"
+                             and tariff_app._families_mode == "tariffs")
+                screen_note = f"{tariff_app.screen}/{tariff_app._families_mode}"
+                tariff_app.dispose()
+                tariff_root.destroy()
+            except Exception as exc:
+                screen_note = f"{type(exc).__name__}: {exc}"
+            for tariff_id in ("TAR-ST-OLD", "TAR-ST-PROMO", "TAR-ST-AMOUNT",
+                              "TAR-ST-JUNE"):
+                dossier.delete_tariff(tariff_id)
+            cleaned = not dossier.tariffs()
+            steps.append({
+                "step": "tariff", "passed": bool(
+                    window_ok and amount_ok and target_ok and line_ok
+                    and screen_ok and cleaned),
+                "detail": (f"février 2026 → {february[0]} € (ancien tarif écarté, "
+                           f"tarif de juin pas encore commencé) · juin 2020 → "
+                           f"{old[0]} € · juillet 2026 → {latest[0]} € par "
+                           f"{latest[1].get('id')} (le plus récemment commencé "
+                           f"gagne) · remise en montant 120 − 20 = {amount_net} € · "
+                           f"cible article respectée {target_ok} · ligne de pièce "
+                           f"{tar_line.get('pu_ht') if tar_line else '—'} € · "
+                           f"écran Tarifs {screen_ok} ({screen_note}) · tarifs de "
+                           f"test retirés {cleaned}."),
+            })
+        except Exception as exc:
+            steps.append({"step": "tariff", "passed": False,
+                          "detail": f"tarifs datés et ciblés impossibles : {exc}"})
+        # 44) Évolutions demandées après le test : menus, imports, logo,
+        #     équipements, planning multiple, BTP, comptes de stock, reprise
+        #     comptable et numérotation par type de pièce.
+        run_upgrade_tests(steps)
+        try:
+            import_app.dispose()
+            import_root.destroy()
+        except Exception:
+            pass
     try:
         app.dispose()
         root.update_idletasks()

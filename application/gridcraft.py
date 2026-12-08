@@ -1675,9 +1675,112 @@ def template_appel_offres():
     return book
 
 
+def template_dashboard():
+    """Tableau de bord commercial : ventes par mois, écarts et régions.
+
+    Le classeur d'exemple de Gridcraft : un tableau de bord avec une ligne de
+    totaux, des écarts colorés et une feuille de détail par région.
+    """
+    dash = new_sheet("Tableau de bord", 34, 9)
+    detail = new_sheet("Ventes par région", 34, 7)
+    book = new_workbook("Tableau de bord commercial", sheets=[dash, detail])
+    dash = book["sheets"]["Tableau de bord"]
+    _put(dash, 1, 1, "TABLEAU DE BORD", "text", True)
+    for col in range(1, 7):
+        set_style(dash, cell_ref(1, col), fill="#147A40", color="#FFFFFF")
+    _put(dash, 2, 1, "Exercice 2026 — ventes mensuelles et objectifs",
+         "text")
+    _put(dash, 3, 1, "Mois", "text", True, "#147A40")
+    _put(dash, 3, 2, "Ventes HT", "text", True, "#147A40")
+    _put(dash, 3, 3, "Objectif", "text", True, "#147A40")
+    _put(dash, 3, 4, "Écart", "text", True, "#147A40")
+    _put(dash, 3, 5, "Taux", "text", True, "#147A40")
+    _put(dash, 3, 6, "Marge", "text", True, "#147A40")
+    for col in range(1, 7):
+        set_style(dash, cell_ref(3, col), color="#FFFFFF")
+    months = [
+        ("Janvier", 12400, 12000, 5208), ("Février", 13850, 13000, 5817),
+        ("Mars", 15200, 14500, 6384), ("Avril", 14100, 15000, 5922),
+        ("Mai", 16800, 15500, 7056), ("Juin", 17450, 16000, 7329),
+    ]
+    for index, (month, sales, target, margin) in enumerate(months, start=4):
+        _put(dash, index, 1, month)
+        _put(dash, index, 2, sales, "money")
+        _put(dash, index, 3, target, "money")
+        _put(dash, index, 4, "=B%d-C%d" % (index, index), "money")
+        _put(dash, index, 5, "=SI(C%d=0;0;B%d/C%d)" % (index, index, index),
+             "percent")
+        _put(dash, index, 6, margin, "money")
+        positif = sales >= target
+        set_style(dash, "D%d" % index,
+                  fill="#E6F4EC" if positif else "#FDE8E8",
+                  color="#0E5A2E" if positif else "#B42318")
+    _put(dash, 10, 1, "Total", "text", True, "#E6F4EC")
+    for col, letter in ((2, "B"), (3, "C"), (4, "D"), (6, "F")):
+        _put(dash, 10, col, "=SOMME(%s4:%s9)" % (letter, letter), "money",
+             True, "#E6F4EC")
+    _put(dash, 10, 5, "=SI(C10=0;0;B10/C10)", "percent", True, "#E6F4EC")
+    _put(dash, 3, 7, "Indicateur", "text", True, "#14263D")
+    _put(dash, 3, 8, "Valeur", "text", True, "#14263D")
+    for col in (7, 8):
+        set_style(dash, cell_ref(3, col), color="#FFFFFF")
+    _put(dash, 4, 7, "CA réalisé")
+    _put(dash, 4, 8, "=B10", "money", True)
+    _put(dash, 5, 7, "Objectif")
+    _put(dash, 5, 8, "=C10", "money")
+    _put(dash, 6, 7, "Écart")
+    _put(dash, 6, 8, "=B10-C10", "money", True)
+    _put(dash, 7, 7, "Taux de réalisation")
+    _put(dash, 7, 8, "=SI(C10=0;0;B10/C10)", "percent", True)
+    _put(dash, 8, 7, "Marge totale")
+    _put(dash, 8, 8, "=F10", "money")
+    set_style(dash, "H8", fill="#E6F4EC")
+    dash["col_widths"] = {"A": 150, "B": 120, "C": 120, "D": 110,
+                          "E": 90, "F": 120, "G": 170, "H": 120}
+    make_table(dash, "Ventes mensuelles", "A3:F9", totals=False)
+    dash["table"]["range"] = "A3:F9"
+
+    detail = book["sheets"]["Ventes par région"]
+    _put(detail, 1, 1, "Ventes par région et par produit", "text", True)
+    set_style(detail, "A1", fill="#147A40", color="#FFFFFF")
+    _put(detail, 3, 1, "Région", "text", True, "#E6F4EC")
+    _put(detail, 3, 2, "Produit", "text", True, "#E6F4EC")
+    _put(detail, 3, 3, "CA HT", "text", True, "#E6F4EC")
+    _put(detail, 3, 4, "Marge", "text", True, "#E6F4EC")
+    _put(detail, 3, 5, "Taux de marge", "text", True, "#E6F4EC")
+    rows = [
+        ("Île-de-France", "Fauteuil Lumen", 24800, 10416),
+        ("Île-de-France", "Table Orme", 18600, 7812),
+        ("Auvergne-Rhône-Alpes", "Fauteuil Lumen", 16400, 6888),
+        ("Auvergne-Rhône-Alpes", "Lampe Halo", 9200, 3864),
+        ("Nouvelle-Aquitaine", "Table Orme", 13800, 5796),
+        ("Nouvelle-Aquitaine", "Étagère Rive", 7400, 3108),
+        ("Occitanie", "Lampe Halo", 6800, 2856),
+        ("Occitanie", "Fauteuil Lumen", 8100, 3402),
+    ]
+    for index, (region, product, ca, margin) in enumerate(rows, start=4):
+        _put(detail, index, 1, region)
+        _put(detail, index, 2, product)
+        _put(detail, index, 3, ca, "money")
+        _put(detail, index, 4, margin, "money")
+        _put(detail, index, 5, "=SI(C%d=0;0;D%d/C%d)" % (index, index, index),
+             "percent")
+    _put(detail, 12, 1, "Total", "text", True, "#E6F4EC")
+    _put(detail, 12, 3, "=SOMME(C4:C11)", "money", True, "#E6F4EC")
+    _put(detail, 12, 4, "=SOMME(D4:D11)", "money", True, "#E6F4EC")
+    _put(detail, 12, 5, "=SI(C12=0;0;D12/C12)", "percent", True, "#E6F4EC")
+    detail["col_widths"] = {"A": 220, "B": 180, "C": 120, "D": 110, "E": 120}
+    make_table(detail, "Ventes", "A3:E11", totals=False)
+    detail["table"]["range"] = "A3:E11"
+    return book
+
+
 TEMPLATES = [
     {"id": "vide", "name": "Classeur vierge", "description": "Feuille de calcul vide, prête à saisir.",
      "factory": None},
+    {"id": "dashboard", "name": "Tableau de bord commercial",
+     "description": "Ventes mensuelles, objectifs, écarts, marge et détail par région.",
+     "factory": template_dashboard},
     {"id": "appel_offres", "name": "Dossier d'appel d'offres",
      "description": "Checklist des pièces, mémoire technique, références, bordereau des prix et planning.",
      "factory": template_appel_offres},

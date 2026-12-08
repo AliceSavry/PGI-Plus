@@ -1,8 +1,8 @@
 /* The build inserts the version and the list of application resources. */
 const PREFIX = "pgi-plus-gestion-plus-tablette-";
-const CACHE = PREFIX + "1.1.8-copies";
+const CACHE = PREFIX + "1.1.9";
 const SCOPE = self.registration.scope;
-const FILES = new Set(["app.js", "application.zip", "files.js", "gestion-plus-icon.png", "index.html", "manifest.webmanifest", "runtime/LICENSE", "runtime/libopenssl-1.1.1w.zip", "runtime/pyodide-lock.json", "runtime/pyodide.asm.js", "runtime/pyodide.asm.wasm", "runtime/pyodide.js", "runtime/python_stdlib.zip", "runtime/ssl-1.0.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl", "start.js", "style.css"].map((file) => new URL(file, SCOPE).href));
+const FILES = new Set(["app.js", "application.zip", "files.js", "gestion-plus-icon.png", "index.html", "manifest.webmanifest", "pwa-updates.js", "runtime/LICENSE", "runtime/libopenssl-1.1.1w.zip", "runtime/pyodide-lock.json", "runtime/pyodide.asm.js", "runtime/pyodide.asm.wasm", "runtime/pyodide.js", "runtime/python_stdlib.zip", "runtime/ssl-1.0.0-cp313-cp313-pyemscripten_2025_0_wasm32.whl", "start.js", "style.css"].map((file) => new URL(file, SCOPE).href));
 const INDEX = new URL("index.html", SCOPE).href;
 const API_URL = new URL("api/", SCOPE).href;
 const RUNTIME = new URL("runtime/", SCOPE).href;
@@ -27,6 +27,10 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys
     .filter((key) => key.startsWith(PREFIX) && key !== CACHE)
     .map((key) => caches.delete(key)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "APPLY_UPDATE") event.waitUntil(self.skipWaiting());
 });
 
 async function resource(url) {

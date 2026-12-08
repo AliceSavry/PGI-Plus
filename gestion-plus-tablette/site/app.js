@@ -1145,20 +1145,25 @@
       wide: true,
       body: `
         <div class="form-section">
-          <h3>1 · Coller la liste</h3>
-          <p class="small muted">Sélectionnez les lignes dans Excel, Notion ou GridCraft, copiez-les, puis collez-les ici. Les colonnes peuvent être séparées par une tabulation, un point-virgule ou une virgule. Rien n'est enregistré avant votre confirmation.</p>
-          <textarea id="ci-text" rows="8" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder="Code;Nom;Adresse;Code postal;Ville;E-mail;Téléphone"></textarea>
+          <h3>1 · Fichier Excel ou collage</h3>
+          <p class="small muted">Choisissez le classeur exporté (.xlsx), un CSV, ou collez les lignes depuis Excel, Notion ou GridCraft. La feuille « Clients » est reconnue automatiquement, même si le classeur commence par une synthèse du dossier. Rien n'est enregistré avant votre confirmation.</p>
+          <div id="ci-drop" style="border:1.5px dashed #c9d3df;border-radius:12px;padding:16px;text-align:center;background:#fbfdff;margin-bottom:10px">
+            <input type="file" id="ci-file" accept=".xlsx,.xlsm,.csv,.tsv,.txt" style="display:none">
+            <button class="primary-button" id="ci-choose-file" type="button">Choisir un fichier Excel</button>
+            <div class="small muted" style="margin-top:6px">ou glissez-déposez le fichier ici</div>
+          </div>
+          <textarea id="ci-text" rows="6" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder="Code;Nom;Adresse;Code postal;Ville;E-mail;Téléphone"></textarea>
           <div style="display:flex;gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
             <label class="checkline"><input type="checkbox" id="ci-header" checked> La première ligne contient les titres</label>
             <button class="secondary-button" id="ci-example">Voir un exemple</button>
-            <span class="small muted" id="ci-source">Collez vos lignes, puis cliquez sur « Analyser ».</span>
+            <span class="small muted" id="ci-source">Choisissez un fichier ou collez vos lignes.</span>
           </div>
         </div>
         <div id="ci-result"></div>`,
       footer: `<button class="secondary-button" id="ci-close">Fermer</button>
                <button class="primary-button" id="ci-analyze">Analyser</button>`,
     });
-    const importState = { headers: [], mapping: {}, preview: null, text: "" };
+    const importState = { headers: [], mapping: {}, preview: null, text: "", file: null };
     const importFooter = $(".modal-foot", $("#modal-root"));
     const exampleRows = [
       ["Code client", "Nom ou raison sociale", "Prénom du contact", "Adresse", "Code postal", "Ville", "E-mail", "Téléphone", "SIRET"],
@@ -1167,23 +1172,67 @@
     ];
     $("#ci-close").onclick = closeModal;
     $("#ci-example").onclick = () => {
+      importState.file = null;
       $("#ci-text").value = exampleRows.map(row => row.join(";")).join("\n");
       $("#ci-source").textContent = "Exemple chargé : cliquez sur « Analyser ».";
     };
     $("#ci-analyze").onclick = () => loadPreview(true);
+    $("#ci-choose-file").onclick = () => $("#ci-file").click();
+    $("#ci-file").onchange = (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (file) previewFile(file);
+    };
+    const drop = $("#ci-drop");
+    ["dragenter", "dragover"].forEach(name => drop.addEventListener(name, event => {
+      event.preventDefault();
+      drop.style.background = "#eef5ff";
+      drop.style.borderColor = "#5b8def";
+    }));
+    ["dragleave", "drop"].forEach(name => drop.addEventListener(name, event => {
+      event.preventDefault();
+      drop.style.background = "#fbfdff";
+      drop.style.borderColor = "#c9d3df";
+    }));
+    drop.addEventListener("drop", event => {
+      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file) previewFile(file);
+    });
+    $("#ci-text").addEventListener("input", () => {
+      if ($("#ci-text").value.trim()) importState.file = null;
+    });
+    $("#ci-header").onchange = () => loadPreview(false);
 
     function currentOptions() {
       return {
-        policy: $("#ci-policy") ? $("#ci-policy").value : "skip",
+        policy: $("#ci-policy") ? $("#ci-policy").value : "update",
         prospects: $("#ci-prospects") ? $("#ci-prospects").checked : false,
         private_individual: $("#ci-private") ? $("#ci-private").checked : false,
       };
     }
 
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || "").split(",", 2)[1] || "");
+        reader.onerror = () => reject(new Error("Le fichier n'a pas pu être lu."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function previewFile(file) {
+      try {
+        importState.file = { name: file.name, b64: await fileToBase64(file) };
+        await loadFilePreview(true);
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    }
+
     async function loadPreview(first) {
+      if (importState.file) return loadFilePreview(first);
       const text = $("#ci-text").value.trim();
       if (!text) {
-        toast("Collez d'abord les lignes de votre liste de clients.", "error");
+        toast("Choisissez un fichier Excel ou collez les lignes de votre liste.", "error");
         return;
       }
       const options = currentOptions();
@@ -1199,15 +1248,43 @@
       try {
         const payload = await api("./api/partners/import/preview", { method: "POST", body });
         importState.text = text;
-        importState.headers = payload.headers || [];
-        importState.mapping = payload.mapping || {};
-        importState.preview = payload;
-        renderImportPreview(payload);
+        applyImportPreview(payload);
         $("#ci-source").textContent = `${(payload.summary || {}).rows || 0} ligne(s) lue(s) · séparateur ${payload.delimiter === "\t" ? "tabulation" : payload.delimiter}`;
       } catch (error) {
         $("#ci-source").textContent = error.message;
         toast(error.message, "error");
       }
+    }
+
+    async function loadFilePreview(first) {
+      if (!importState.file) return loadPreview(first);
+      const options = currentOptions();
+      const body = {
+        file_b64: importState.file.b64,
+        filename: importState.file.name,
+        has_header: $("#ci-header").checked,
+        policy: options.policy,
+        prospects: options.prospects,
+        private_individual: options.private_individual,
+      };
+      if (!first) body.mapping = importState.mapping;
+      $("#ci-source").textContent = "Lecture du fichier…";
+      try {
+        const payload = await api("./api/partners/import/file/preview", { method: "POST", body });
+        importState.text = "";
+        applyImportPreview(payload);
+        $("#ci-source").textContent = `${importState.file.name} · ${(payload.summary || {}).rows || 0} ligne(s) lue(s) · ${(payload.notes || []).slice(-1)[0] || "feuille Clients"}`;
+      } catch (error) {
+        $("#ci-source").textContent = error.message;
+        toast(error.message, "error");
+      }
+    }
+
+    function applyImportPreview(payload) {
+      importState.headers = payload.headers || [];
+      importState.mapping = payload.mapping || {};
+      importState.preview = payload;
+      renderImportPreview(payload);
     }
 
     function renderImportPreview(payload) {
@@ -1244,7 +1321,7 @@
       $("#ci-result").innerHTML = `
         <div class="form-section" style="margin-top:14px">
           <h3>2 · Associer les colonnes</h3>
-          <p class="small muted">Choisissez « Ignorer » pour ne pas reprendre une colonne. Le nom ou la raison sociale est obligatoire.</p>
+          <p class="small muted">Choisissez « Ignorer » pour ne pas reprendre une colonne. Le nom ou la raison sociale est obligatoire. Une cellule vide conserve la valeur déjà enregistrée.</p>
           <div class="table-wrap"><table class="data-table"><tbody>${mappingRows}</tbody></table></div>
           <div class="form-row" style="margin-top:10px;align-items:center;gap:12px;flex-wrap:wrap">
             <label class="checkline">Doublons <select id="ci-policy" style="min-width:220px">${policyOptions}</select></label>
@@ -1286,17 +1363,22 @@
         }
         const options = currentOptions();
         try {
+          const body = {
+            text: importState.text,
+            has_header: $("#ci-header").checked,
+            mapping: importState.mapping,
+            policy: options.policy,
+            prospects: options.prospects,
+            private_individual: options.private_individual,
+            confirmed: true,
+          };
+          if (importState.file) {
+            body.file_b64 = importState.file.b64;
+            body.filename = importState.file.name;
+          }
           const response = await api("./api/partners/import/apply", {
             method: "POST",
-            body: {
-              text: importState.text,
-              has_header: $("#ci-header").checked,
-              mapping: importState.mapping,
-              policy: options.policy,
-              prospects: options.prospects,
-              private_individual: options.private_individual,
-              confirmed: true,
-            },
+            body,
           });
           const result = response.result || {};
           toast(result.message || "Import terminé.");
@@ -1352,6 +1434,7 @@
             </select>
             <button class="secondary-button" id="partner-bulk-apply">Appliquer le statut</button>
             <button class="secondary-button" id="partner-bulk-export">Exporter la sélection</button>
+            <button class="secondary-button" id="partner-bulk-delete" style="color:#b5483b">Supprimer la sélection</button>
           </div>
           <div class="table-wrap">
             <table class="data-table">
@@ -1439,13 +1522,28 @@
             ["Code", "Nom", "Statut", "Ville", "SIRET", "Encours"],
             rows.map(p => [p.id, p.name, p.status || "", p.city || "", p.siret || "", p.balance || 0]));
         };
+        $("#partner-bulk-delete").onclick = async () => {
+          const boxes = selected();
+          if (!boxes.length) return;
+          if (!window.confirm(`Supprimer définitivement ${boxes.length} fiche(s) ?\n\nLes fiches utilisées par des documents ou des règlements seront archivées, jamais effacées.`)) return;
+          try {
+            const response = await api("./api/partners/bulk-delete", {
+              method: "POST",
+              body: { ids: boxes.map(box => box.value), confirmed: true },
+            });
+            toast(response.message || `${boxes.length} fiche(s) traitée(s).`);
+            await load();
+          } catch (error) {
+            toast(error.message, "error");
+          }
+        };
       };
       $("#add-partner").addEventListener("click", () => openPartnerForm(null, kind));
       if (kind === "customer") {
         $("#import-partners").addEventListener("click", () => openClientImport());
       }
       $("#export-partners").addEventListener("click", () => {
-        window.location.href = "./api/export/xlsx?table=partners";
+        window.location.href = `./api/export/xlsx?table=${kind === "customer" ? "customers" : "partners"}`;
       });
       $("#filter-partners").addEventListener("click", () => openFieldFilters({
         title: `Filtres par champ — ${kind === "customer" ? "Clients" : "Fournisseurs"}`,

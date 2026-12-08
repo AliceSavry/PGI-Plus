@@ -1106,87 +1106,161 @@ def api_save_partner(dossier, payload):
             "partner": _partner_row(dossier, dossier.partner(new_id))}, None
 
 
-def api_import_partners_preview(dossier, payload):
-    """Aperçu d'un import de clients collé depuis Excel, Notion ou GridCraft."""
+def api_delete_partners(dossier, payload):
+    """Supprime plusieurs tiers cochés ; les fiches utilisées sont archivées."""
+    if not payload.get("confirmed"):
+        return None, "Confirmez la suppression des fiches sélectionnées."
+    ids = payload.get("ids")
+    if not isinstance(ids, list) or not ids:
+        return None, "Sélectionnez au moins une fiche."
+    if len(ids) > 500:
+        return None, "Supprimez au plus 500 fiches à la fois."
+    report = dossier.delete_partners(ids)
+    message = (f"{report.get('deleted', 0)} fiche(s) supprimée(s) · "
+               f"{report.get('archived', 0)} archivée(s) car utilisée(s)")
+    if report.get("missing"):
+        message += f" · {report['missing']} introuvable(s)"
+    return {"ok": True, "message": message + ".", "result": report}, None
+
+
+MAX_IMPORT_FILE = 12 * 1024 * 1024
+
+
+def _read_partner_import_source(payload):
+    """Lit un collage ou un vrai fichier Excel/CSV envoyé par le navigateur.
+
+    Le fichier est écrit dans un dossier temporaire privé, lu avec le même
+    lecteur que l'application de bureau (choix automatique de la feuille
+    « Clients »), puis supprimé par l'appelant.
+    """
+    file_b64 = str(payload.get("file_b64") or "")
+    has_header = payload.get("has_header", True) not in (False, "0", "false", 0)
+    if file_b64:
+        filename = os.path.basename(str(payload.get("filename") or "clients.xlsx"))
+        extension = os.path.splitext(filename)[1].lower()
+        if extension not in (".xlsx", ".xlsm", ".csv", ".tsv", ".txt"):
+            raise ValueError("Formats acceptés : .xlsx, .xlsm, .csv, .tsv ou .txt.")
+        try:
+            raw = base64.b64decode(file_b64.split(",", 1)[-1], validate=True)
+        except Exception:
+            raise ValueError("Le fichier envoyé n'est pas lisible.")
+        if len(raw) > MAX_IMPORT_FILE:
+            raise ValueError("Le fichier dépasse 12 Mo.")
+        fd, path = tempfile.mkstemp(suffix=extension, prefix="compta-import-")
+        os.close(fd)
+        try:
+            with open(path, "wb") as handle:
+                handle.write(raw)
+            table = client_import.read_table(
+                path, has_header=has_header, auto_sheet=True)
+            notes = list(table.get("notes") or [])
+            if table.get("sheet_name"):
+                notes.append("Feuille lue : « %s »." % table["sheet_name"])
+            return (table.get("headers") or [], table.get("rows") or [],
+                    "fichier", notes, path)
+        except Exception:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            raise
     text = str(payload.get("text") or "")
     if not text.strip():
-        return None, "Collez d'abord les lignes de votre liste de clients."
-    has_header = payload.get("has_header", True) not in (False, "0", "false", 0)
+        raise ValueError("Choisissez un fichier Excel/CSV ou collez vos lignes.")
     headers, rows, delimiter, notes = client_import.parse_text(
         text, has_header=has_header)
     if not rows:
-        return None, "Aucune ligne lisible dans le texte collé."
+        raise ValueError("Aucune ligne lisible dans le texte collé.")
+    return headers, rows, delimiter, notes, None
+
+
+def _partner_import_mapping(payload, headers):
     mapping = payload.get("mapping")
     if isinstance(mapping, dict):
-        mapping = {int(key): str(value) for key, value in mapping.items()
-                   if str(value) in client_import.FIELD_KEYS}
-    else:
-        mapping = client_import.guess_mapping(headers)
-    options = {
-        "policy": payload.get("policy") or "skip",
+        return {int(key): str(value) for key, value in mapping.items()
+                if str(value) in client_import.FIELD_KEYS}
+    return client_import.guess_mapping(headers)
+
+
+def _partner_import_options(payload):
+    return {
+        "policy": payload.get("policy") or "update",
         "prospects": bool(payload.get("prospects")),
         "private_individual": bool(payload.get("private_individual")),
     }
-    preview = client_import.build_preview(dossier, headers, rows, mapping,
-                                          options)
-    entries = []
-    for entry in preview.get("entries") or []:
-        entries.append({
-            "row": entry.get("row"), "name": entry.get("name"),
-            "code": entry.get("code"), "action": entry.get("action"),
-            "duplicate_kind": entry.get("duplicate_kind") or "",
-            "duplicates": entry.get("duplicates") or [],
-            "warnings": entry.get("warnings") or [],
-            "errors": entry.get("errors") or [],
-        })
-    return {
-        "ok": True,
-        "headers": headers,
-        "delimiter": delimiter,
-        "mapping": {str(key): value for key, value in mapping.items()},
-        "sample": rows[:5],
-        "notes": notes,
-        "summary": preview.get("summary") or {},
-        "warnings": preview.get("warnings") or [],
-        "entries": entries,
-        "fields": [{"key": key, "label": client_import.FIELD_LABELS[key]}
-                   for key in client_import.FIELD_KEYS],
-        "policies": [{"key": key, "label": client_import.DUPLICATE_LABELS[key]}
-                     for key in client_import.DUPLICATE_POLICIES],
-        "fatal": preview.get("fatal") or "",
-    }, None
+
+
+def api_import_partners_preview(dossier, payload):
+    """Aperçu d'un import de clients collé ou choisi dans un fichier."""
+    try:
+        headers, rows, delimiter, notes, temp_path = _read_partner_import_source(payload)
+    except ValueError as exc:
+        return None, str(exc)
+    try:
+        mapping = _partner_import_mapping(payload, headers)
+        options = _partner_import_options(payload)
+        preview = client_import.build_preview(dossier, headers, rows, mapping,
+                                              options)
+        entries = []
+        for entry in preview.get("entries") or []:
+            entries.append({
+                "row": entry.get("row"), "name": entry.get("name"),
+                "code": entry.get("code"), "action": entry.get("action"),
+                "duplicate_kind": entry.get("duplicate_kind") or "",
+                "duplicates": entry.get("duplicates") or [],
+                "warnings": entry.get("warnings") or [],
+                "errors": entry.get("errors") or [],
+            })
+        return {
+            "ok": True,
+            "headers": headers,
+            "delimiter": delimiter,
+            "mapping": {str(key): value for key, value in mapping.items()},
+            "sample": rows[:5],
+            "notes": notes,
+            "summary": preview.get("summary") or {},
+            "warnings": preview.get("warnings") or [],
+            "entries": entries,
+            "fields": [{"key": key, "label": client_import.FIELD_LABELS[key]}
+                       for key in client_import.FIELD_KEYS],
+            "policies": [{"key": key, "label": client_import.DUPLICATE_LABELS[key]}
+                         for key in client_import.DUPLICATE_POLICIES],
+            "fatal": preview.get("fatal") or "",
+        }, None
+    finally:
+        if temp_path:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
 
 
 def api_import_partners_apply(dossier, payload):
     """Importe les clients après accord explicite de la personne."""
     if not payload.get("confirmed"):
         return None, "Cochez l'avertissement avant d'importer les fiches."
-    text = str(payload.get("text") or "")
-    if not text.strip():
-        return None, "La liste des clients est vide."
-    has_header = payload.get("has_header", True) not in (False, "0", "false", 0)
-    headers, rows, _delimiter, _notes = client_import.parse_text(
-        text, has_header=has_header)
-    mapping = payload.get("mapping")
-    if isinstance(mapping, dict):
-        mapping = {int(key): str(value) for key, value in mapping.items()
-                   if str(value) in client_import.FIELD_KEYS}
-    else:
-        mapping = client_import.guess_mapping(headers)
-    options = {
-        "policy": payload.get("policy") or "skip",
-        "prospects": bool(payload.get("prospects")),
-        "private_individual": bool(payload.get("private_individual")),
-    }
-    preview = client_import.build_preview(dossier, headers, rows, mapping,
-                                          options)
-    if preview.get("fatal"):
-        return None, "La correspondance des colonnes est incomplète."
-    result = client_import.apply_preview(dossier, preview)
-    result["message"] = (f"{result.get('created', 0)} fiche(s) créée(s), "
-                         f"{result.get('updated', 0)} mise(s) à jour, "
-                         f"{result.get('failed', 0)} échec(s).")
-    return {"ok": True, "result": result}, None
+    try:
+        headers, rows, _delimiter, _notes, temp_path = _read_partner_import_source(payload)
+    except ValueError as exc:
+        return None, str(exc)
+    try:
+        mapping = _partner_import_mapping(payload, headers)
+        options = _partner_import_options(payload)
+        preview = client_import.build_preview(dossier, headers, rows, mapping,
+                                              options)
+        if preview.get("fatal"):
+            return None, "La correspondance des colonnes est incomplète."
+        result = client_import.apply_preview(dossier, preview)
+        result["message"] = (f"{result.get('created', 0)} fiche(s) créée(s), "
+                             f"{result.get('updated', 0)} mise(s) à jour, "
+                             f"{result.get('failed', 0)} échec(s).")
+        return {"ok": True, "result": result}, None
+    finally:
+        if temp_path:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
 
 
 def api_save_item(dossier, payload):
@@ -1449,7 +1523,15 @@ def api_export_xlsx(dossier, query):
     headers = []
     rows = []
     name = "Export"
-    if table == "partners":
+    if table == "customers":
+        # Même colonnes que la base « Clients » du Tableur : le fichier peut
+        # être réimporté tel quel (Code, Nom, Ville, Remise, Encours…).
+        import gridcraft as gc
+        data = gc.dataset("customers", dossier)
+        name = "Clients"
+        headers = [column[0] for column in data["columns"]]
+        rows = [list(row) for row in data["rows"]]
+    elif table == "partners":
         name = "Tiers"
         headers = ["Code", "Type", "Nom", "Statut", "SIRET", "TVA", "Ville",
                    "Email", "Téléphone", "Encours", "Compte"]
@@ -1598,7 +1680,11 @@ class WebHandler(BaseHTTPRequestHandler):
         length = int(lengths[0]) if lengths else 0
         if length == 0:
             return {}
-        if not 0 < length <= MAX_BODY:
+        path = urllib.parse.urlsplit(self.path).path
+        limit = (MAX_IMPORT_FILE * 4 // 3 + 65536 if path in (
+            "/api/partners/import/file/preview", "/api/partners/import/apply"
+        ) else MAX_BODY)
+        if not 0 < length <= limit:
             raise ValueError("Requ\u00eate trop volumineuse.")
         if self.headers.get_content_type() != "application/json":
             raise ValueError("Le corps de la requête doit être au format JSON.")
@@ -1883,10 +1969,14 @@ class WebHandler(BaseHTTPRequestHandler):
                     ok, message = dossier.unlink_suite_dossier(link_id)
                     data = api_suite(dossier) if ok else None
                     error = None if ok else message
-                elif method == "POST" and path == "/api/partners/import/preview":
+                elif method == "POST" and path in (
+                        "/api/partners/import/preview",
+                        "/api/partners/import/file/preview"):
                     data, error = api_import_partners_preview(dossier, payload)
                 elif method == "POST" and path == "/api/partners/import/apply":
                     data, error = api_import_partners_apply(dossier, payload)
+                elif method == "POST" and path == "/api/partners/bulk-delete":
+                    data, error = api_delete_partners(dossier, payload)
                 elif method == "POST" and path == "/api/partners":
                     data, error = api_save_partner(dossier, payload)
                 elif method == "POST" and path == "/api/colleagues":
@@ -2753,6 +2843,139 @@ def run_self_test(output_path):
              f"confirmation {status_denied == 400} · import {applied.get('created')} "
              f"création(s) et {applied.get('skipped')} doublon(s) ignoré(s) · "
              f"fiche {imported_partner.get('id', '')} en {imported_partner.get('city', '')}")
+        # Import d'un vrai fichier .xlsx dans le navigateur, puis export de la
+        # liste clients réimportable telle quelle.
+        temp_files = []
+        try:
+            fd, import_path = tempfile.mkstemp(suffix=".xlsx", prefix="web-import-")
+            os.close(fd)
+            temp_files.append(import_path)
+            xlsx.write_table(
+                import_path,
+                ["Code", "Nom", "Ville", "Statut", "Remise %"],
+                [["WEBFILE1", "Client Fichier", "Lyon", "Actif", "15"],
+                 ["WEBCLI1", "Client Web", "Marseille", "Actif", "5"]],
+                name="Clients", title="Clients")
+            with open(import_path, "rb") as handle:
+                file_b64 = base64.b64encode(handle.read()).decode("ascii")
+            status_file, body_file, _h, _b = _json_response(
+                base, "/api/partners/import/file/preview", "POST", {
+                    "file_b64": file_b64, "filename": "clients.xlsx",
+                    "has_header": True, "policy": "update",
+                })
+            file_preview = body_file if isinstance(body_file, dict) else {}
+            file_mapping = file_preview.get("mapping") or {}
+            status_file_apply, body_file_apply, _h, _b = _json_response(
+                base, "/api/partners/import/apply", "POST", {
+                    "file_b64": file_b64, "filename": "clients.xlsx",
+                    "has_header": True, "policy": "update",
+                    "mapping": file_mapping, "confirmed": True,
+                })
+            file_applied = body_file_apply.get("result") or {}
+            file_client = dossier.partner("WEBCLI1") or {}
+            new_file_client = dossier.partner("WEBFILE1") or {}
+            export_status, export_body, export_headers, export_bytes = _json_response(
+                base, "/api/export/xlsx?table=customers")
+            if isinstance(export_body, (bytes, bytearray)):
+                export_raw = bytes(export_body)
+            elif isinstance(export_bytes, (bytes, bytearray)):
+                export_raw = bytes(export_bytes)
+            else:
+                export_raw = b""
+            fd, export_path = tempfile.mkstemp(suffix=".xlsx", prefix="web-export-")
+            os.close(fd)
+            temp_files.append(export_path)
+            with open(export_path, "wb") as handle:
+                handle.write(export_raw)
+            exported = client_import.read_table(export_path, auto_sheet=True)
+            exported_preview = client_import.build_preview(
+                dossier, exported.get("headers") or [],
+                exported.get("rows") or [],
+                client_import.guess_mapping(exported.get("headers") or []),
+                {"policy": "update"})
+            file_ok = bool(
+                status_file == 200
+                and file_preview.get("summary", {}).get("new") == 1
+                and file_preview.get("summary", {}).get("updates") == 1
+                and status_file_apply == 200
+                and file_applied.get("created") == 1
+                and file_applied.get("updated") == 1
+                and file_client.get("city") == "Marseille"
+                and new_file_client.get("discount") == 15
+                and export_status == 200 and export_raw.startswith(b"PK")
+                and exported.get("sheet_name") == "Clients"
+                and "name" in client_import.guess_mapping(
+                    exported.get("headers") or []).values()
+                and not exported_preview.get("fatal")
+                and "ci-file" in js_text and "file_b64" in js_text)
+            step("partner-import-file", file_ok,
+                 f"fichier Excel lu ({file_preview.get('summary', {}).get('rows', 0)} "
+                 f"ligne(s)) · aperçu {file_preview.get('summary', {}).get('new', 0)} "
+                 f"nouvelle(s) / {file_preview.get('summary', {}).get('updates', 0)} "
+                 f"mise(s) à jour · import {file_applied.get('created', 0)} créé(s), "
+                 f"{file_applied.get('updated', 0)} mis à jour · WEBCLI1 "
+                 f"{file_client.get('city', '')}, WEBFILE1 remise "
+                 f"{new_file_client.get('discount', '')} · export clients "
+                 f"{len(export_raw)} octets, feuille {exported.get('sheet_name', '')}, "
+                 f"réimportable {not exported_preview.get('fatal')} · interface "
+                 f"fichier {'ci-file' in js_text and 'file_b64' in js_text}")
+            # Suppression de plusieurs fiches : refus sans confirmation, puis
+            # suppression des fiches libres et archivage d'une fiche utilisée.
+            for partner_id, partner_name in (
+                    ("WEBDEL1", "Web suppression 1"),
+                    ("WEBDEL2", "Web suppression 2")):
+                _json_response(base, "/api/partners", "POST", {
+                    "id": partner_id, "name": partner_name,
+                    "kind": "customer", "active_state": 0})
+            status_no_confirm, _body_no, _h, _b = _json_response(
+                base, "/api/partners/bulk-delete", "POST",
+                {"ids": ["WEBDEL1"]})
+            status_bulk, body_bulk, _h, _b = _json_response(
+                base, "/api/partners/bulk-delete", "POST",
+                {"ids": ["WEBDEL1", "WEBDEL2"], "confirmed": True})
+            bulk_result = (body_bulk or {}).get("result") or {}
+            bulk_ok = bool(
+                status_no_confirm == 400
+                and status_bulk == 200
+                and bulk_result.get("deleted") == 2
+                and dossier.partner("WEBDEL1") is None
+                and dossier.partner("WEBDEL2") is None)
+            # Une fiche citée par une échéance ne peut pas disparaître :
+            # elle est archivée, son historique reste lisible.
+            dossier.save_partner({
+                "id": "WEBDELUSED", "name": "Web fiche utilisée",
+                "kind": "customer", "active_state": 0}, None)
+            dossier.data.setdefault("commitments", []).append({
+                "partner_id": "WEBDELUSED", "due_date": "2026-01-01",
+                "amount": 10})
+            status_used, body_used, _h, _b = _json_response(
+                base, "/api/partners/bulk-delete", "POST",
+                {"ids": ["WEBDELUSED"], "confirmed": True})
+            used_result = (body_used or {}).get("result") or {}
+            used_ok = bool(
+                status_used == 200
+                and used_result.get("archived") == 1
+                and (dossier.partner("WEBDELUSED") or {}).get("archived"))
+            dossier.data["commitments"] = [
+                row for row in dossier.data.get("commitments", [])
+                if row.get("partner_id") != "WEBDELUSED"]
+            dossier.partners[:] = [
+                p for p in dossier.partners if p.get("id") != "WEBDELUSED"]
+            dossier.save()
+            step("partner-bulk-delete", bool(
+                    bulk_ok and used_ok
+                    and "partner-bulk-delete" in js_text
+                    and "/api/partners/bulk-delete" in js_text),
+                 f"refus sans confirmation {status_no_confirm == 400} · "
+                 f"{bulk_result.get('deleted', 0)} fiche(s) libre(s) supprimée(s) "
+                 f"{bulk_ok} · fiche utilisée archivée {used_ok} · bouton et route "
+                 f"dans l'interface {'partner-bulk-delete' in js_text}")
+        finally:
+            for temp_path in temp_files:
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
     except Exception as exc:
         import traceback
         traceback.print_exc()

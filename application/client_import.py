@@ -44,7 +44,8 @@ FIELD_DEFS = [
       "nom prenom", "nom complet", "denomination")),
     ("contact_name", "Nom du contact",
      ("nom du contact", "contact", "nom contact", "contact name",
-      "interlocuteur")),
+      "interlocuteur", "nom de famille", "nom de naissance",
+      "last name", "lastname", "surname")),
     ("first_name", "Prénom du contact",
      ("prenom", "prenom du contact", "first name", "firstname", "prenom contact")),
     ("civility", "Civilité du contact",
@@ -120,6 +121,30 @@ FIELD_DEFS = [
 FIELD_KEYS = [key for key, _label, _aliases in FIELD_DEFS]
 FIELD_LABELS = {key: label for key, label, _aliases in FIELD_DEFS}
 FIELD_ALIASES = {key: aliases for key, _label, aliases in FIELD_DEFS}
+
+# Un export de carnet de contacts présente souvent « Société (ou Client) »
+# puis « Nom » et « Prénom » : ici le nom est celui de l'interlocuteur, pas
+# celui de la fiche client. Sans cette distinction, la fiche prenait le nom de
+# famille du contact et le vrai nom restait sur le contact existant, d'où des
+# fiches mélangées (demande du 4 décembre 2026).
+_COMPANY_HEADERS = frozenset((
+    "societe", "entreprise", "client", "nom du client", "nom client",
+    "raison sociale", "denomination", "tiers", "third", "company",
+    "customer", "organisation", "organization",
+))
+_PERSON_LAST_HEADERS = frozenset((
+    "nom", "nom du contact", "nom contact", "nom de famille",
+    "nom de naissance", "last name", "lastname", "surname",
+))
+_PERSON_FIRST_HEADERS = frozenset((
+    "prenom", "prenom du contact", "prenom contact", "first name",
+    "firstname", "given name",
+))
+# Colonnes qui désignent explicitement l'interlocuteur (et non la société).
+_EXPLICIT_CONTACT_HEADERS = frozenset((
+    "contact", "nom du contact", "nom contact", "contact name",
+    "interlocuteur",
+))
 
 DUPLICATE_POLICIES = ("skip", "update", "create")
 DUPLICATE_LABELS = {
@@ -199,7 +224,34 @@ def guess_mapping(headers):
     """Correspondance proposée : chaque titre reconnu reçoit son champ."""
     mapping = {}
     used = set()
-    for index, header in enumerate(headers):
+    folded = [normalise_header(header) for header in (headers or [])]
+    # Liste de contacts : la société désigne la fiche, Nom/Prénom le contact.
+    # On force cette lecture avant la correspondance générique, car « Nom »
+    # est aussi un alias du nom de la fiche client.
+    company = next((index for index, key in enumerate(folded)
+                    if key in _COMPANY_HEADERS), None)
+    person_last = next((index for index, key in enumerate(folded)
+                        if key in _PERSON_LAST_HEADERS and index != company),
+                       None)
+    person_first = next((index for index, key in enumerate(folded)
+                         if key in _PERSON_FIRST_HEADERS
+                         and index not in (company, person_last)), None)
+    explicit_contact = next((index for index, key in enumerate(folded)
+                             if key in _EXPLICIT_CONTACT_HEADERS), None)
+    if company is not None and person_last is not None:
+        mapping[company] = "name"
+        if explicit_contact is not None:
+            # Une colonne « Contact » / « Nom du contact » nomme déjà
+            # l'interlocuteur : elle prime sur un simple « Nom ».
+            mapping[explicit_contact] = "contact_name"
+        else:
+            mapping[person_last] = "contact_name"
+        if person_first is not None:
+            mapping[person_first] = "first_name"
+        used.update(mapping.values())
+    for index, header in enumerate(headers or []):
+        if index in mapping:
+            continue
         key = normalise_header(header)
         if not key:
             continue
@@ -532,6 +584,27 @@ def read_xlsx_rows(path, sheet_index=1, sheet_name=None):
         cells[(row, col)] = value
         max_row = max(max_row, row)
         max_col = max(max_col, col)
+    # Cellules fusionnées verticalement : Excel ne garde la valeur que dans la
+    # cellule du haut (par exemple un code client répété sur plusieurs
+    # contacts). On la recopie vers le bas, sinon les lignes suivantes
+    # paraissent vides et sont rattachées au mauvais client ou refusées.
+    for merge in root.findall(".//m:mergeCell", ns):
+        reference = merge.get("ref") or ""
+        if ":" not in reference:
+            continue
+        start, end = reference.split(":", 1)
+        first_row, first_col = _row_index(start), _column_index(start)
+        last_row, last_col = _row_index(end), _column_index(end)
+        if first_col != last_col or last_row <= first_row:
+            continue
+        value = cells.get((first_row, first_col))
+        if not cell_text(value):
+            continue
+        for row in range(first_row + 1, last_row + 1):
+            if not cell_text(cells.get((row, first_col))):
+                cells[(row, first_col)] = value
+                max_row = max(max_row, row)
+                max_col = max(max_col, first_col)
     if not cells:
         raise ValueError(
             "La feuille « %s » du classeur est vide." % chosen["name"])
@@ -916,7 +989,22 @@ def _territoriality(country):
     return "Export"
 
 
+def _contact_person_key(contact):
+    """Identité lisible d'un contact : prénom + nom, sans accent ni casse."""
+    return fold(" ".join((cell_text((contact or {}).get("first_name")),
+                          cell_text((contact or {}).get("name")))))
+
+
 def _contact_from_data(dossier, data, existing=None):
+    """Contact de la ligne, retrouvé par son nom ou ajouté à la fiche.
+
+    L'ancien code réécrivait toujours le premier contact de la fiche : un
+    fichier de contacts remplaçait donc le nom d'un interlocuteur par le
+    prénom d'un autre, et le nom de famille restait celui de la fiche
+    existante. On cherche maintenant le même interlocuteur (nom complet, nom
+    seul, ou e-mail) et on l'ajoute s'il est inconnu : les contacts de deux
+    clients ne peuvent plus se mélanger.
+    """
     contacts = [dict(row) for row in ((existing or {}).get("contacts") or [])
                 if isinstance(row, dict)]
     first_name = cell_text(data.get("first_name"))
@@ -927,25 +1015,45 @@ def _contact_from_data(dossier, data, existing=None):
     mobile = cell_text(data.get("mobile"))
     if not any((first_name, contact_name)):
         return contacts
-    contact = contacts[0] if contacts else {}
+    wanted = _contact_person_key({"first_name": first_name,
+                                  "name": contact_name})
+    target = None
+    for contact in contacts:
+        existing_key = _contact_person_key(contact)
+        same_person = bool(wanted and existing_key == wanted)
+        if not same_person and contact_name and not first_name:
+            same_person = fold(contact.get("name")) == fold(contact_name)
+        if not same_person and first_name and not contact_name:
+            same_person = fold(contact.get("first_name")) == fold(first_name)
+        if same_person:
+            target = contact
+            break
+    if target is None and email:
+        for contact in contacts:
+            if (str(contact.get("email") or "").strip().casefold()
+                    == email.casefold()):
+                target = contact
+                break
+    if target is None:
+        target = {}
+        contacts.append(target)
     if civility:
-        contact["civility"] = civility
+        target["civility"] = civility
     if first_name:
-        contact["first_name"] = first_name
+        target["first_name"] = first_name
     if contact_name:
-        contact["name"] = contact_name
-    if email:
-        contact.setdefault("email", email)
-    if phone:
-        contact.setdefault("phone", phone)
-    if mobile:
-        contact.setdefault("mobile", mobile)
-    contact.setdefault("function", "")
-    contact.setdefault("doc_type", "")
-    if contacts:
-        contacts[0] = contact
-    else:
-        contacts.append(contact)
+        target["name"] = contact_name
+    if email and not cell_text(target.get("email")):
+        target["email"] = email
+    if phone and not cell_text(target.get("phone")):
+        target["phone"] = phone
+    if mobile and not cell_text(target.get("mobile")):
+        target["mobile"] = mobile
+    target.setdefault("function", "")
+    target.setdefault("doc_type", "")
+    target.setdefault("email", "")
+    target.setdefault("phone", "")
+    target.setdefault("mobile", "")
     return contacts
 
 
@@ -1019,12 +1127,20 @@ def _payload_for(dossier, data, code, name, existing, options):
     payload["id"] = code
     payload["name"] = name
     payload["kind"] = "customer"
+    contact_row = bool(cell_text(data.get("contact_name"))
+                       or cell_text(data.get("first_name")))
     # Seules les valeurs réellement fournies remplacent celles de la fiche.
     for field in ("address1", "address2", "zip", "city", "email", "phone",
                   "mobile", "website", "notes", "family"):
         value = cell_text(data.get(field))
-        if value:
-            payload[field] = value
+        if not value:
+            continue
+        if (contact_row and existing and field in ("email", "phone", "mobile")
+                and cell_text(payload.get(field))):
+            # La colonne e-mail/téléphone d'une ligne de contact appartient à
+            # l'interlocuteur : elle ne remplace pas la coordonnée de la fiche.
+            continue
+        payload[field] = value
     country = _country(data.get("country")) if (
         cell_text(data.get("country")) or not existing) else str(
             payload.get("country") or "FR")
@@ -1175,6 +1291,10 @@ def build_preview(dossier, headers, rows, mapping, options=None):
     batch_names = {}
     batch_emails = {}
     batch_sirets = {}
+    # Fiche client déjà vue dans le fichier : ses lignes de contact suivantes
+    # doivent compléter la même fiche, pas créer une seconde fiche ni être
+    # refusées comme doublon.
+    batch_identities = {}
     entries = []
     for row_number, row in enumerate(rows, start=1):
         data = {}
@@ -1233,14 +1353,26 @@ def build_preview(dossier, headers, rows, mapping, options=None):
         else:
             duplicates = customer_duplicates + other_duplicates
         batch_duplicate = []
-        if code and code.upper() in batch_codes:
-            batch_duplicate.append(("code", batch_codes[code.upper()]))
-        if name and fold(name) in batch_names:
-            batch_duplicate.append(("name", batch_names[fold(name)]))
-        if email and email.casefold() in batch_emails:
-            batch_duplicate.append(("email", batch_emails[email.casefold()]))
-        if siret_digits and siret_digits in batch_sirets:
-            batch_duplicate.append(("siret", batch_sirets[siret_digits]))
+        contact_row = bool(cell_text(data.get("contact_name"))
+                           or cell_text(data.get("first_name")))
+        batch_match = None
+        for key in (("code", code.upper()) if code else None,
+                    ("siret", siret_digits) if siret_digits else None,
+                    ("name", fold(name)) if name else None):
+            if key and key in batch_identities:
+                batch_match = batch_identities[key]
+                break
+        merged_contact = bool(batch_match and contact_row and name
+                              and not entry_errors)
+        if not merged_contact:
+            if code and code.upper() in batch_codes:
+                batch_duplicate.append(("code", batch_codes[code.upper()]))
+            if name and fold(name) in batch_names:
+                batch_duplicate.append(("name", batch_names[fold(name)]))
+            if email and email.casefold() in batch_emails:
+                batch_duplicate.append(("email", batch_emails[email.casefold()]))
+            if siret_digits and siret_digits in batch_sirets:
+                batch_duplicate.append(("siret", batch_sirets[siret_digits]))
         if batch_duplicate:
             fields = sorted({field for field, _row in batch_duplicate})
             previous = min(row for _field, row in batch_duplicate)
@@ -1249,6 +1381,34 @@ def build_preview(dossier, headers, rows, mapping, options=None):
                 + " et ".join(DUPLICATE_FIELD_LABELS.get(field, field)
                               for field in fields)
                 + f" que la ligne {previous}.")
+        if merged_contact:
+            # Même fiche, nouvelle ligne de contact : on la traite comme une
+            # mise à jour de cette fiche (les contacts s'ajoutent).
+            partner_id = str(batch_match.get("code") or "")
+            duplicate_kind = "même fiche"
+            entry_warnings.append(
+                f"La fiche « {batch_match.get('name') or partner_id} » figure "
+                f"aussi ligne {batch_match.get('row')} : les contacts des deux "
+                "lignes sont réunis sur la même fiche.")
+            if batch_match.get("action") == "error":
+                action = "error"
+            elif policy == "skip":
+                action = "skip"
+            else:
+                action = "update"
+            code = partner_id or code
+            payload = (_payload_for(dossier, data, code, name,
+                                    dossier.partner(partner_id), options)
+                       if action in ("create", "update") else None)
+            entries.append({
+                "row": row_number, "values": [cell_text(value) for value in row],
+                "data": data, "name": name, "code": code, "email": email,
+                "action": action, "partner_id": partner_id,
+                "duplicates": duplicates, "duplicate_kind": duplicate_kind,
+                "warnings": entry_warnings, "errors": entry_errors,
+                "payload": payload,
+            })
+            continue
         partner_id = ""
         duplicate_kind = ""
         if duplicates and customer_duplicates:
@@ -1300,6 +1460,15 @@ def build_preview(dossier, headers, rows, mapping, options=None):
             if siret_digits:
                 batch_sirets.setdefault(siret_digits, row_number)
         if action in ("create", "update"):
+            info = {"code": code, "row": row_number, "action": action,
+                    "name": name}
+            if code:
+                batch_identities.setdefault(("code", code.upper()), info)
+            if name:
+                batch_identities.setdefault(("name", fold(name)), info)
+            if siret_digits:
+                batch_identities.setdefault(("siret", siret_digits), info)
+        if action in ("create", "update"):
             payload = _payload_for(dossier, data, code, name, None
                                    if action == "create" else dossier.partner(partner_id),
                                    options)
@@ -1348,8 +1517,25 @@ def apply_preview(dossier, preview):
         if action == "error" or not entry.get("payload"):
             failed += 1
             continue
-        payload = copy.deepcopy(entry["payload"])
         partner_id = entry.get("partner_id") if action == "update" else None
+        if action == "update":
+            # La fiche a pu être créée ou modifiée par une ligne précédente du
+            # même fichier (plusieurs contacts pour un client) : on repart de
+            # son état courant pour ne pas perdre les contacts déjà ajoutés.
+            current = dossier.partner(partner_id) if partner_id else None
+            if current is None:
+                failed += 1
+                errors.append(
+                    f"Ligne {entry.get('row')} ({entry.get('name')}) : "
+                    "la fiche à mettre à jour est introuvable.")
+                continue
+            payload = _payload_for(
+                dossier, entry.get("data") or {}, entry.get("code") or
+                current.get("id", ""), entry.get("name") or
+                current.get("name", ""), current,
+                preview.get("options") or {})
+        else:
+            payload = copy.deepcopy(entry["payload"])
         try:
             ok, message, saved_id = dossier.save_partner(payload, partner_id=partner_id)
         except Exception as exc:  # une fiche ne doit pas arrêter tout l'import

@@ -28,6 +28,8 @@ DATA_KEY = "deckcraft_decks"
 SLIDE_W = 960.0
 SLIDE_H = 540.0
 
+# Huit themes, comme les huit themes libres de Deckcraft : chacun porte un
+# fond, une couleur de titre, un accent et un panneau pour les cartes.
 THEMES = {
     "nuit": {"label": "Nuit", "bg": "#14263D", "title": "#FFFFFF",
              "text": "#E4ECF5", "muted": "#9DB3C9", "accent": "#F5821F",
@@ -47,17 +49,49 @@ THEMES = {
     "prune": {"label": "Prune", "bg": "#2B1B2E", "title": "#FFFFFF",
               "text": "#EFE3F0", "muted": "#BEA5C1", "accent": "#E8A54B",
               "panel": "#3A2740"},
+    "ocean": {"label": "Océan", "bg": "#061E2E", "title": "#F2FBFF",
+              "text": "#D7EDF7", "muted": "#8FB9CC", "accent": "#2CC5D9",
+              "panel": "#0D3047"},
+    "aurore": {"label": "Aurores boréales", "bg": "#0B1026",
+               "title": "#FFFFFF", "text": "#DCE6FF", "muted": "#9BA8D6",
+               "accent": "#6BE3B0", "panel": "#141B3C"},
 }
 
+# Douze dispositions : les onze du studio Deckcraft et un sommaire, en plus
+# des dispositions historiques conservées pour les présentations existantes.
 LAYOUTS = [
     ("titre", "Titre"),
-    ("titre_contenu", "Titre et puces"),
-    ("deux_colonnes", "Deux colonnes"),
+    ("titre_contenu", "Titre et contenu"),
+    ("titre_seulement", "Titre seulement"),
+    ("section", "Section"),
+    ("deux_colonnes", "Deux contenus"),
+    ("comparaison", "Comparaison"),
+    ("image_texte", "Image et texte"),
     ("chiffres", "Chiffres clés"),
     ("citation", "Citation"),
-    ("section", "Section"),
+    ("sommaire", "Sommaire"),
+    ("fin", "Fin"),
+    ("vierge", "Vierge"),
 ]
 LAYOUT_LABELS = dict(LAYOUTS)
+LAYOUT_KEYS = [key for key, _label in LAYOUTS]
+
+# Transitions et animations : enregistrees dans la presentation et rejouees
+# par le diaporama. « Morphose » n'anime que le fondu entre deux diapositives.
+TRANSITIONS = [
+    ("none", "Aucune"), ("fade", "Fondu"), ("push", "Poussée"),
+    ("wipe", "Balayage"), ("split", "Volet"), ("zoom", "Zoom"),
+    ("morph", "Morphose"),
+]
+TRANSITION_LABELS = dict(TRANSITIONS)
+ANIMATIONS = [
+    ("none", "Aucune"), ("appear", "Apparition"), ("fade", "Fondu"),
+    ("fly", "Entrée depuis la gauche"), ("zoom", "Zoom"),
+    ("emphasis", "Pulsation"),
+]
+ANIMATION_LABELS = dict(ANIMATIONS)
+DEFAULT_TRANSITION = "none"
+DEFAULT_ANIMATION = "none"
 
 
 def new_id():
@@ -65,7 +99,8 @@ def new_id():
 
 
 def new_slide(layout="titre_contenu", title="", subtitle="", bullets=None,
-              bullets2=None, note=""):
+              bullets2=None, note="", transition=DEFAULT_TRANSITION,
+              animation=DEFAULT_ANIMATION):
     return {
         "id": "S-" + uuid.uuid4().hex[:8].upper(),
         "layout": layout if layout in LAYOUT_LABELS else "titre_contenu",
@@ -74,6 +109,10 @@ def new_slide(layout="titre_contenu", title="", subtitle="", bullets=None,
         "bullets": [str(value) for value in (bullets or [])],
         "bullets2": [str(value) for value in (bullets2 or [])],
         "note": str(note or ""),
+        "transition": transition if transition in TRANSITION_LABELS
+        else DEFAULT_TRANSITION,
+        "animation": animation if animation in ANIMATION_LABELS
+        else DEFAULT_ANIMATION,
     }
 
 
@@ -221,6 +260,39 @@ TEMPLATES = [
                            "Objectif 2 — chiffré",
                            "Objectif 3 — chiffré"]),
     ]),
+    # Le modèle d'exemple de Deckcraft : un jeu de diapositives qui montre les
+    # dispositions et le thème « Aurores boréales ».
+    _template("Aurores boréales", "aurore", [
+        new_slide("titre", "Sous les aurores",
+                  "Un exemple de présentation · {{date}}"),
+        new_slide("sommaire", "Sommaire",
+                  bullets=["Le ciel du Nord", "Comment se forme l'aurore",
+                           "Où l'observer", "Notre expédition", "Prochaines étapes"]),
+        new_slide("comparaison", "Deux façons de voyager",
+                  bullets=["En autonomie : liberté et budget maîtrisé",
+                           "Un itinéraire à votre rythme",
+                           "Un véhicule adapté à l'hiver"],
+                  bullets2=["Accompagné : tout est organisé",
+                            "Guide photographe et veillées",
+                            "Transferts et hébergement inclus"]),
+        new_slide("image_texte", "La Laponie en hiver",
+                  bullets=["Des paysages ouverts à perte de vue",
+                           "Une nuit polaire propice à l'observation",
+                           "Des villages à taille humaine"],
+                  subtitle=""),
+        new_slide("chiffres", "L'expédition en chiffres",
+                  bullets=["7 nuits | sur place",
+                           "4 sites | d'observation",
+                           "100 % | de nuits guidées"]),
+        new_slide("citation", "Ce que disent les voyageurs",
+                  subtitle="« On croit regarder un ciel, et c'est la terre qui bouge. »",
+                  bullets=["— Carnet de bord, 2026"]),
+        new_slide("titre_contenu", "Prochaines étapes",
+                  bullets=["Réserver la période de février",
+                           "Préparer les vêtements grand froid",
+                           "Recevoir le carnet de voyage"]),
+        new_slide("fin", "Bon voyage", "Merci de votre attention."),
+    ]),
 ]
 TEMPLATE_BY_NAME = {template["name"]: template for template in TEMPLATES}
 
@@ -236,6 +308,14 @@ def ensure(dossier):
             slide.setdefault("bullets", [])
             slide.setdefault("bullets2", [])
             slide.setdefault("note", "")
+            slide.setdefault("transition", DEFAULT_TRANSITION)
+            slide.setdefault("animation", DEFAULT_ANIMATION)
+            if slide.get("layout") not in LAYOUT_LABELS:
+                slide["layout"] = "titre_contenu"
+            if slide.get("transition") not in TRANSITION_LABELS:
+                slide["transition"] = DEFAULT_TRANSITION
+            if slide.get("animation") not in ANIMATION_LABELS:
+                slide["animation"] = DEFAULT_ANIMATION
     return dossier.data[DATA_KEY]
 
 
@@ -396,11 +476,28 @@ def slide_ops(deck, slide, index=0, total=0, footer=""):
         if subtitle:
             _text_ops(ops, 70, y + 18, subtitle, 22, False, muted, 800, 30)
         ops.append(("rect", 70, y + 8, 110, 6, accent))
+    elif layout == "titre_seulement":
+        _text_ops(ops, 480, 205, title or "Titre", 48, True, title_c, 760, 60,
+                  anchor="n")
+        if subtitle:
+            _text_ops(ops, 480, 330, subtitle, 20, False, muted, 760, 28,
+                      anchor="n")
+        ops.append(("rect", 420, 380, 120, 5, accent))
     elif layout == "section":
         ops = [("rect", 0, 0, SLIDE_W, SLIDE_H, accent)]
-        _text_ops(ops, 80, 210, title, 42, True, "#FFFFFF", 800, 54, max_lines=3)
+        ops.append(("rect", 0, SLIDE_H - 12, SLIDE_W, 12, theme["panel"]))
+        _text_ops(ops, 80, 190, title, 42, True, "#FFFFFF", 800, 54, max_lines=3)
         if subtitle:
-            _text_ops(ops, 80, 360, subtitle, 20, False, "#FFF3E8", 780, 28)
+            _text_ops(ops, 80, 340, subtitle, 20, False, "#FFF3E8", 780, 28)
+    elif layout == "fin":
+        ops = [("rect", 0, 0, SLIDE_W, SLIDE_H, theme["panel"])]
+        ops.append(("rect", 0, 0, SLIDE_W, 10, accent))
+        _text_ops(ops, 480, 180, title or "Merci", 54, True, title_c, 760, 66,
+                  anchor="n")
+        if subtitle:
+            _text_ops(ops, 480, 310, subtitle, 22, False, muted, 760, 30,
+                      anchor="n")
+        ops.append(("rect", 420, 382, 120, 6, accent))
     elif layout == "citation":
         ops.append(("rect", 80, 170, 6, 200, accent))
         _text_ops(ops, 120, 165, "“", 90, True, accent, 80, 80)
@@ -427,6 +524,40 @@ def slide_ops(deck, slide, index=0, total=0, footer=""):
                       max_lines=2)
             _text_ops(ops, x + 20, 300, label, 17, False, text_c, width - 40, 24,
                       max_lines=4)
+    elif layout == "comparaison":
+        _text_ops(ops, 60, 46, title, 32, True, title_c, 840, 42)
+        ops.append(("rect", 60, 98, 90, 6, accent))
+        for pos, (heading, values) in enumerate((("Option A", bullets),
+                                                  ("Option B", bullets2))):
+            x = 60 + pos * 425
+            ops.append(("rect", x, 135, 400, 330, theme["panel"]))
+            ops.append(("rect", x, 135, 400, 5, accent))
+            _text_ops(ops, x + 22, 160, heading, 19, True, title_c, 356, 26)
+            _bullets_ops(ops, x + 22, 200, values or [""], 15, text_c, 356, 25,
+                         max_lines=8)
+    elif layout == "image_texte":
+        ops.append(("rect", 55, 95, 400, 350, theme["panel"]))
+        ops.append(("rect", 55, 95, 400, 5, accent))
+        # Repere d'image : cadre, soleil et relief, dessines avec des rectangles
+        # pour rester identiques a l'ecran et dans le PDF.
+        ops.append(("rect", 85, 135, 340, 270, theme["bg"]))
+        ops.append(("rect", 330, 165, 42, 42, accent))
+        ops.append(("rect", 85, 330, 340, 75, theme["panel"]))
+        _text_ops(ops, 110, 300, "Image", 15, False, muted, 300, 22)
+        _text_ops(ops, 490, 95, title, 30, True, title_c, 405, 40, max_lines=3)
+        ops.append(("rect", 490, 215, 80, 5, accent))
+        _bullets_ops(ops, 492, 245, bullets, 16, text_c, 410, 27, max_lines=6)
+    elif layout == "sommaire":
+        _text_ops(ops, 60, 48, title or "Sommaire", 32, True, title_c, 840, 42)
+        ops.append(("rect", 60, 100, 90, 6, accent))
+        y = 145
+        for number, value in enumerate(bullets[:7], 1):
+            ops.append(("rect", 62, y - 4, 30, 30, accent))
+            ops.append(("text", 77, y + 1, "%02d" % number, 13, True, theme["bg"],
+                        "n"))
+            _text_ops(ops, 110, y, value, 18, False, text_c, 770, 26,
+                      max_lines=2)
+            y += 38
     elif layout == "deux_colonnes":
         _text_ops(ops, 60, 50, title, 32, True, title_c, 840, 42)
         ops.append(("rect", 60, 104, 90, 6, accent))
@@ -434,6 +565,8 @@ def slide_ops(deck, slide, index=0, total=0, footer=""):
         _bullets_ops(ops, 60, 155, bullets, 18, text_c, 385, 27, max_lines=9)
         _bullets_ops(ops, 505, 155, bullets2 or bullets, 18, text_c, 385, 27,
                      max_lines=9)
+    elif layout == "vierge":
+        pass
     else:  # titre_contenu
         _text_ops(ops, 60, 50, title, 34, True, title_c, 840, 44, max_lines=2)
         ops.append(("rect", 60, 104, 90, 6, accent))

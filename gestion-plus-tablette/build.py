@@ -39,6 +39,7 @@ for name in ("style.css", "gestion-plus-icon.png"):
     shutil.copyfile(source / "web" / name, output / name)
 for name in ("files.js", "start.js"):
     shutil.copyfile(here / name, output / name)
+shutil.copyfile(here.parent / "risk-plus/web/pwa-updates.js", output / "pwa-updates.js")
 javascript = (source / "web/app.js").read_text(encoding="utf-8")
 javascript = javascript.replace('() => makeBackup()', '() => window.gestionPlusFiles.saveCopy()')
 javascript = javascript.replace('window.location.href = "/api/export/json";', 'window.gestionPlusFiles.saveCopy();')
@@ -58,6 +59,8 @@ html = html.replace('id="side-backup">Sauvegarder', 'id="side-backup">Enregistre
 html = html.replace('data-quick="backup">Sauvegarder', 'data-quick="backup">Enregistrer une copie')
 html = html.replace('id="download-json">Exporter le dossier</button>', '''id="download-json">Enregistrer une copie</button>
           <button class="ghost-button" id="file-open">Ouvrir une copie</button>''')
+html = html.replace('id="side-backup">Enregistrer une copie</button>', '''id="side-backup">Enregistrer une copie</button>
+        <button class="side-button" data-check-update>Vérifier la mise à jour</button>''')
 html = html.replace('<div id="view"', '<p id="file-restore-status" role="status" style="margin:0 1rem"></p>\n      <div id="view"')
 html = html.replace('<script src="/app.js"></script>', '''<div id="tablet-start" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#f4effa;color:#3b3552;z-index:100;padding:2rem;text-align:center">Ouverture de Gestion Plus…</div>
   <input id="file-restore-input" type="file" accept=".zip,.json,application/zip,application/json" hidden>
@@ -69,6 +72,7 @@ html = html.replace('<script src="/app.js"></script>', '''<div id="tablet-start"
     <form method="dialog" style="margin-top:.75rem"><button class="ghost-button">Fermer</button></form>
   </dialog>
   <script src="./files.js"></script>
+  <script src="./pwa-updates.js"></script>
   <script src="./start.js"></script>''')
 (output / "index.html").write_text(html, encoding="utf-8")
 

@@ -127,6 +127,31 @@ SERIES = {
 }
 NUMBER_DIGITS = 8
 TEMP_PREFIX = "TMP"  # DefaultPrefixType.TemporaryPrefix, GetDefaultPrefix IL_025D
+# Formats de numérotation par type de pièce. Les jetons disponibles sont
+# {prefix}, {year}, {yy}, {counter}, {suffix}. Le compteur accepte la syntaxe
+# Python {counter:04d} pour choisir sa longueur : DEV-2027-0001 ou RDV001.
+NUMBERING_DEFAULT_FORMAT = "{prefix}{counter:0" + str(NUMBER_DIGITS) + "d}"
+NUMBERING_DOC_TYPES = [
+    ("DE", "Devis"), ("DEX", "Devis d'étude"), ("FA", "Facture"),
+    ("CM", "Commande"), ("BL", "Bon de livraison"), ("BR", "Bon de retour"),
+    ("AV", "Avoir"), ("FD", "Facture d'acompte"), ("AD", "Avoir d'acompte"),
+    ("SIT", "Situation / avancement"), ("AVE", "Avenant"),
+    ("FF", "Facture d'achat"), ("CF", "Commande fournisseur"),
+    ("DEM", "Demande de prix"), ("BRF", "Bon de réception"),
+    ("AF", "Avoir fournisseur"), ("FFD", "Facture d'acompte fournisseur"),
+    ("FAD", "Avoir d'acompte fournisseur"), ("EVE", "Rendez-vous / créneau"),
+]
+DEFAULT_NUMBERING_FORMATS = {series: NUMBERING_DEFAULT_FORMAT
+                             for series, _label in NUMBERING_DOC_TYPES}
+DEFAULT_NUMBERING_FORMATS["EVE"] = "EVE{counter:05d}"
+# Régimes de TVA portés par la pièce, et non plus seulement par le dossier.
+# « Autoliquidation BTP » couvre l'article 283-2 du CGI : le vendeur ne
+# facture pas la TVA, le preneur l'autoliquide. « Franchise 293 B » est la
+# franchise en base ; elle ne doit jamais être imprimée sur une pièce BTP.
+VAT_REGIMES = ["Normal", "Autoliquidation BTP", "Franchise en base 293 B"]
+VAT_REGIME_DEFAULT = "Normal"
+BTP_VAT_MENTION = "Autoliquidation de la TVA par le preneur — article 283-2 du CGI."
+FRANCHISE_293B_MENTION = "TVA non applicable — article 293 B du CGI."
 # Facture d'avancement : la « situation » de l'étude (DocumentType = 7). Elle a
 # sa propre série SIT et suit le même schéma que les autres pièces : préfixe +
 # compteur sur 8 chiffres, numéro définitif attribué à la validation.
@@ -162,7 +187,10 @@ PAYMENT_MODES = ["Virement", "Prélèvement SEPA", "Carte bancaire", "Chèque", 
 # créneau pour un client et un article, avec un intervenant, une durée et un
 # montant à facturer. Les libellés ci-dessous sont ceux de Gestion Plus ; les
 # noms de champs conservés dans le dossier suivent ceux de l'export EBP.
-PLANNING_STATUSES = ["Réservé", "Confirmé", "Réalisé", "Annulé"]
+# « À confirmer » est une demande de réservation qui n'engage pas encore
+# l'intervenant ; « Réservé » est le créneau confirmé par le client. Les deux
+# bloquent l'agenda, mais l'écran les compte et les colore séparément.
+PLANNING_STATUSES = ["À confirmer", "Réservé", "Confirmé", "Réalisé", "Annulé"]
 PLANNING_MODES = ["Présentiel", "Visio", "Téléphone", "Chez le client"]
 PLANNING_EVENT_TYPES = ["Formation", "Coaching", "Réunion", "Intervention", "Autre"]
 PLANNING_START_HOUR = 8
@@ -175,8 +203,9 @@ PLANNING_END_HOUR = 20
 # et 8 Refused sont contrôlés. Gestion Plus n'expose que quatre libellés :
 # « Réalisé » correspond à Completed et « Annulé » à Canceled, donc seuls
 # « Réservé » et « Confirmé » bloquent un autre créneau.
-PLANNING_CONFLICT_STATUSES = ["Réservé", "Confirmé"]
-PLANNING_STATUS_TO_EBP_STATE = {"Réservé": 0, "Confirmé": 6, "Réalisé": 2, "Annulé": 3}
+PLANNING_CONFLICT_STATUSES = ["À confirmer", "Réservé", "Confirmé"]
+PLANNING_STATUS_TO_EBP_STATE = {"À confirmer": 7, "Réservé": 0, "Confirmé": 6,
+                                "Réalisé": 2, "Annulé": 3}
 # EventConflictType (0x02000066) est un masque de drapeaux. Les valeurs sont
 # celles testées par ScheduleEventConflictsHelper (HasFlag 1/2/4/8/16/32/64/128).
 PLANNING_CONFLICT_TYPES = {
@@ -971,6 +1000,11 @@ ITEM_FAMILY_SETTINGS = {
     "account_purchase": "607000",  # compte achat      -> Item.Accounts.PurchaseAccount
     "account_service": "706000",  # vente service      -> ItemFamilyAccount.ServiceAccount
     "account_purchase_service": "606000",  # achat service -> PurchaseServiceAccount
+    # Compte de stock et compte de variation propres à la famille. Vides, ils
+    # laissent la fiche article utiliser ses propres comptes puis le compte
+    # par destination (marchandise, matière première…).
+    "stock_account": "",
+    "stock_variation_account": "",
     "location": "",               # emplacement stock  -> Item.LocationId
     "manage_stock": None,         # bool               -> Item.ManageStock
     "allow_negative": None,       # bool               -> Item.AllowNegativeStock
@@ -1237,6 +1271,31 @@ def stock_account_keys(destination) -> tuple:
 
 def stock_account_numbers(destination) -> tuple:
     return DEFAULT_STOCK_ACCOUNTS.get(destination or "", ("", ""))
+
+
+def item_stock_accounts(dossier, item) -> tuple:
+    """Compte de stock et de variation réellement utilisés par un article.
+
+    Priorité : compte de l'article, puis compte de sa famille, puis compte
+    par destination. Une famille peut ainsi porter 311100 « Matières
+    premières » et un article précis 311200 « Bois », sans compte commun.
+    """
+    item = item or {}
+    destination = item.get("stock_destination") or "Marchandise"
+    default_stock, default_variation = stock_account_numbers(destination)
+    family = None
+    if dossier is not None:
+        family = (dossier.item_family(item.get("family_id"))
+                  if item.get("family_id") else None)
+        if family is None and item.get("family"):
+            family = dossier.item_family_by_name(item.get("family"))
+    account = str(item.get("stock_account") or "").strip()
+    variation = str(item.get("stock_variation_account") or "").strip()
+    if not account and family:
+        account = str(family.get("stock_account") or "").strip()
+    if not variation and family:
+        variation = str(family.get("stock_variation_account") or "").strip()
+    return (account or default_stock, variation or default_variation)
 # Un ouvrage (ou assemblage de fabrication) rassemble des matières premières et
 # de la main d'œuvre. Il se facture en une seule ligne ; sa main d'œuvre est
 # reprise à part dans le récapitulatif du document (« dont main d'œuvre »).
@@ -2029,6 +2088,14 @@ def apply_family_to_item(item, family, copy_empty=True):
         elif copy_empty:
             item[target] = ""
             applied.append("comptes")
+
+    # Comptes de stock de la famille : une valeur renseignée prime sur le
+    # compte par destination ; vide, l'article garde son compte propre.
+    for key in ("stock_account", "stock_variation_account"):
+        value = str(family.get(key) or "").strip()
+        if value:
+            item[key] = value
+            applied.append("comptes de stock")
 
     location = item_family_value(family, "location")
     if location is not None:
@@ -4143,10 +4210,17 @@ def vat_exemption_note(dossier, doc):
     """
     company = dossier.company or {}
     totals = doc.get("totals") or dossier.recalc(doc)
+    regime = str(doc.get("vat_regime") or VAT_REGIME_DEFAULT)
+    if regime == "Autoliquidation BTP":
+        # Une pièce BTP ne porte jamais la franchise 293 B : la TVA est due
+        # par le preneur et la mention 283-2 la remplace.
+        return ""
+    if regime == "Franchise en base 293 B":
+        return FRANCHISE_293B_MENTION
     if parse_number(totals.get("vat")) > 0.004:
         return ""
     if company.get("vat_exempt"):
-        return "TVA non applicable — article 293 B du CGI"
+        return FRANCHISE_293B_MENTION
     reason = _exemption_reason(dossier, doc)
     return reason if is_vat_exemption_mention(reason) else ""
 
@@ -4155,7 +4229,20 @@ def legal_notes(dossier, doc):
     """Conditions et mentions qui doivent etre imprimees sur la piece."""
     typ = int(doc.get("type", 0))
     flow = doc.get("flow") or ("purchase" if typ >= 20 else "sale")
+    regime = str(doc.get("vat_regime") or VAT_REGIME_DEFAULT)
     notes = []
+    if regime == "Autoliquidation BTP":
+        notes.append(BTP_VAT_MENTION)
+        if flow == "purchase":
+            totals = doc.get("totals") or dossier.recalc(doc)
+            notes.append(
+                "Montant à payer au fournisseur : "
+                + money(totals.get("payable_supplier", totals.get("amount_ttc")))
+                + " HT — TVA à autoliquider : "
+                + money(totals.get("reverse_charge_vat"))
+                + " (aucune TVA payée au fournisseur).")
+    elif regime == "Franchise en base 293 B":
+        notes.append(FRANCHISE_293B_MENTION)
     # L'antériorité n'est plus noyée dans les conditions de pied de page :
     # elle est présentée dans le bloc « Transféré de » juste avant le détail
     # des lignes (voir document_origin_trace).
@@ -4200,7 +4287,8 @@ def legal_notes(dossier, doc):
     notes.extend(m for m in _mentions(dossier)
                  if not is_vat_exemption_mention(m))
     totals = doc.get("totals") or {}
-    if parse_number(totals.get("vat")) <= 0.004:
+    if parse_number(totals.get("vat")) <= 0.004 and regime not in (
+            "Autoliquidation BTP", "Franchise en base 293 B"):
         reason = _exemption_reason(dossier, doc)
         # Une mention 293 B est déjà portée par le tableau de TVA ; les autres
         # motifs (export 262, autoliquidation 283-2, motif libre) restent dans
@@ -4570,6 +4658,39 @@ def default_cgv_settings():
     }
 
 
+# Couvertures d'une garantie d'équipement, dans l'ordre où
+# CustomerProductEntity.InitializeGuaranteeStartDates (0x0601480B / RVA
+# 0x198D370) les initialise : pièces, main d'œuvre, déplacement.
+GUARANTEE_COVERAGES = (("parts", "Pièces"), ("labour", "Main d'œuvre"),
+                       ("travel", "Déplacement"))
+
+
+def default_guarantee_types():
+    """Types de garantie livrés avec le dossier.
+
+    Valeurs lues dans le jeu de démonstration EBP 24.1 (GuaranteeType.csv) :
+    « Extension de garantie 1 an » et « Extension de garantie 2 ans » n'ont
+    aucune durée producteur et 12 / 24 mois commerciaux sur les trois
+    couvertures. La durée totale suit GuaranteeTypeEntity.get_TotalPartsDuration
+    (0x06014ADC) : maximum producteur/commercial quand la couverture est
+    incluse dans la garantie producteur, addition sinon.
+    """
+    return [
+        {"caption": "Extension de garantie 1 an",
+         "producer": {"parts": 0.0, "labour": 0.0, "travel": 0.0},
+         "commercial": {"parts": 12.0, "labour": 12.0, "travel": 12.0},
+         "parts_in_producer": False, "labour_in_producer": False,
+         "travel_in_producer": False,
+         "standard_exchange": True, "standard_exchange_duration": 12.0},
+        {"caption": "Extension de garantie 2 ans",
+         "producer": {"parts": 0.0, "labour": 0.0, "travel": 0.0},
+         "commercial": {"parts": 24.0, "labour": 24.0, "travel": 24.0},
+         "parts_in_producer": False, "labour_in_producer": False,
+         "travel_in_producer": False,
+         "standard_exchange": True, "standard_exchange_duration": 24.0},
+    ]
+
+
 def default_settings():
     siren = "812345678"
     siret = make_siret(siren)
@@ -4683,7 +4804,11 @@ def default_settings():
             "FA": 0, "DE": 0, "DEX": 0, "CM": 0, "AVE": 0, "BL": 0, "SIT": 0,
             "BR": 0, "AV": 0, "FD": 0, "AD": 0,
             "FF": 0, "CF": 0, "BRF": 0, "AF": 0, "DEM": 0, "FFD": 0, "FAD": 0,
+            "EVE": 0,
         },
+        # Un format par type de pièce : année, séparateurs et longueur du
+        # compteur. Le format vide reprend le préfixe et 8 chiffres.
+        "numbering_formats": dict(DEFAULT_NUMBERING_FORMATS),
         "marketplace": {
             "yousign": False,
             "payplug": False,
@@ -4729,6 +4854,10 @@ def default_settings():
         "items": {
             "copy_empty_values_from_family": True,
         },
+        # Types de garantie des équipements clients, hérités de
+        # GuaranteeTypeEntity (0x02001424) : durée producteur et durée
+        # commerciale par couverture, inclusion producteur et échange standard.
+        "guarantee_types": default_guarantee_types(),
         # Toutes les valeurs proposées dans les fiches. Modifiables dans
         # « Paramètres > Options & listes » ; un dossier existant reçoit les
         # listes manquantes à l'ouverture.
@@ -4824,6 +4953,14 @@ class Dossier:
             "analytical_sections": [],
             "quality_docs": [],
             "planning_slots": [],
+            # Fiches d'équipement du client (n° de série, site, contrat) et
+            # historique des interventions, relié aux créneaux planifiés.
+            "equipments": [],
+            # Reprise comptable : balance d'ouverture et échéances de l'année
+            # précédente, lettrables sans recréer les factures.
+            "opening_balance": [],
+            "opening_commitments": [],
+            "opening_lettering": [],
             "wordcraft_docs": [],
             "wordcraft_meta": {"version": 1},
             "gridcraft_docs": [],
@@ -4932,9 +5069,17 @@ class Dossier:
                     "remittances", "stock_movements", "inventories", "ranges",
                     "analytical_axes", "analytical_sections", "quality_docs",
                     "planning_slots", "wordcraft_docs", "gridcraft_docs", "events",
-                    "deckcraft_decks",
+                    "deckcraft_decks", "equipments", "opening_balance",
+                    "opening_commitments", "opening_lettering",
                     "counters", "colleagues"):
             self.data.setdefault(key, [] if key != "counters" else {})
+        settings = self.data.setdefault("settings", default_settings())
+        settings.setdefault("numbering", {})
+        settings["numbering"].setdefault("EVE", 0)
+        formats = settings.setdefault("numbering_formats", {})
+        for series, default_format in DEFAULT_NUMBERING_FORMATS.items():
+            if not str(formats.get(series) or "").strip():
+                formats[series] = default_format
         for slot in self.data.get("planning_slots", []):
             slot.setdefault("number", "")
             slot.setdefault("event_type", "Formation")
@@ -4944,12 +5089,56 @@ class Dossier:
             slot.setdefault("notes", "")
             slot.setdefault("quantity", 0.0)
             slot.setdefault("unit_price", 0.0)
+            # Plusieurs intervenants et plusieurs articles par rendez-vous.
+            # Les champs historiques restent le premier de chaque liste pour
+            # que les dossiers antérieurs et les agendas externes continuent
+            # de fonctionner sans migration destructive.
+            if not isinstance(slot.get("colleagues"), list):
+                slot["colleagues"] = ([str(slot.get("colleague"))]
+                                      if str(slot.get("colleague") or "").strip() else [])
+            if not isinstance(slot.get("items"), list):
+                slot["items"] = []
+            slot.setdefault("equipment_id", "")
+            slot.setdefault("travel_billable", False)
+            slot.setdefault("travel_amount", 0.0)
+            slot.setdefault("travel_blocked", True)
+            slot.setdefault("travel_note", "")
+            slot.setdefault("vat_rate", 20.0)
             slot.setdefault("to_invoice", True)
             slot.setdefault("invoice_id", "")
             slot.setdefault("invoice_number", "")
             slot.setdefault("conflict", False)
             slot.setdefault("conflict_note", "")
             slot.setdefault("history", [])
+        for equipment in self.data.setdefault("equipments", []):
+            equipment.setdefault("active", True)
+            equipment.setdefault("history", [])
+            equipment.setdefault("contract_end", "")
+            equipment.setdefault("serial", "")
+            equipment.setdefault("site", "")
+            # Garanties séparées pièces / main d'œuvre / déplacement, comme
+            # CustomerProductEntity (champs 0x040063E1 à 0x040063E7). Un
+            # dossier antérieur n'avait qu'une date « garantie jusqu'au » :
+            # elle devient la fin des garanties pièces et main d'œuvre, sans
+            # toucher aux nouvelles fiches déjà renseignées.
+            equipment.setdefault("guarantee_type", "")
+            equipment.setdefault("extension_guarantee_type", "")
+            for coverage, _label in GUARANTEE_COVERAGES:
+                equipment.setdefault(f"{coverage}_start", "")
+                equipment.setdefault(f"{coverage}_end", "")
+            legacy_end = str(equipment.get("warranty_end") or "").strip()
+            if legacy_end:
+                if not equipment.get("parts_end"):
+                    equipment["parts_end"] = legacy_end
+                if not equipment.get("labour_end"):
+                    equipment["labour_end"] = legacy_end
+        for row in self.data.setdefault("opening_commitments", []):
+            row.setdefault("lettered", False)
+            row.setdefault("letter_ref", "")
+            row.setdefault("remaining", row.get("amount", 0))
+        for item in self.data.get("items", []):
+            item.setdefault("stock_account", "")
+            item.setdefault("stock_variation_account", "")
         self.data.setdefault("wordcraft_meta", {"version": 1})
         self.data.setdefault("gridcraft_meta", {"version": 1})
         self.data.setdefault("deckcraft_meta", {"version": 1})
@@ -6814,10 +7003,11 @@ class Dossier:
                 else:
                     existing[key] = round(float(parse_number(raw)), PRICE_DECIMALS)
             for key in ("account_sale", "account_purchase", "account_service",
-                        "account_purchase_service", "location", "supplier_id",
+                        "account_purchase_service", "stock_account",
+                        "stock_variation_account", "location", "supplier_id",
                         "analytical_section_id"):
                 raw = payload.get(key, existing.get(key, ""))
-                existing[key] = str(raw or "").strip()
+                existing[key] = _account_text(raw)[:15] if "account" in key else str(raw or "").strip()
             if (existing.get("analytical_section_id")
                     and not self.analytical_section(existing["analytical_section_id"])):
                 return False, "La section analytique choisie est introuvable.", family_id
@@ -7496,13 +7686,53 @@ class Dossier:
         return list(VAT_RATES)
 
     # -- numerotation ------------------------------------------------------
+    def number_format(self, series: str) -> str:
+        """Format du compteur d'une série, réglable dans les paramètres."""
+        formats = (self.settings.get("numbering_formats") or {})
+        fmt = str(formats.get(series) or "").strip()
+        return fmt or NUMBERING_DEFAULT_FORMAT
+
+    def format_number(self, series: str, counter: int, date=None,
+                      prefix=None, suffix="") -> str:
+        """Applique un format à jetons, sans jamais perdre le compteur.
+
+        Jetons : ``{prefix}``, ``{year}``, ``{yy}``, ``{counter}`` et
+        ``{suffix}``. ``{counter:04d}`` impose la longueur du compteur. Un
+        format qui oublierait le compteur est complété par celui-ci, pour
+        qu'aucun numéro ne puisse être dupliqué.
+        """
+        day = parse_date(date) or today()
+        fmt = self.number_format(series)
+        if "{counter" not in fmt:
+            fmt = fmt.rstrip("-_. /") + "-{counter:04d}"
+        values = {
+            "prefix": str(prefix if prefix is not None else series),
+            "suffix": str(suffix or ""),
+            "year": f"{day.year:04d}",
+            "yy": f"{day.year % 100:02d}",
+            "counter": int(counter),
+        }
+        try:
+            number = fmt.format(**values)
+        except (KeyError, ValueError, IndexError):
+            # Format incomplet ou jeton inconnu : on revient au format
+            # historique, jamais à un numéro vide.
+            number = f"{values['prefix']}{int(counter):0{NUMBER_DIGITS}d}"
+        number = "".join(ch for ch in str(number) if ch not in "\r\n\t").strip()
+        return number or f"{values['prefix']}{int(counter):0{NUMBER_DIGITS}d}"
+
+    def preview_number(self, series: str, counter=None, date=None) -> str:
+        index = (self._series_counter(series) + 1 if counter in (None, "")
+                 else int(parse_number(counter)))
+        return self.format_number(series, index, date=date)
+
     def _series_counter(self, series: str) -> int:
         """Compteur courant d'une série, sans remise à zéro annuelle.
 
         L'original stocke un NextId par type de document (DocumentNumbering*
-        get_InvoiceNextId 0x06005EA3) ; il n'y a pas de millésime dans le
-        numéro. On repart du plus grand compteur déjà présent (anciens
-        dossiers « FA-2026 » ou numéros FA00000012 importés).
+        get_InvoiceNextId 0x06005EA3). Gestion Plus accepte en plus un format
+        par type de pièce : le compteur est alors le dernier nombre du numéro
+        (DEV-2027-0001 → 1, RDV001 → 1), quel que soit le séparateur.
         """
         best = 0
         for key, value in self.data.get("counters", {}).items():
@@ -7511,10 +7741,22 @@ class Dossier:
                     best = max(best, int(value or 0))
                 except (TypeError, ValueError):
                     pass
+        format_prefix = str(self.number_format(series).split("{")[0])
         for doc in self.data.get("documents", []):
             num = str(doc.get("number") or "")
+            if not num:
+                continue
             if num.startswith(series) and num[len(series):].isdigit():
                 best = max(best, int(num[len(series):]))
+                continue
+            # Format personnalisé : on ne lit que les numéros qui commencent
+            # par le texte fixe du format, puis on prend le dernier groupe de
+            # chiffres. Cela évite de compter un numéro d'une autre série.
+            probe = format_prefix.strip("-_. /")
+            if probe and (num.startswith(probe) or num.startswith(series)):
+                digits = re.findall(r"\d+", num)
+                if digits:
+                    best = max(best, int(digits[-1]))
         return best
 
     def next_temp_number(self, doc_type):
@@ -7531,7 +7773,9 @@ class Dossier:
         if final:
             counter = self._series_counter(series) + 1
             self.data["counters"][series] = counter
-            number = f"{series}{counter:0{NUMBER_DIGITS}d}"
+            number = self.format_number(series, counter, date=doc.get("date"),
+                                        prefix=series,
+                                        suffix=str(doc.get("number_suffix") or ""))
         else:
             counter = self._series_counter(TEMP_PREFIX) + 1
             self.data.setdefault("counters", {})[TEMP_PREFIX] = counter
@@ -7843,6 +8087,24 @@ class Dossier:
                 target["vat"] = round_amount(target["base"] * target["rate"] / 100.0)
                 target["ttc"] = round_amount(target["base"] + target["vat"])
         vat = round_amount(sum(g["vat"] for g in vat_groups.values()))
+        # Régime de TVA porté par la pièce. En autoliquidation BTP (283-2 du
+        # CGI), le vendeur ne facture aucune TVA : le total dû est le HT et la
+        # TVA, calculée pour information, est autoliquidée par le preneur. En
+        # franchise 293 B, aucune TVA n'est facturée non plus. La mention 293 B
+        # ne doit jamais être imprimée sur une pièce BTP.
+        vat_regime = str(doc.get("vat_regime") or VAT_REGIME_DEFAULT).strip()
+        if vat_regime not in VAT_REGIMES:
+            vat_regime = VAT_REGIME_DEFAULT
+        reverse_charge_vat = 0.0
+        if vat_regime in ("Autoliquidation BTP", "Franchise en base 293 B"):
+            # Seul le BTP est autoliquidé par le preneur. La franchise 293 B
+            # n'ouvre aucune TVA à autoliquider.
+            reverse_charge_vat = vat if vat_regime == "Autoliquidation BTP" else 0.0
+            for group in vat_groups.values():
+                group["vat_before_regime"] = group.get("vat", 0.0)
+                group["vat"] = 0.0
+                group["ttc"] = group.get("base", 0.0)
+            vat = 0.0
         amount_ttc = round_amount(amount_ht + vat)
         line_discount_total = round_amount(max(0.0, gross_base_raw - subtotal_raw))
         total_discount = round_amount(line_discount_total + footer_discount)
@@ -7927,6 +8189,15 @@ class Dossier:
         if vat_groups:
             _breakdown_row("vat", "TVA", vat, "addition")
         _breakdown_row("amount_ttc", "Total TTC", amount_ttc, "subtotal")
+        if vat_regime == "Autoliquidation BTP":
+            _breakdown_row("reverse_charge_vat",
+                           "TVA à autoliquider par le preneur (information)",
+                           reverse_charge_vat, "addition")
+            if (doc.get("flow") or ("purchase" if int(doc.get("type", 0)) >= 20
+                                    else "sale")) == "purchase":
+                _breakdown_row("payable_supplier",
+                               "Montant à payer au fournisseur",
+                               amount_ttc, "total")
         if deposit > 0.0005:
             _breakdown_row("deposit", "Acomptes déduits", -deposit, "deduction")
         _breakdown_row("net_to_pay", "Net à payer", net, "total")
@@ -7955,6 +8226,9 @@ class Dossier:
             "breakdown": breakdown,
             "labor_ht": round_amount(labor_net_raw),
             "vat": vat,
+            "vat_regime": vat_regime,
+            "reverse_charge_vat": round_amount(reverse_charge_vat),
+            "payable_supplier": round_amount(amount_ttc),
             "amount_ttc": amount_ttc,
             "deposit": deposit,
             "net_to_pay": net,
@@ -8233,6 +8507,48 @@ class Dossier:
         self.save()
         return True, "Tiers supprimé."
 
+    def delete_partners(self, partner_ids):
+        """Supprime plusieurs tiers en un seul geste.
+
+        Une fiche sans mouvement est supprimée ; une fiche utilisée par une
+        pièce, une échéance, un règlement ou un fichier joint est archivée
+        (la même règle que la suppression à l'unité), pour ne jamais perdre
+        d'historique. Les identifiants sont traités une seule fois, dans
+        l'ordre reçu.
+        """
+        ids = []
+        for partner_id in partner_ids or []:
+            text = str(partner_id or "").strip()
+            if text and text not in ids:
+                ids.append(text)
+        deleted, archived, missing = [], [], []
+        for partner_id in ids:
+            partner = self.partner(partner_id)
+            if partner is None:
+                missing.append(partner_id)
+                continue
+            if self.partner_is_used(partner_id):
+                partner["archived"] = True
+                partner["archived_at"] = dt.datetime.now().isoformat(
+                    timespec="seconds")
+                archived.append(partner["id"])
+                continue
+            self.partners.remove(partner)
+            shutil.rmtree(self.partner_attachments_folder(partner["id"]),
+                          ignore_errors=True)
+            deleted.append(partner["id"])
+        if deleted or archived:
+            self.log(
+                "Suppression groupée de tiers",
+                f"{len(deleted)} supprimé(s), {len(archived)} archivé(s) : "
+                + ", ".join(deleted + archived))
+            self.save()
+        return {
+            "deleted": len(deleted), "archived": len(archived),
+            "missing": len(missing), "deleted_ids": deleted,
+            "archived_ids": archived, "missing_ids": missing,
+        }
+
     # -- planification -----------------------------------------------------
     @property
     def planning_slots(self):
@@ -8240,6 +8556,275 @@ class Dossier:
 
     def planning_slot(self, slot_id):
         return next((s for s in self.planning_slots if s.get("id") == slot_id), None)
+
+    # -- équipements des clients ------------------------------------------
+    def equipment(self, equipment_id):
+        return next((e for e in self.data.setdefault("equipments", [])
+                     if str(e.get("id")) == str(equipment_id or "")), None)
+
+    def client_equipments(self, client_id, include_inactive=True):
+        rows = [e for e in self.data.setdefault("equipments", [])
+                if str(e.get("client_id")) == str(client_id or "")]
+        if not include_inactive:
+            rows = [e for e in rows if e.get("active", True)]
+        return sorted(rows, key=lambda e: (str(e.get("name") or "").lower(),
+                                           str(e.get("serial") or "")))
+
+    # -- garanties des équipements (EBP CustomerProductEntity) -------------
+    def guarantee_types(self):
+        """Types de garantie du dossier, avec les durées producteur/commercial."""
+        settings = self.data.setdefault("settings", {})
+        rows = settings.get("guarantee_types")
+        if not isinstance(rows, list):
+            rows = settings["guarantee_types"] = default_guarantee_types()
+        return rows
+
+    def guarantee_type(self, caption):
+        key = str(caption or "").strip().casefold()
+        if not key:
+            return None
+        return next((row for row in self.guarantee_types()
+                     if str(row.get("caption") or "").strip().casefold() == key), None)
+
+    def guarantee_type_duration(self, caption, coverage):
+        """Durée d'une couverture pour un type de garantie.
+
+        GuaranteeTypeEntity.get_TotalPartsDuration (0x06014ADC) : si la
+        couverture est incluse dans la garantie producteur, la durée retenue
+        est le maximum des durées producteur et commerciale ; sinon les deux
+        durées s'additionnent.
+        """
+        row = self.guarantee_type(caption)
+        if not row:
+            return 0.0
+        producer = parse_number((row.get("producer") or {}).get(coverage))
+        commercial = parse_number((row.get("commercial") or {}).get(coverage))
+        if row.get(f"{coverage}_in_producer"):
+            return max(producer, commercial)
+        return producer + commercial
+
+    def equipment_guarantee_durations(self, equipment):
+        """Durées cumulées du type de garantie et de son extension.
+
+        CustomerProductEntity.get_TotalPartsDuration (0x060147D7) additionne le
+        type principal et le type d'extension, chacun valant zéro s'il est vide.
+        """
+        equipment = equipment or {}
+        result = {}
+        for coverage, _label in GUARANTEE_COVERAGES:
+            result[coverage] = round(
+                self.guarantee_type_duration(
+                    equipment.get("guarantee_type"), coverage)
+                + self.guarantee_type_duration(
+                    equipment.get("extension_guarantee_type"), coverage), 6)
+        return result
+
+    def add_decimal_months(self, day, months):
+        """InvoicingHelper.AddDecimalMonth (0x0600752A / RVA 0x1430F00).
+
+        Mois entiers par AddMonths, puis la fraction du mois est convertie en
+        jours sur la longueur du mois d'arrivée, arrondie vers le bas.
+        """
+        day = parse_date(day) or today()
+        months = parse_number(months)
+        whole = int(math.floor(months))
+        shifted = add_months(day, whole)
+        days = int(math.floor(monthrange(shifted.year, shifted.month)[1]
+                             * (months - whole)))
+        return shifted + dt.timedelta(days=days)
+
+    def initialize_equipment_guarantees(self, equipment, start_date=None):
+        """Renseigne les débuts de garantie vides depuis les durées du type.
+
+        CustomerProductEntity.InitializeGuaranteeStartDates (0x0601480B /
+        RVA 0x198D370) : sans type ni extension, rien n'est fait ; sinon, pour
+        pièces puis main d'œuvre puis déplacement, un début vide reçoit la date
+        quand la durée totale de la couverture est supérieure à zéro. Les fins
+        restent saisies par la personne : EBP ne les calcule pas ici.
+        """
+        if not (equipment or {}).get("guarantee_type") and not (
+                equipment or {}).get("extension_guarantee_type"):
+            return equipment
+        start = parse_date(start_date) or today()
+        durations = self.equipment_guarantee_durations(equipment)
+        for coverage, _label in GUARANTEE_COVERAGES:
+            if durations.get(coverage, 0) > 0 and not parse_date(
+                    equipment.get(f"{coverage}_start")):
+                equipment[f"{coverage}_start"] = start.isoformat()
+        return equipment
+
+    def equipment_coverage(self, equipment, on_date=None):
+        """Couvertures actives d'un équipement à une date.
+
+        CustomerProductEntity.CalculateCurrentlyGuarantee (0x06014804 /
+        RVA 0x198D378) : une couverture est active quand son début est passé et
+        que sa fin est vide ou postérieure au jour (fin exclusive). Le
+        déplacement n'entre pas dans « actuellement garanti ». Un contrat
+        d'entretien actif couvre pièces et main d'œuvre (début <= jour <= fin,
+        fin incluse), ce qui reprend le statut 2 des contrats EBP.
+        """
+        equipment = equipment or {}
+        day = parse_date(on_date) or today()
+        if isinstance(equipment, str):
+            equipment = self.equipment(equipment) or {}
+        active = {}
+        for coverage, _label in GUARANTEE_COVERAGES:
+            start = parse_date(equipment.get(f"{coverage}_start"))
+            end = parse_date(equipment.get(f"{coverage}_end"))
+            active[coverage] = bool(start and start <= day
+                                    and (end is None or end > day))
+        contract_start = parse_date(equipment.get("contract_start"))
+        contract_end = parse_date(equipment.get("contract_end"))
+        contract = bool((contract_start or contract_end)
+                        and (contract_start is None or contract_start <= day)
+                        and (contract_end is None or contract_end >= day))
+        covered = [label for coverage, label in GUARANTEE_COVERAGES[:2]
+                   if active[coverage]]
+        if contract:
+            covered.append("Contrat")
+        labels = [label for coverage, label in GUARANTEE_COVERAGES
+                  if active[coverage]]
+        if contract:
+            labels.append("Contrat")
+        return {
+            "parts": active["parts"], "labour": active["labour"],
+            "travel": active["travel"], "contract": contract,
+            "guaranteed": bool(covered), "covered_labels": covered,
+            "labels": labels, "date": day.isoformat(),
+        }
+
+    def equipment_coverage_label(self, equipment, on_date=None):
+        """Phrase courte pour la fiche et la liste des équipements."""
+        if isinstance(equipment, str):
+            equipment = self.equipment(equipment) or {}
+        coverage = self.equipment_coverage(equipment, on_date)
+        if not coverage["guaranteed"]:
+            return "Hors garantie"
+        return "Sous garantie : " + ", ".join(coverage["covered_labels"])
+
+    def save_equipment(self, payload, equipment_id=None):
+        """Crée ou modifie une fiche d'équipement rattachée à un client."""
+        existing = self.equipment(equipment_id) if equipment_id else None
+        client_id = str(payload.get("client_id") or (existing or {}).get("client_id") or "").strip()
+        client = self.partner(client_id)
+        if not client or client.get("kind") != "customer":
+            return False, "Sélectionnez le client propriétaire de l'équipement.", equipment_id
+        name = str(payload.get("name") or (existing or {}).get("name") or "").strip()
+        if not name:
+            return False, "Le nom de l'équipement est obligatoire.", equipment_id
+        serial = str(payload.get("serial") or (existing or {}).get("serial") or "").strip()
+        if serial:
+            for other in self.data.setdefault("equipments", []):
+                if (other is not existing
+                        and str(other.get("client_id")) == client_id
+                        and str(other.get("serial") or "").strip().casefold()
+                        == serial.casefold()):
+                    return False, "Un équipement de ce client porte déjà ce numéro de série.", equipment_id
+        now = dt.datetime.now().isoformat(timespec="seconds")
+        if existing is None:
+            numbers = [int(m.group(1)) for e in self.data["equipments"]
+                       for m in [re.match(r"EQP(\d+)$", str(e.get("id") or ""))] if m]
+            code = f"EQP{(max(numbers) if numbers else 0) + 1:04d}"
+            existing = {"id": code, "client_id": client_id, "created": now,
+                        "history": [
+                            {"date": now, "user": "Administrateur",
+                             "action": "Création", "detail": name}]}
+            self.data["equipments"].append(existing)
+        before = dict(existing)
+
+        def kept(key, default=""):
+            return payload[key] if key in payload else (existing or {}).get(key, default)
+
+        existing.update({
+            "client_id": client_id,
+            "name": name,
+            "category": str(payload.get("category") or (existing or {}).get("category") or "").strip(),
+            "serial": serial,
+            "site": str(payload.get("site") or (existing or {}).get("site") or "").strip(),
+            "contract": str(payload.get("contract") or (existing or {}).get("contract") or "").strip(),
+            "contract_start": str(kept("contract_start") or "").strip(),
+            "contract_end": str(kept("contract_end") or "").strip(),
+            "warranty_end": str(kept("warranty_end") or "").strip(),
+            "guarantee_type": str(kept("guarantee_type") or "").strip(),
+            "extension_guarantee_type": str(
+                kept("extension_guarantee_type") or "").strip(),
+            "notes": str(payload.get("notes") or "").strip(),
+            "active": bool(payload.get("active", True)),
+            "updated": now,
+        })
+        for coverage, _label in GUARANTEE_COVERAGES:
+            for side in ("start", "end"):
+                key = f"{coverage}_{side}"
+                existing[key] = str(kept(key) or "").strip()
+        # Un début de garantie vide est renseigné par le type choisi, à la date
+        # du contrat ou du jour (CustomerProductEntity.InitializeGuaranteeStartDates).
+        self.initialize_equipment_guarantees(
+            existing, parse_date(existing.get("contract_start")) or today())
+        if existing.get("parts_end") and "warranty_end" not in payload:
+            existing["warranty_end"] = existing["parts_end"]
+        changes = [key for key in ("name", "serial", "site", "contract",
+                                   "contract_end", "guarantee_type",
+                                   "extension_guarantee_type", "parts_end",
+                                   "labour_end", "travel_end", "active")
+                   if str(before.get(key)) != str(existing.get(key))]
+        if changes:
+            existing.setdefault("history", []).append({
+                "date": now, "user": "Administrateur", "action": "Modification",
+                "detail": ", ".join(changes)})
+        self.log("Équipement enregistré",
+                 f"{existing['id']} · {client.get('name', '')} · {name}", existing["id"])
+        self.save()
+        return True, "Équipement enregistré.", existing["id"]
+
+    def delete_equipment(self, equipment_id):
+        equipment = self.equipment(equipment_id)
+        if not equipment:
+            return False, "Équipement introuvable."
+        linked = [s for s in self.planning_slots
+                  if str(s.get("equipment_id")) == str(equipment_id)]
+        if linked:
+            equipment["active"] = False
+            equipment["updated"] = dt.datetime.now().isoformat(timespec="seconds")
+            equipment.setdefault("history", []).append({
+                "date": equipment["updated"], "user": "Administrateur",
+                "action": "Désactivation",
+                "detail": f"{len(linked)} intervention(s) conservée(s)"})
+            self.save()
+            return True, ("Équipement désactivé : son historique d'interventions "
+                          "est conservé.")
+        self.data["equipments"].remove(equipment)
+        self.log("Équipement supprimé", equipment.get("name", ""), equipment_id)
+        self.save()
+        return True, "Équipement supprimé."
+
+    def equipment_interventions(self, equipment_id):
+        """Historique des rendez-vous et événements liés à un équipement."""
+        rows = []
+        for slot in self.planning_slots:
+            if str(slot.get("equipment_id")) != str(equipment_id):
+                continue
+            rows.append({
+                "date": slot.get("date", ""), "start": slot.get("start", ""),
+                "end": slot.get("end", ""), "number": slot.get("number", ""),
+                "status": slot.get("status", ""),
+                "client_id": slot.get("client_id", ""),
+                "items": ", ".join((self.item(row.get("item_id")) or {}).get("caption")
+                                   or row.get("item_id")
+                                   for row in self.planning_items_for(slot)),
+                "invoice_number": slot.get("invoice_number", ""),
+                "source": "Planification",
+            })
+        equipment = self.equipment(equipment_id) or {}
+        for entry in equipment.get("history", []):
+            rows.append({
+                "date": str(entry.get("date") or "")[:10],
+                "start": "", "end": "", "number": "",
+                "status": entry.get("action", ""),
+                "client_id": equipment.get("client_id", ""),
+                "items": entry.get("detail", ""),
+                "invoice_number": "", "source": "Fiche équipement",
+            })
+        return sorted(rows, key=lambda row: str(row.get("date") or ""), reverse=True)
 
     def planning_time_minutes(self, value):
         """Convertit « 9h30 », « 09:30 » ou « 9:30 » en minutes depuis minuit."""
@@ -8425,6 +9010,12 @@ class Dossier:
             return []
         conflicts = []
         seen = set()
+        candidate_colleagues = [str(name) for name in
+                                (candidate.get("colleagues") if candidate.get("colleagues")
+                                 else [candidate.get("colleague")])
+                                if str(name or "").strip()]
+        if not candidate_colleagues and candidate.get("colleague"):
+            candidate_colleagues = [candidate["colleague"]]
         for other in self.planning_slots:
             if other.get("id") == ignore_id:
                 continue
@@ -8440,17 +9031,30 @@ class Dossier:
             other_item = self.item(other.get("item_id"))
             label = (f"{fr_date(other.get('date'), short=True)} "
                      f"{other.get('start', '')}–{other.get('end', '')}")
-            if (candidate.get("colleague")
-                    and candidate.get("colleague") == other.get("colleague")):
-                key = ("colleague", other.get("id"))
+            other_colleagues = self.planning_colleagues_for(other)
+            for colleague in candidate_colleagues:
+                if colleague not in other_colleagues:
+                    continue
+                key = ("colleague", other.get("id"), colleague)
                 if key not in seen:
                     seen.add(key)
                     conflicts.append({
                         "type": "intervenant",
                         "type_id": 16,
                         "indicator": 2,
-                        "message": (f"{candidate.get('colleague')} est déjà réservé "
+                        "message": (f"{colleague} est déjà réservé "
                                     f"le {label} ({other_client_name})."),
+                    })
+            if (candidate.get("equipment_id")
+                    and candidate.get("equipment_id") == other.get("equipment_id")):
+                key = ("equipment", other.get("id"))
+                if key not in seen:
+                    seen.add(key)
+                    equipment = self.equipment(candidate.get("equipment_id")) or {}
+                    conflicts.append({
+                        "type": "equipement", "type_id": 32, "indicator": 2,
+                        "message": (f"L'équipement {equipment.get('name') or candidate.get('equipment_id')} "
+                                    f"est déjà mobilisé le {label}."),
                     })
             if (candidate.get("client_id")
                     and candidate.get("client_id") == other.get("client_id")):
@@ -8466,15 +9070,18 @@ class Dossier:
                     })
         return conflicts
 
-    def _planning_next_number(self):
+    def _planning_next_number(self, date=None):
         highest = int(parse_number(self.data.setdefault("counters", {}).get("EVE", 0)))
         for slot in self.planning_slots:
             text = str(slot.get("number") or "")
-            if text.upper().startswith("EVE") and text[3:].isdigit():
-                highest = max(highest, int(text[3:]))
+            digits = re.findall(r"\d+", text)
+            if digits and (text.upper().startswith("EVE")
+                           or text.upper().startswith("RDV")):
+                highest = max(highest, int(digits[-1]))
         highest += 1
         self.data["counters"]["EVE"] = highest
-        return f"EVE{highest:05d}"
+        self.settings.setdefault("numbering", {})["EVE"] = highest
+        return self.format_number("EVE", highest, date=date, prefix="EVE")
 
     def save_planning_slot(self, payload, slot_id=None, force=False):
         """Réserve ou modifie un créneau client × produit.
@@ -8499,13 +9106,56 @@ class Dossier:
         client_id = str(payload.get("client_id") or "").strip()
         item_id = str(payload.get("item_id") or "").strip()
         partner = self.partner(client_id)
-        item = self.item(item_id)
         if not partner or partner.get("kind") != "customer":
             return False, "Sélectionnez un client.", slot_id
         if int(partner.get("active_state", 0)) == 2:
             return False, "Ce client est bloqué : aucun nouveau créneau ne peut lui être réservé.", slot_id
-        if not item:
+        raw_items = payload.get("items")
+        # Une modification en masse (dict du créneau + item_id / unit_price)
+        # peut conserver l'ancienne liste `items` : si le premier article ou
+        # son prix ne correspondent plus aux champs explicites, on repart de
+        # ces champs. La fiche de créneau, elle, envoie une liste cohérente.
+        if isinstance(raw_items, list) and raw_items and payload.get("item_id"):
+            first = raw_items[0] if isinstance(raw_items[0], dict) else {}
+            mismatch = (
+                str(first.get("item_id") or "") != str(payload.get("item_id") or "")
+                or (payload.get("unit_price") not in (None, "")
+                    and abs(parse_number(first.get("unit_price"))
+                            - parse_number(payload.get("unit_price"))) > 0.0001)
+                or (payload.get("quantity") not in (None, "")
+                    and abs(parse_number(first.get("quantity"))
+                            - parse_number(payload.get("quantity"))) > 0.0001))
+            if mismatch:
+                raw_items = None
+        planning_items = []
+        if isinstance(raw_items, list) and raw_items:
+            for row in raw_items:
+                if not isinstance(row, dict):
+                    continue
+                row_item_id = str(row.get("item_id") or "").strip()
+                if not row_item_id:
+                    continue
+                if not self.item(row_item_id):
+                    return False, f"L'article {row_item_id} est introuvable.", slot_id
+                planning_items.append({
+                    "item_id": row_item_id,
+                    "quantity": round(parse_number(row.get("quantity")), 3),
+                    "unit_price": round(parse_number(row.get("unit_price")), 4),
+                    "vat_rate": round(parse_number(row.get("vat_rate", 20)), 2),
+                })
+        if not planning_items and item_id:
+            if not self.item(item_id):
+                return False, "Sélectionnez un produit ou un service à réserver.", slot_id
+            planning_items = [{
+                "item_id": item_id,
+                "quantity": round(parse_number(payload.get("quantity")), 3),
+                "unit_price": round(parse_number(payload.get("unit_price")), 4),
+                "vat_rate": round(parse_number(payload.get("vat_rate", 20)), 2),
+            }]
+        if not planning_items:
             return False, "Sélectionnez un produit ou un service à réserver.", slot_id
+        item_id = planning_items[0]["item_id"]
+        item = self.item(item_id)
         status = str(payload.get("status") or "Réservé").strip()
         if status not in PLANNING_STATUSES:
             status = "Réservé"
@@ -8524,6 +9174,15 @@ class Dossier:
                     and abs(parse_number(existing.get("unit_price"))
                             - parse_number(payload.get("unit_price"))) > 0.0001):
                 invoice_locked = True
+            if isinstance(payload.get("items"), list):
+                before = [(row.get("item_id"), round(parse_number(row.get("quantity")), 3),
+                           round(parse_number(row.get("unit_price")), 4))
+                          for row in self.planning_items_for(existing)]
+                after = [(row.get("item_id"), round(parse_number(row.get("quantity")), 3),
+                          round(parse_number(row.get("unit_price")), 4))
+                         for row in self.planning_items_for({"items": payload.get("items")})]
+                if before != after:
+                    invoice_locked = True
         if invoice_locked:
             return False, ("Ce créneau est déjà facturé : créez un avoir ou un nouveau "
                            "créneau pour changer la réservation."), slot_id
@@ -8544,18 +9203,46 @@ class Dossier:
         alarm_enabled = bool(payload.get("alarm_enabled", False))
         alarm_type = self.planning_alarm_type(payload.get("alarm_type"))
         alarm_value = self.planning_alarm_value(payload.get("alarm_value"))
-        quantity = parse_number(payload.get("quantity"))
-        if payload.get("quantity_from_duration") or quantity <= 0:
-            # Comme l'original, la quantité suit la durée choisie
-            # (GetDurationMemberToUpdateInvoiceQuantity).
-            quantity = billable
-        unit_price = parse_number(payload.get("unit_price"))
-        if "unit_price" not in payload or payload.get("unit_price") in (None, ""):
-            unit_price = parse_number(item.get("sale_price_ht"))
-        # Le montant est calculé sur la valeur réellement enregistrée, comme le
-        # membre Quantity de l'original : on arrondit avant de multiplier.
-        quantity = round(quantity, 3)
-        unit_price = round(unit_price, 4)
+        for row in planning_items:
+            linked = self.item(row["item_id"]) or {}
+            if row["quantity"] <= 0:
+                row["quantity"] = billable
+            if not row["unit_price"]:
+                row["unit_price"] = parse_number(linked.get("sale_price_ht"))
+            row["quantity"] = round(row["quantity"], 3)
+            row["unit_price"] = round(row["unit_price"], 4)
+            if not row.get("vat_rate"):
+                row["vat_rate"] = round(parse_number(linked.get("vat_rate", 20)), 2)
+        quantity = round(planning_items[0]["quantity"], 3)
+        unit_price = round(planning_items[0]["unit_price"], 4)
+        if len(planning_items) == 1 and payload.get("quantity_from_duration"):
+            quantity = round(billable, 3)
+            planning_items[0]["quantity"] = quantity
+        # Trajet : un trajet non facturable est bloqué et ne peut jamais
+        # entrer dans une ligne de facture ou dans le total du rendez-vous.
+        travel_billable = bool(payload.get("travel_billable", False))
+        travel_blocked = bool(payload.get("travel_blocked", True))
+        if travel_blocked:
+            travel_billable = False
+        travel_amount = (round_amount(payload.get("travel_amount"))
+                         if travel_billable else 0.0)
+        travel_note = str(payload.get("travel_note") or "").strip()
+        if travel_blocked and not travel_note:
+            travel_note = "Trajet non facturable bloqué : il n'est pas repris en facture."
+        primary_colleague = str(payload.get("colleague") or "").strip()
+        if "colleagues" in payload and isinstance(payload.get("colleagues"), list):
+            colleagues = [str(name).strip() for name in payload.get("colleagues") or []
+                          if str(name).strip()]
+            if primary_colleague and primary_colleague not in colleagues:
+                colleagues.insert(0, primary_colleague)
+        else:
+            # Modification en masse du seul champ « formateur » : la liste
+            # multiple ne doit pas conserver l'ancien intervenant.
+            colleagues = [primary_colleague] if primary_colleague else []
+        vat_rate = round(parse_number(payload.get("vat_rate",
+                                                  planning_items[0]["vat_rate"])), 2)
+        for row in planning_items:
+            row["vat_rate"] = vat_rate
         # HourlyCostPrice est un decimal? de l'original : vide veut dire
         # « aucun coût connu », et les deux montants de coût restent alors
         # nuls au lieu de valoir zéro (UpdateCostAmount 0x74AA98).
@@ -8568,10 +9255,15 @@ class Dossier:
                            else existing.get("hourly_cost"))
         amounts = self.planning_calculated_amounts(
             quantity, unit_price, duration, hourly_cost)
+        amounts["net_amount"] = round_amount(
+            sum(parse_number(row.get("quantity")) * parse_number(row.get("unit_price"))
+                for row in planning_items) + travel_amount)
         candidate = {
             "date": day.isoformat(), "start": start, "end": end,
             "client_id": client_id, "item_id": item_id,
-            "colleague": str(payload.get("colleague") or "").strip(),
+            "colleague": primary_colleague,
+            "colleagues": colleagues,
+            "equipment_id": str(payload.get("equipment_id") or "").strip(),
             "status": status,
         }
         conflicts = self.planning_conflicts(candidate, ignore_id=slot_id)
@@ -8592,6 +9284,14 @@ class Dossier:
             "date": day.isoformat(), "start": start, "end": end,
             "client_id": client_id, "item_id": item_id,
             "colleague": candidate["colleague"],
+            "colleagues": colleagues,
+            "items": planning_items,
+            "equipment_id": candidate["equipment_id"],
+            "vat_rate": vat_rate,
+            "travel_billable": travel_billable,
+            "travel_amount": travel_amount,
+            "travel_blocked": travel_blocked,
+            "travel_note": travel_note,
             "status": status,
             "event_type": (str(payload.get("event_type") or "Formation")
                            if str(payload.get("event_type") or "Formation")
@@ -8627,7 +9327,7 @@ class Dossier:
         }
         if existing is None:
             existing = {
-                "id": uid("PLN"), "number": self._planning_next_number(),
+                "id": uid("PLN"), "number": self._planning_next_number(day),
                 "created": now, "invoice_id": "", "invoice_number": "",
                 "history": [],
             }
@@ -8641,6 +9341,13 @@ class Dossier:
         if payload.get("sync_source"):
             existing["ical_last_sync"] = now
             existing["ical_source"] = str(payload.get("sync_source"))
+        equipment = self.equipment(existing.get("equipment_id")) if existing.get("equipment_id") else None
+        if equipment is not None:
+            equipment.setdefault("history", []).append({
+                "date": now, "user": "Administrateur",
+                "action": "Intervention planifiée",
+                "detail": (f"{existing.get('number', '')} · {fr_date(day)} "
+                           f"{start}–{end} · {status}")})
         existing.setdefault("history", []).append({
             "date": now, "user": "Administrateur",
             "action": ("Synchronisation" if payload.get("sync_source")
@@ -8679,12 +9386,17 @@ class Dossier:
                    for key, value in changes.items()):
                 continue
             targets.append(slot)
-        saved = {slot.get("id"): {key: slot.get(key) for key in changes}
+        saved = {slot.get("id"): {**{key: slot.get(key) for key in changes},
+                                  "colleagues": list(slot.get("colleagues") or [])}
                  for slot in targets}
         conflicts = []
         try:
             for slot in targets:
                 slot.update(changes)
+                if "colleague" in changes:
+                    slot["colleagues"] = ([changes["colleague"]]
+                                          if str(changes["colleague"] or "").strip()
+                                          else [])
             for slot in targets:
                 for conflict in self.planning_conflicts(
                         slot, ignore_id=slot.get("id")):
@@ -8745,6 +9457,55 @@ class Dossier:
         self.save()
         return True, "Créneau supprimé."
 
+    def planning_colleagues_for(self, slot):
+        """Intervenants d'un créneau, liste récente ou champ historique."""
+        slot = slot or {}
+        names = [str(name).strip() for name in (slot.get("colleagues") or [])
+                 if str(name).strip()]
+        legacy = str(slot.get("colleague") or "").strip()
+        if legacy and legacy not in names:
+            names.insert(0, legacy)
+        return names
+
+    def planning_items_for(self, slot):
+        """Articles d'un créneau, avec quantité, prix et TVA.
+
+        Les dossiers antérieurs n'ont qu'un article ; la liste est alors
+        reconstituée depuis les champs historiques, sans réécrire le dossier.
+        """
+        slot = slot or {}
+        lines = []
+        for row in (slot.get("items") or []):
+            if not isinstance(row, dict):
+                continue
+            item_id = str(row.get("item_id") or "").strip()
+            if not item_id:
+                continue
+            lines.append({
+                "item_id": item_id,
+                "quantity": round(parse_number(row.get("quantity")), 3),
+                "unit_price": round(parse_number(row.get("unit_price")), 4),
+                "vat_rate": round(parse_number(row.get("vat_rate",
+                                                      slot.get("vat_rate", 20))), 2),
+                "caption": str(row.get("caption") or ""),
+            })
+        if not lines and str(slot.get("item_id") or "").strip():
+            lines.append({
+                "item_id": str(slot.get("item_id")).strip(),
+                "quantity": round(parse_number(slot.get("quantity")), 3),
+                "unit_price": round(parse_number(slot.get("unit_price")), 4),
+                "vat_rate": round(parse_number(slot.get("vat_rate", 20)), 2),
+                "caption": "",
+            })
+        return lines
+
+    def planning_travel_amount(self, slot):
+        """Frais de trajet facturables ; un trajet bloqué vaut toujours zéro."""
+        slot = slot or {}
+        if not slot.get("travel_billable") or slot.get("travel_blocked"):
+            return 0.0
+        return round_amount(slot.get("travel_amount"))
+
     def planning_slots_between(self, start, end, filters=None):
         filters = filters or {}
         result = []
@@ -8754,11 +9515,15 @@ class Dossier:
                 continue
             if filters.get("client_id") and slot.get("client_id") != filters["client_id"]:
                 continue
-            if filters.get("item_id") and slot.get("item_id") != filters["item_id"]:
+            if filters.get("item_id") and filters["item_id"] not in [
+                    row.get("item_id") for row in self.planning_items_for(slot)]:
                 continue
-            if filters.get("colleague") and slot.get("colleague") != filters["colleague"]:
+            if filters.get("colleague") and filters["colleague"] not in \
+                    self.planning_colleagues_for(slot):
                 continue
             if filters.get("status") and slot.get("status") != filters["status"]:
+                continue
+            if filters.get("equipment_id") and slot.get("equipment_id") != filters["equipment_id"]:
                 continue
             result.append(slot)
         return sorted(result, key=lambda s: (s.get("date", ""), s.get("start", ""),
@@ -8773,6 +9538,7 @@ class Dossier:
         expected = round2(sum(self.planning_slot_net_amount(s) for s in active))
         confirmed = len([s for s in slots if s.get("status") == "Confirmé"])
         reserved = len([s for s in slots if s.get("status") == "Réservé"])
+        to_confirm = len([s for s in slots if s.get("status") == "À confirmer"])
         done = len([s for s in slots if s.get("status") == "Réalisé"])
         pending = [s for s in self.planning_slots
                    if s.get("status") == "Réalisé" and s.get("to_invoice", True)
@@ -8780,11 +9546,15 @@ class Dossier:
         pending_amount = round2(sum(self.planning_slot_net_amount(s)
                                     for s in pending))
         clients = {s.get("client_id") for s in active if s.get("client_id")}
-        items = {s.get("item_id") for s in active if s.get("item_id")}
+        items = {row.get("item_id") for s in active
+                 for row in self.planning_items_for(s) if row.get("item_id")}
+        equipments = {s.get("equipment_id") for s in active if s.get("equipment_id")}
         return {
             "slots": len(slots), "active": len(active), "hours": hours,
             "expected": expected, "confirmed": confirmed, "reserved": reserved,
-            "done": done, "clients": len(clients), "items": len(items),
+            "to_confirm": to_confirm, "done": done,
+            "clients": len(clients), "items": len(items),
+            "equipments": len(equipments),
             "pending": len(pending), "pending_amount": pending_amount,
             "week_start": start, "week_end": end,
         }
@@ -8811,17 +9581,29 @@ class Dossier:
         event_type = str((slot or {}).get("event_type") or "Session")
         client_name = partner.get("name") or (slot or {}).get("client_id", "")
         item_name = item.get("caption") or (slot or {}).get("item_id", "")
-        summary = " — ".join(part for part in (event_type, client_name, item_name)
+        item_names = [(self.item(row.get("item_id")) or {}).get("caption")
+                      or row.get("item_id")
+                      for row in self.planning_items_for(slot)]
+        colleague_names = self.planning_colleagues_for(slot)
+        summary = " — ".join(part for part in (event_type, client_name,
+                                               ", ".join(item_names) or item_name)
                              if part)
         lines = [
             f"Client : {client_name}",
-            f"Produit / service : {item_name}",
-            f"Intervenant : {slot.get('colleague') or '—'}",
+            "Produits / services : " + (", ".join(item_names) or item_name),
+            "Intervenants : " + (", ".join(colleague_names) or "—"),
             f"Type : {event_type} · Mode : {slot.get('mode') or '—'}",
             f"Statut : {slot.get('status') or 'Réservé'}",
             (f"Quantité facturée : {number_fr(slot.get('quantity'), 2)} · "
              f"Prix HT : {money(slot.get('unit_price'))}"),
         ]
+        if slot.get("equipment_id"):
+            equipment = self.equipment(slot.get("equipment_id")) or {}
+            lines.append("Équipement : " + (equipment.get("name") or slot.get("equipment_id")))
+        if slot.get("travel_blocked"):
+            lines.append("Trajet non facturable : bloqué, hors facture.")
+        elif slot.get("travel_billable"):
+            lines.append("Trajet facturable : " + money(slot.get("travel_amount")))
         if slot.get("invoice_number"):
             lines.append(f"Facture : {slot.get('invoice_number')}")
         if slot.get("notes"):
@@ -9598,6 +10380,12 @@ class Dossier:
         stored = (slot or {}).get("net_amount")
         if stored not in (None, ""):
             return round_amount(stored)
+        rows = self.planning_items_for(slot)
+        if rows:
+            return round_amount(sum(parse_number(row.get("quantity"))
+                                    * parse_number(row.get("unit_price"))
+                                    for row in rows)
+                                + self.planning_travel_amount(slot))
         return round_amount(self.planning_invoice_quantity(slot)
                             * parse_number((slot or {}).get("unit_price")))
 
@@ -9626,32 +10414,50 @@ class Dossier:
         groups = {}
         order = []
         for slot in slots or []:
-            key = (str(slot.get("client_id") or ""),
-                   str(slot.get("item_id") or ""),
-                   round(parse_number(slot.get("unit_price")), 6))
-            if key not in groups:
-                groups[key] = []
-                order.append(key)
-            groups[key].append(slot)
+            for row in self.planning_items_for(slot):
+                vat = round(parse_number(row.get("vat_rate", slot.get("vat_rate", 20))), 2)
+                key = (str(slot.get("client_id") or ""),
+                       str(row.get("item_id") or ""),
+                       round(parse_number(row.get("unit_price")), 6), vat)
+                if key not in groups:
+                    groups[key] = []
+                    order.append(key)
+                groups[key].append((slot, row))
+            travel = self.planning_travel_amount(slot)
+            if travel > 0.0005:
+                vat = round(parse_number(slot.get("vat_rate", 20)), 2)
+                key = (str(slot.get("client_id") or ""), "__TRAVEL__",
+                       round(travel, 6), vat)
+                if key not in groups:
+                    groups[key] = []
+                    order.append(key)
+                groups[key].append((slot, {"item_id": "", "quantity": 1.0,
+                                           "unit_price": travel, "vat_rate": vat,
+                                           "caption": "Frais de déplacement"}))
         lines = []
         for key in order:
-            client_id, item_id, price = key
-            line_slots = sorted(groups[key], key=lambda s: (
-                str(s.get("date") or ""), str(s.get("start") or "")))
+            client_id, item_id, price, vat = key
+            rows = sorted(groups[key], key=lambda pair: (
+                str(pair[0].get("date") or ""), str(pair[0].get("start") or "")))
             item = self.item(item_id) or {}
-            quantity = round(sum(self.planning_invoice_quantity(s)
-                                 for s in line_slots), 3)
+            caption = (item.get("caption", "") or item_id
+                       if item_id != "__TRAVEL__" else "Frais de déplacement")
+            quantity = round(sum(parse_number(row.get("quantity"))
+                                 for _slot, row in rows), 3)
             lines.append({
                 "client_id": client_id,
-                "item_id": item_id,
-                "caption": item.get("caption", "") or item_id,
+                "item_id": "" if item_id == "__TRAVEL__" else item_id,
+                "caption": caption,
                 "unit_price": price,
                 "quantity": quantity,
-                "amount_ht": round_amount(sum(self.planning_slot_net_amount(s)
-                                              for s in line_slots)),
-                "dates": [self.planning_invoice_slot_label(s)
-                          for s in line_slots],
-                "slot_ids": [s.get("id") for s in line_slots],
+                "vat_rate": vat,
+                "amount_ht": round_amount(sum(
+                    parse_number(row.get("quantity")) * parse_number(row.get("unit_price"))
+                    for _slot, row in rows)),
+                "dates": [self.planning_invoice_slot_label(slot)
+                          for slot, _row in rows],
+                "slot_ids": list(dict.fromkeys(s.get("id") for s, _row in rows)),
+                "travel": item_id == "__TRAVEL__",
             })
         return lines
 
@@ -9680,8 +10486,9 @@ class Dossier:
                 skipped.append(f"{label} est déjà facturé.")
                 continue
             partner = self.partner(slot.get("client_id"))
-            item = self.item(slot.get("item_id"))
-            if not partner or not item:
+            rows = [row for row in self.planning_items_for(slot)
+                    if self.item(row.get("item_id"))]
+            if not partner or not rows:
                 skipped.append(f"{label} n'a plus de client ou d'article.")
                 continue
             if int(partner.get("active_state", 0)) == 2:
@@ -9790,10 +10597,12 @@ class Dossier:
                     doc_id, line_group.get("item_id"),
                     qty=line_group.get("quantity"),
                     pu=line_group.get("unit_price"), save=False,
+                    vat=line_group.get("vat_rate", 20),
                     caption=line_group.get("caption", ""))
                 if line:
                     line["planning_dates"] = list(line_group.get("dates") or [])
                     line["planning_slot_ids"] = list(line_group.get("slot_ids") or [])
+                    line["planning_travel"] = bool(line_group.get("travel"))
                     if line["planning_slot_ids"]:
                         line["planning_slot_id"] = line["planning_slot_ids"][0]
             # Aucune validation automatique : la facture de planification reste
@@ -9855,10 +10664,12 @@ class Dossier:
                     doc_id, line_group.get("item_id"),
                     qty=line_group.get("quantity"),
                     pu=line_group.get("unit_price"), save=False,
+                    vat=line_group.get("vat_rate", 20),
                     caption=line_group.get("caption", ""))
                 if line:
                     line["planning_dates"] = list(line_group.get("dates") or [])
                     line["planning_slot_ids"] = list(line_group.get("slot_ids") or [])
+                    line["planning_travel"] = bool(line_group.get("travel"))
                     if line["planning_slot_ids"]:
                         line["planning_slot_id"] = line["planning_slot_ids"][0]
             ok, msg = self.save_document(doc_id, recalc=False)
@@ -9884,6 +10695,161 @@ class Dossier:
                      ", ".join(str(q) for q in quotes), ",".join(quotes))
         self.save()
         return quotes, messages
+
+    # -- reprise comptable : balance et échéances de l'année précédente ----
+    def opening_balance_rows(self):
+        return list(self.data.setdefault("opening_balance", []))
+
+    def opening_commitment_rows(self, kind=None):
+        rows = list(self.data.setdefault("opening_commitments", []))
+        if kind:
+            rows = [row for row in rows if str(row.get("kind")) == str(kind)]
+        return sorted(rows, key=lambda row: (str(row.get("due_date") or ""),
+                                             str(row.get("number") or "")))
+
+    def opening_balance_totals(self):
+        debit = round_amount(sum(parse_number(row.get("debit"))
+                                 for row in self.opening_balance_rows()))
+        credit = round_amount(sum(parse_number(row.get("credit"))
+                                 for row in self.opening_balance_rows()))
+        return {"debit": debit, "credit": credit,
+                "balance": round_amount(debit - credit),
+                "rows": len(self.opening_balance_rows()),
+                "commitments": len(self.opening_commitment_rows()),
+                "open": len([row for row in self.opening_commitment_rows()
+                             if not row.get("lettered")])}
+
+    def save_opening_entries(self, balance_rows, commitment_rows, replace=True):
+        """Reprend une balance d'ouverture et des échéances antérieures.
+
+        Aucune facture n'est recréée : les lignes restent des « reprises » et
+        le lettrage ne touche ni aux stocks, ni aux règlements, ni au chiffre
+        d'affaires. Les doublons d'échéance (même tiers, même numéro, même
+        échéance) sont ignorés plutôt que dupliqués.
+        """
+        # Un import de balance ne doit pas effacer les échéances déjà reprises,
+        # et inversement. Le remplacement ne s'applique donc qu'au côté qui
+        # apporte des lignes ; `clear_opening_entries` vide les deux.
+        existing = ([] if (replace and commitment_rows)
+                    else list(self.opening_commitment_rows()))
+        seen = {(str(row.get("kind")), str(row.get("partner_id")),
+                 str(row.get("number")).casefold(), str(row.get("due_date")))
+                for row in existing}
+        added = 0
+        skipped = 0
+        for raw in commitment_rows or []:
+            kind = str(raw.get("kind") or "customer").strip().lower()
+            if kind not in ("customer", "supplier"):
+                kind = "customer"
+            partner_id = str(raw.get("partner_id") or "").strip()
+            if partner_id and not self.partner(partner_id):
+                skipped += 1
+                continue
+            number = str(raw.get("number") or "").strip()
+            due = str(raw.get("due_date") or raw.get("date") or "").strip()
+            amount = round_amount(raw.get("amount"))
+            key = (kind, partner_id, number.casefold(), due)
+            if key in seen:
+                skipped += 1
+                continue
+            seen.add(key)
+            existing.append({
+                "id": uid("OUV"),
+                "kind": kind,
+                "partner_id": partner_id,
+                "partner_name": str(raw.get("partner_name") or
+                                    (self.partner(partner_id) or {}).get("name") or ""),
+                "number": number,
+                "date": str(raw.get("date") or ""),
+                "due_date": due,
+                "amount": amount,
+                "remaining": (round_amount(raw.get("remaining"))
+                              if raw.get("remaining") not in (None, "") else amount),
+                "account": str(raw.get("account") or
+                               ("411000" if kind == "customer" else "401000")),
+                "lettered": False,
+                "letter_ref": "",
+                "created": dt.datetime.now().isoformat(timespec="seconds"),
+            })
+            added += 1
+        if replace and balance_rows:
+            balance = []
+        else:
+            balance = list(self.data.get("opening_balance") or [])
+        for raw in balance_rows or []:
+            account = _account_text(raw.get("account"))[:15]
+            if not account:
+                continue
+            balance.append({
+                "id": uid("BAL"),
+                "account": account,
+                "label": str(raw.get("label") or "").strip(),
+                "debit": round_amount(raw.get("debit")),
+                "credit": round_amount(raw.get("credit")),
+                "analytic": str(raw.get("analytic") or "").strip(),
+                "partner_id": str(raw.get("partner_id") or "").strip(),
+                "date": str(raw.get("date") or ""),
+            })
+        self.data["opening_balance"] = balance
+        self.data["opening_commitments"] = existing
+        self.log("Reprise comptable", f"{len(balance)} ligne(s) de balance, "
+                 f"{added} échéance(s) reprise(s), {skipped} ignorée(s)", "")
+        self.save()
+        return {"balance": len(balance), "commitments": added,
+                "skipped": skipped, "total": len(existing)}
+
+    def letter_opening_entries(self, commitment_ids, reference=""):
+        """Lettre des échéances reprises, sans créer de facture ni d'écriture."""
+        ids = [str(i) for i in (commitment_ids or []) if i]
+        if len(ids) < 2:
+            return False, "Sélectionnez au moins deux échéances à lettrer."
+        rows = [row for row in self.opening_commitment_rows()
+                if str(row.get("id")) in ids]
+        if len(rows) < 2:
+            return False, "Ces échéances sont introuvables."
+        kinds = {str(row.get("kind")) for row in rows}
+        if len(kinds) > 1:
+            return False, "Lettrez ensemble des échéances de même nature (client ou fournisseur)."
+        ref = str(reference or "").strip() or f"OUV-{len(self.data.setdefault('opening_lettering', [])) + 1:04d}"
+        amount = round_amount(sum(parse_number(row.get("remaining", row.get("amount")))
+                                  for row in rows))
+        for row in rows:
+            row["lettered"] = True
+            row["letter_ref"] = ref
+            row["lettered_at"] = dt.datetime.now().isoformat(timespec="seconds")
+        entry = {"id": uid("LET"), "ref": ref, "kind": rows[0].get("kind"),
+                 "ids": [row.get("id") for row in rows],
+                 "amount": amount,
+                 "date": dt.datetime.now().isoformat(timespec="seconds"),
+                 "user": "Administrateur",
+                 "source": "Reprise comptable"}
+        self.data["opening_lettering"].append(entry)
+        self.log("Lettrage de reprise", f"{ref} · {len(rows)} échéance(s) · {money(amount)}", ref)
+        self.save()
+        return True, f"{len(rows)} échéance(s) lettrée(s) sous la référence {ref}."
+
+    def unletter_opening_entries(self, commitment_ids):
+        ids = {str(i) for i in (commitment_ids or [])}
+        touched = [row for row in self.opening_commitment_rows()
+                   if str(row.get("id")) in ids and row.get("lettered")]
+        if not touched:
+            return False, "Aucune échéance lettrée dans la sélection."
+        refs = {row.get("letter_ref") for row in touched}
+        for row in touched:
+            row["lettered"] = False
+            row["letter_ref"] = ""
+            row.pop("lettered_at", None)
+        self.data["opening_lettering"] = [
+            entry for entry in self.data.get("opening_lettering", [])
+            if entry.get("ref") not in refs]
+        self.save()
+        return True, f"{len(touched)} échéance(s) délettrée(s)."
+
+    def clear_opening_entries(self):
+        self.data["opening_balance"] = []
+        self.data["opening_commitments"] = []
+        self.data["opening_lettering"] = []
+        self.save()
 
     def partner_initial_amount(self, partner_id):
         """Encours initial reporté du tiers (EBP ThirdEntityBase.InitialAmount).
@@ -9997,6 +10963,8 @@ class Dossier:
                 "account_purchase": DEFAULT_ACCOUNTS["purchase_goods"],
                 "account_service": DEFAULT_ACCOUNTS["sale_services"],
                 "account_purchase_service": DEFAULT_ACCOUNTS["purchase_services"],
+                "stock_account": "",
+                "stock_variation_account": "",
                 "analytic_grid_id": "",
                 "analytical_section_id": "",
                 "exclude_discount": False, "exclude_financial": False,
@@ -10013,7 +10981,8 @@ class Dossier:
         existing["caption"] = caption
         # Codes de compte d'article en majuscules, sans séparateur.
         for account_key in ("account_sale", "account_purchase", "account_service",
-                            "account_purchase_service"):
+                            "account_purchase_service", "stock_account",
+                            "stock_variation_account"):
             if account_key in existing:
                 existing[account_key] = _account_text(existing.get(account_key))[:15]
         existing.setdefault("analytical_section_id", "")
@@ -10177,6 +11146,57 @@ class Dossier:
         self.log("Suppression article", f"{it['id']} - {it['caption']}", it["id"])
         self.save()
         return True, "Article supprimé."
+
+    def delete_items(self, item_ids):
+        """Supprime plusieurs articles ; ceux qui sont utilisés sont archivés.
+
+        La suppression définitive reste refusée pour un article présent dans
+        une pièce, une nomenclature ou un mouvement, ou qui porte encore du
+        stock. Un lot supprime donc les articles libres et met les autres en
+        sommeil archivé, sans jamais perdre de document.
+        """
+        ids = []
+        for item_id in item_ids or []:
+            text = str(item_id or "").strip()
+            if text and text not in ids:
+                ids.append(text)
+        deleted, archived, missing = [], [], []
+        removed_ids = set()
+        for item_id in ids:
+            item = self.item(item_id)
+            if item is None:
+                missing.append(item_id)
+                continue
+            parents = self.item_nomenclature_parents(item_id)
+            used = bool(parents or self.item_is_used(item_id)
+                        or parse_number(item.get("real_stock")))
+            if used:
+                item["archived"] = True
+                item["archived_at"] = dt.datetime.now().isoformat(
+                    timespec="seconds")
+                archived.append(item["id"])
+                continue
+            self.items.remove(item)
+            removed_ids.add(item["id"])
+            deleted.append(item["id"])
+        if removed_ids:
+            for partner in self.partners:
+                links = normalise_linked_items(partner.get("linked_items") or [])
+                if any(row.get("item_id") in removed_ids for row in links):
+                    partner["linked_items"] = [
+                        row for row in links
+                        if row.get("item_id") not in removed_ids]
+        if deleted or archived:
+            self.log(
+                "Suppression groupée d'articles",
+                f"{len(deleted)} supprimé(s), {len(archived)} archivé(s) : "
+                + ", ".join(deleted + archived))
+            self.save()
+        return {
+            "deleted": len(deleted), "archived": len(archived),
+            "missing": len(missing), "deleted_ids": deleted,
+            "archived_ids": archived, "missing_ids": missing,
+        }
 
     # --- Purge des articles (règles lues dans ItemPurgeOperation) ----------
     # EBP 24.1, EBP.Invoicing.Module.dll :
@@ -10650,7 +11670,14 @@ class Dossier:
             "deposit_config": default_deposit_config(),
             "template": "",
             "remaining_to_deliver": 0.0, "do_not_create_movement": False,
-            "sealed": False, "operation_category": self.settings["sales"].get("operation_category", ""),
+            "sealed": False,
+            "operation_category": self.settings["sales"].get("operation_category", ""),
+            # Régime de TVA de la pièce : normal, autoliquidation BTP ou
+            # franchise 293 B. La fiche document permet de le changer pièce
+            # par pièce, sans modifier le réglage général du dossier.
+            "vat_regime": ("Franchise en base 293 B"
+                           if (self.company or {}).get("vat_exempt")
+                           else VAT_REGIME_DEFAULT),
             "transfer_sealed": False, "transformed_to_id": "", "transformed_to_type": 0,
             "transformed_to_number": "", "transformed_at": "", "transformed_by": "",
             "transformed_to_ids": [],
@@ -11538,6 +12565,11 @@ class Dossier:
             doc["validated_at"] = dt.datetime.now().isoformat(timespec="seconds")
         doc["validated_by"] = "Administrateur"
         doc["sealed"] = True
+        # Une facture fournisseur lue par le portail des dépenses passe de
+        # « À traiter » à « Validée » quand elle est validée : le filtre du
+        # portail ne la laisse plus dans la file d'attente.
+        if doc.get("flow") == "purchase" and doc.get("ocr_status"):
+            doc["ocr_status"] = "Validée"
         # Trace de validation : la date légale reste `validated_at` ; les
         # confirmations ultérieures s'ajoutent sans la réécrire.
         now = doc["validated_at"]
@@ -14814,6 +15846,22 @@ class Dossier:
                          partner.get("id", ""), partner.get("name", ""), d.get("number", ""),
                          ddate.strftime("%Y%m%d"), f"{doc_type_label(typ)} {d.get('number','')}",
                          "0", fec_amount(ttc), "", "", "", "", ""])
+            # Autoliquidation BTP : la TVA n'est pas payée au fournisseur,
+            # mais elle doit apparaître en comptabilité. On écrit la TVA
+            # déductible au débit et la TVA collectée au crédit, pour le même
+            # montant ; le compte fournisseur reste au HT.
+            reverse = parse_number(total.get("reverse_charge_vat")) * sign
+            if reverse:
+                rows.append(["AC", "Achats", num, ddate.strftime("%Y%m%d"), "445660",
+                             "TVA déductible sur biens et services",
+                             "", "", d.get("number", ""), ddate.strftime("%Y%m%d"),
+                             f"TVA autoliquidée {d.get('number','')}",
+                             fec_amount(reverse), "0", "", "", "", "", ""])
+                rows.append(["AC", "Achats", num, ddate.strftime("%Y%m%d"), "445200",
+                             "TVA collectée intracommunautaire / autoliquidation",
+                             "", "", d.get("number", ""), ddate.strftime("%Y%m%d"),
+                             f"TVA autoliquidée {d.get('number','')}",
+                             "0", fec_amount(reverse), "", "", "", "", ""])
         for s in self.data["settlements"]:
             sdate = parse_date(s.get("date"), today())
             if sdate < start or sdate > end or parse_number(s.get("amount")) <= 0:

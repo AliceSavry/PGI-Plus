@@ -25,10 +25,11 @@ from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 import doc_design
 import ebp_compat
 import ebp_full_backup
+import expense_ocr
 import model
 import pdp
 import suite_plus
-from updates import application_label
+from updates import application_label, open_update_check
 import calendar_sync
 import assistant as assistant_mod
 from model import (
@@ -1013,7 +1014,7 @@ class ScrollableNotebook(tk.Frame):
         line = tk.Frame(button, bg=CARD, height=2)
         line.pack(fill="x")
         for widget in (button, label):
-            widget.bind("<Button-1>", lambda _event=None, c=child: self.select(c))
+            widget.bind("<Button-1>", lambda e, c=child: self.select(c))
         self._buttons[child] = (button, label, line)
         if self._current is None:
             self.select(child)
@@ -1291,7 +1292,7 @@ class GestionPlusApp:
         self.screenshot_mode = screenshot_mode
         self.on_logout = on_logout
         self.dossier = dossier or model.Dossier(demo=demo, autosave=not demo)
-        if not demo:
+        if not demo and not getattr(self.dossier, "remote", None):
             model.register_dossier(self.dossier.path,
                                    company=self.dossier.company.get("name", ""),
                                    action="open")
@@ -1549,6 +1550,9 @@ class GestionPlusApp:
         self._update_status_identity()
         tk.Label(status, text=f"{application_label()}   •   Administrateur", bg="#FBF8FF",
                  fg=MUTED, font=_font(8)).pack(side="right", padx=12)
+        tk.Button(status, text="Vérifier la mise à jour", font=_font(8),
+                  command=lambda: open_update_check(self.root), relief="flat",
+                  bg="#FBF8FF", fg=NAVY, cursor="hand2").pack(side="right", padx=6)
         self._build_nav()
 
     def _build_header(self):
@@ -1587,6 +1591,8 @@ class GestionPlusApp:
         line1 = tk.Frame(folder, bg=NAVY)
         line1.pack(anchor="w")
         self.dossier_label = "Dossier DÉMO" if self.demo else "Dossier local"
+        if getattr(self.dossier, "remote", None):
+            self.dossier_label = "Dossier du serveur"
         tk.Label(line1, text=self.dossier_label, bg=NAVY, fg=WHITE, font=_font(9, True)).pack(side="left")
         tk.Label(line1, text=f"  •  Exercice {self.dossier.exercise_year()}", bg=NAVY,
                  fg="#D8D1EF", font=_font(8)).pack(side="left")
@@ -1655,7 +1661,7 @@ class GestionPlusApp:
         try:
             self.status_dossier_label.configure(
                 text=f"{getattr(self, 'dossier_label', 'Dossier local')}   •   "
-                     f"Exercice {self.dossier.exercise_year()}   •   Base portable")
+                     f"Exercice {self.dossier.exercise_year()}   •   {mode}")
         except Exception:
             pass
 
@@ -1682,9 +1688,9 @@ class GestionPlusApp:
             ]),
             ("gedeon", "GEDéon", "grid", [
                 ("gedeon", "Tous les documents", None),
-                ("wordcraft", "Document · Traitement de texte", len(self.dossier.data.get("wordcraft_docs") or [])),
-                ("gridcraft", "Tableur · Classeurs", len(self.dossier.data.get("gridcraft_docs") or [])),
-                ("deckcraft", "Présentation · Diaporamas", len(self.dossier.data.get("deckcraft_decks") or [])),
+                ("wordcraft", "Wordcraft · Documents", len(self.dossier.data.get("wordcraft_docs") or [])),
+                ("gridcraft", "Gridcraft · Tableurs", len(self.dossier.data.get("gridcraft_docs") or [])),
+                ("deckcraft", "Deckcraft · Présentations", len(self.dossier.data.get("deckcraft_decks") or [])),
             ]),
             ("data", "Données & exports", "download", [
                 ("assistant", "Assistant", None),
@@ -1692,6 +1698,8 @@ class GestionPlusApp:
             ]),
             ("sales", "Clients | Ventes", "users", [
                 ("customers", "Clients | Prospects", self._client_count()),
+                ("equipments", "Équipements clients",
+                 len(self.dossier.data.get("equipments") or [])),
                 ("planning", "Planification", self._planning_week_count()),
                 ("sales_docs", "Documents de vente", None),
                 ("commitments_clients", "Échéancier clients", None),
@@ -1714,6 +1722,8 @@ class GestionPlusApp:
                 ("commitments", "Échéancier", None),
                 ("settlements", "Règlements", None),
                 ("bank", "Remises en banque", None),
+                ("opening", "Reprise comptable",
+                 len(self.dossier.data.get("opening_commitments") or [])),
                 ("fec", "Export FEC", None),
                 ("analytics", "Sections analytiques", None),
             ]),
@@ -2335,6 +2345,15 @@ class GestionPlusApp:
                         lambda e, w=widget: w.configure(bg=bg))
 
     def _build_action_strip(self):
+        # Document prend toute la hauteur : son ruban Word remplace la barre
+        # d'actions de l'application (Fichier, Accueil, Insertion…).
+        if getattr(self, "screen", "") == "wordcraft":
+            self.action.grid_remove()
+            return
+        try:
+            self.action.grid()
+        except tk.TclError:
+            pass
         clear(self.action)
         self.action.configure(bg=CARD)
         left = tk.Frame(self.action, bg=CARD)
@@ -2372,9 +2391,9 @@ class GestionPlusApp:
             "fec": ("Export FEC", "Fichier des écritures comptables"),
             "analytics": ("Sections analytiques", "Axes, sections et ventilation comptable"),
             "reminders": ("Relances", "Courriers et niveaux de relance"),
-            "wordcraft": ("Document · Traitement de texte", "Modèles, contrats, relances et courriers"),
-            "gridcraft": ("Tableur · Classeurs", "Classeurs, tableaux et bases de données"),
-            "deckcraft": ("Présentation · Diaporamas", "Diaporamas, soutenance et export PowerPoint"),
+            "wordcraft": ("Wordcraft · Documents", "Modèles, contrats, relances et courriers"),
+            "gridcraft": ("Gridcraft · Tableurs", "Classeurs, tableaux et bases de données"),
+            "deckcraft": ("Deckcraft · Présentations", "Diaporamas, soutenance et export PowerPoint"),
             "cgv": ("Conditions générales de vente", "Rédiger, exporter et joindre vos CGV"),
             "gedeon": ("GEDéon", "Documents et classeurs classés par dossier"),
             "doc_editor": (self._editor_title(), "Fiche document"),
@@ -2470,12 +2489,31 @@ class GestionPlusApp:
             return [("Lier un dossier", "link", self._suite_link_dialog, "accent"),
                     ("Synchroniser tout", "refresh", self._suite_sync_all, "ghost"),
                     ("Copier le code", "link", self._suite_copy_code, "icon")]
+        if s == "equipments":
+            return [("Nouvel équipement", "plus", self.open_equipment_form, "accent"),
+                    ("Modifier", "pencil", self.edit_selected_equipment, "icon"),
+                    ("Planifier une intervention", "calendar",
+                     self.plan_equipment_intervention, "ghost"),
+                    ("CSV / Excel", "download",
+                     lambda: self.open_data_exchange("equipments"), "ghost"),
+                    ("Actualiser", "refresh", self.refresh, "icon")]
+        if s == "opening":
+            return [("Importer la reprise", "download", self.import_opening_file, "accent"),
+                    ("Modèle CSV", "download",
+                     lambda: self.download_opening_template(False), "ghost"),
+                    ("Modèle Excel", "download",
+                     lambda: self.download_opening_template(True), "ghost"),
+                    ("Lettrer la sélection", "check", self.letter_selected_opening, "ghost"),
+                    ("Délettrer", "close", self.unletter_selected_opening, "ghost"),
+                    ("Exporter la reprise", "download", self.export_opening, "icon")]
         if s == "planning":
             return [("Nouveau créneau", "plus", self.open_planning_slot_form, "accent"),
                     ("Réserver plusieurs", "calendar", self.open_planning_bulk_form, "ghost"),
                     ("Facturer les sessions", "euro", self.open_planning_billing_dialog, "accent"),
                     ("Aujourd'hui", "calendar", self.planning_this_week, "ghost"),
                     ("Importer un agenda", "download", self.import_planning_ics, "ghost"),
+                    ("CSV / Excel", "download",
+                     lambda: self.open_data_exchange("planning"), "ghost"),
                     ("Synchroniser", "calendar", self.open_calendar_sync_dialog, "ghost"),
                     ("Exporter", "download", self.export_planning, "icon"),
                     ("Actualiser", "refresh", self.refresh, "icon")]
@@ -2493,6 +2531,8 @@ class GestionPlusApp:
                     ("Imprimer", "printer", lambda: self.print_current_list("customers"), "icon")]
         if s == "suppliers":
             return [("Nouveau fournisseur", "plus", lambda: self.open_partner_form(kind="supplier"), "accent"),
+                    ("CSV / Excel", "download",
+                     lambda: self.open_data_exchange("suppliers"), "ghost"),
                     ("Modifier", "pencil", self.edit_selected_partner, "icon"),
                     ("Archiver / réactiver", "box", self._archive_selected, "icon"),
                     ("Supprimer", "trash", self._list_delete, "icon"),
@@ -2503,6 +2543,8 @@ class GestionPlusApp:
         if s == "items":
             return [("Nouvel ouvrage", "plus", lambda: self.open_item_form(item_type=model.ASSEMBLY_TYPE), "accent"),
                     ("Nouvel article", "plus", self.open_item_form, "ghost"),
+                    ("CSV / Excel", "download",
+                     lambda: self.open_data_exchange("articles"), "ghost"),
                     ("Modifier", "pencil", self.edit_selected_item, "icon"),
                     ("Archiver / réactiver", "box", self._archive_selected, "icon"),
                     ("Purger…", "box", self.open_item_purge, "ghost"),
@@ -2788,6 +2830,8 @@ class GestionPlusApp:
             return "Clients | Prospects"
         return {
             "dashboard": "Accueil", "planning": "Planification",
+            "equipments": "Équipements clients",
+            "opening": "Reprise comptable",
             "colleagues": "Intervenants",
             "suppliers": "Fournisseurs", "items": "Articles",
             "sales_docs": "Documents de vente", "purchase_docs": "Documents d'achat",
@@ -2804,8 +2848,8 @@ class GestionPlusApp:
             "suite_links": "Suite Plus · Dossiers liés",
             "families": "Familles & tarifs", "replenish": "Réapprovisionnement",
             "reminders": "Relances", "bank": "Remises en banque",
-            "wordcraft": "Document", "gridcraft": "Tableur",
-            "deckcraft": "Présentation",
+            "wordcraft": "Wordcraft", "gridcraft": "Gridcraft",
+            "deckcraft": "Deckcraft",
             "cgv": "Conditions générales de vente",
             "gedeon": "GEDéon",
         }.get(screen, screen)
@@ -2961,6 +3005,8 @@ class GestionPlusApp:
             "colleagues": self.build_colleagues,
             "customers": lambda: self.build_partners("customer"),
             "suppliers": lambda: self.build_partners("supplier"),
+            "equipments": self.build_equipments,
+            "opening": self.build_opening,
             "items": self.build_items,
             "families": self.build_families,
             "sales_docs": lambda: self.build_documents("sale"),
@@ -3154,7 +3200,12 @@ class GestionPlusApp:
         dh = tk.Frame(dc, bg=CARD)
         dh.pack(fill="x")
         tk.Label(dh, text="Documents de vente", bg=CARD, fg=TEXT, font=_font(10, True)).pack(side="left")
-        tk.Label(dh, text="↗", bg=CARD, fg=GREEN, font=_font(11, True)).pack(side="right", padx=(2, 5))
+        try:
+            self._green_arrow = tk.PhotoImage(file=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                 "assets", "green_arrow.png"))
+            tk.Label(dh, image=self._green_arrow, bg=CARD).pack(side="right", padx=(2, 5))
+        except tk.TclError:
+            self._green_arrow = None
         ttk.Button(dh, text="Tout voir", style="TButton",
                    command=lambda: self.open_screen("sales_docs")).pack(side="right")
         chips = tk.Frame(dc, bg=CARD)
@@ -3844,10 +3895,12 @@ class GestionPlusApp:
 
             batch_button("Tout sélectionner", self._batch_select_all)
             if list_key in ("customers", "suppliers"):
+                batch_button("Supprimer", self._batch_delete)
                 batch_button("Réactiver", lambda: self._batch_partner_status(0))
                 batch_button("Bloquer", lambda: self._batch_partner_status(2))
                 batch_button("En sommeil", lambda: self._batch_partner_status(1))
             elif list_key == "items":
+                batch_button("Supprimer", self._batch_delete)
                 batch_button("Réactiver", lambda: self._batch_item_status(0))
                 batch_button("Mettre en sommeil", lambda: self._batch_item_status(1))
             elif list_key == "sales_docs":
@@ -4252,6 +4305,68 @@ class GestionPlusApp:
             self.dossier.save()
         self.toast(f"{changed} article(s) mis en {status_label(state).lower()}.")
         self._refresh_list()
+
+    def _batch_delete(self, confirm=True):
+        """Supprime les fiches cochées ; celles qui sont utilisées sont archivées.
+
+        Demande du propriétaire (2026) : pouvoir supprimer plusieurs fiches en
+        un seul geste. La règle de l'original ne change pas : une fiche liée à
+        des documents, des règlements, des fichiers ou (pour un article) du
+        stock est archivée au lieu d'être supprimée.
+        """
+        list_key = getattr(self, "_current_list_key", "")
+        rows = [row for row in self._batch_selected_rows() if row.get("id")]
+        if not rows:
+            self.toast("Sélectionnez au moins une fiche.", "error")
+            return None
+        ids = []
+        for row in rows:
+            value = str(row.get("id") or "")
+            if value and value not in ids:
+                ids.append(value)
+        if list_key in ("customers", "suppliers"):
+            used = [pid for pid in ids if self.dossier.partner_is_used(pid)]
+            label = "fiche(s)"
+            if confirm and not messagebox.askyesno(
+                    "Supprimer plusieurs fiches",
+                    f"Supprimer définitivement {len(ids) - len(used)} {label} ?\n\n"
+                    + (f"{len(used)} fiche(s) ont des documents, des règlements "
+                       "ou des fichiers joints : elles seront archivées et leur "
+                       "historique conservé." if used else
+                       "Cette action est irréversible."),
+                    parent=self.root):
+                return None
+            report = self.dossier.delete_partners(ids)
+        elif list_key == "items":
+            used = 0
+            for item_id in ids:
+                item = self.dossier.item(item_id) or {}
+                if (self.dossier.item_nomenclature_parents(item_id)
+                        or self.dossier.item_is_used(item_id)
+                        or model.parse_number(item.get("real_stock"))):
+                    used += 1
+            label = "article(s)"
+            if confirm and not messagebox.askyesno(
+                    "Supprimer plusieurs articles",
+                    f"Supprimer définitivement {len(ids) - used} article(s) ?\n\n"
+                    + (f"{used} article(s) sont utilisés, en nomenclature ou "
+                       "portent du stock : ils seront archivés et leur historique "
+                       "conservé." if used else
+                       "Cette action est irréversible."),
+                    parent=self.root):
+                return None
+            report = self.dossier.delete_items(ids)
+        else:
+            self.toast("Cette liste ne permet pas la suppression groupée.", "info")
+            return None
+        parts = [f"{report.get('deleted', 0)} {label} supprimée(s)"]
+        if report.get("archived"):
+            parts.append(f"{report['archived']} archivée(s) car utilisée(s)")
+        if report.get("missing"):
+            parts.append(f"{report['missing']} introuvable(s)")
+        self.toast(" · ".join(parts) + ".")
+        self._refresh_list()
+        return report
 
     def _batch_export_csv(self):
         """Exporte les lignes cochées (et seulement elles) en CSV."""
@@ -6255,6 +6370,604 @@ class GestionPlusApp:
         self._center(win, 620, 560)
         return win
 
+    # ------------------------------------------------------------------
+    # équipements clients
+    # ------------------------------------------------------------------
+    def build_equipments(self):
+        outer = tk.Frame(self.content, bg=BG)
+        outer.pack(fill="both", expand=True)
+        inner = tk.Frame(outer, bg=BG)
+        inner.pack(fill="both", expand=True, padx=18, pady=(10, 10))
+        head = tk.Frame(inner, bg=BG)
+        head.pack(fill="x")
+        left = tk.Frame(head, bg=BG)
+        left.pack(side="left")
+        tk.Label(left, text="Équipements clients", bg=BG, fg=TEXT,
+                 font=_font(17, True)).pack(anchor="w")
+        tk.Label(left, text=("Une fiche par équipement : numéro de série, site, "
+                             "contrat, garanties pièces / main d'œuvre / "
+                             "déplacement et historique des interventions."),
+                 bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w", pady=(2, 0))
+        right = tk.Frame(head, bg=BG)
+        right.pack(side="right", pady=3)
+        ttk.Button(right, text="Nouvel équipement", style="Accent.TButton",
+                   command=self.open_equipment_form).pack(side="left", padx=(0, 6))
+        ttk.Button(right, text="CSV / Excel", style="Ghost.TButton",
+                   command=lambda: self.open_data_exchange("equipments")).pack(side="left")
+        rows = []
+        today_date = today()
+        for equipment in self.dossier.data.get("equipments") or []:
+            partner = self.dossier.partner(equipment.get("client_id")) or {}
+            end = model.parse_date(equipment.get("contract_end"))
+            if not equipment.get("active", True):
+                state, color = "Inactif", MUTED
+            elif end and end < today_date:
+                state, color = "Contrat échu", RED
+            elif end and (end - today_date).days <= 30:
+                state, color = "Échéance proche", AMBER
+            elif equipment.get("contract"):
+                state, color = "Sous contrat", GREEN
+            else:
+                state, color = "Sans contrat", MUTED
+            rows.append({
+                "id": equipment.get("id", ""), "equipment": equipment,
+                "client": partner.get("name") or equipment.get("client_id", ""),
+                "values": (
+                    equipment.get("id", ""), partner.get("name") or equipment.get("client_id", ""),
+                    equipment.get("name", ""), equipment.get("serial", ""),
+                    equipment.get("site", ""), equipment.get("contract", ""),
+                    fr_date(equipment.get("contract_end")) or "—",
+                    str(len(self.dossier.equipment_interventions(equipment.get("id")))),
+                    state, self.dossier.equipment_coverage_label(equipment)),
+                "state": state, "color": color,
+            })
+        query = str(self.filters.get("equipment_query") or "").strip().casefold()
+        state_filter = self.filters.get("equipment_state") or "Tous"
+        if query:
+            rows = [row for row in rows if any(query in str(value).casefold()
+                                               for value in row["values"])]
+        if state_filter != "Tous":
+            rows = [row for row in rows if row["state"] == state_filter]
+        rows.sort(key=lambda row: (row["state"] != "Contrat échu", row["client"].lower()))
+        kpis = tk.Frame(inner, bg=BG)
+        kpis.pack(fill="x", pady=(8, 7))
+        for index in range(4):
+            kpis.grid_columnconfigure(index, weight=1, uniform="equipment-kpi")
+        total = len(self.dossier.data.get("equipments") or [])
+        expired = len([row for row in rows if row["state"] == "Contrat échu"])
+        soon = len([row for row in rows if row["state"] == "Échéance proche"])
+        interventions = sum(int(row["values"][7]) for row in rows)
+        for index, (label, value, sub, color) in enumerate([
+                ("Équipements", str(total), "fiches suivies", BLUE),
+                ("Contrats échus", str(expired), "à renouveler", RED if expired else MUTED),
+                ("Échéances < 30 j", str(soon), "à préparer", AMBER if soon else MUTED),
+                ("Interventions", str(interventions), "historique lié", GREEN)]):
+            box = card(kpis)
+            box.grid(row=0, column=index, sticky="nsew",
+                     padx=(0 if index == 0 else 5, 0 if index == 3 else 5))
+            inner_box = tk.Frame(box, bg=CARD)
+            inner_box.pack(fill="both", expand=True, padx=12, pady=8)
+            tk.Label(inner_box, text=label, bg=CARD, fg=MUTED, font=_font(8, True)).pack(anchor="w")
+            tk.Label(inner_box, text=value, bg=CARD, fg=color,
+                     font=_font(16, True)).pack(anchor="w")
+            tk.Label(inner_box, text=sub, bg=CARD, fg=MUTED, font=_font(7)).pack(anchor="w")
+        bar = tk.Frame(inner, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        bar.pack(fill="x", pady=(0, 7))
+        search = tk.StringVar(value=self.filters.get("equipment_query") or "")
+        entry = tk.Entry(bar, textvariable=search, bg=WHITE, fg=TEXT, relief="flat",
+                         highlightbackground=BORDER, highlightthickness=1,
+                         font=_font(9))
+        entry.pack(side="left", fill="x", expand=True, padx=8, pady=6, ipady=4)
+        state_var = tk.StringVar(value=state_filter)
+        state_box = ttk.Combobox(bar, textvariable=state_var, state="readonly",
+                                 values=["Tous", "Sous contrat", "Échéance proche",
+                                         "Contrat échu", "Sans contrat", "Inactif"],
+                                 width=16)
+        state_box.pack(side="left", padx=(0, 8))
+
+        def apply_filters(*_):
+            self.filters["equipment_query"] = search.get().strip()
+            self.filters["equipment_state"] = state_var.get()
+            self._render_content()
+        search.trace_add("write", lambda *_: self.root.after(250, apply_filters))
+        state_box.bind("<<ComboboxSelected>>", lambda _e: apply_filters())
+        table_card = card(inner)
+        table_card.pack(fill="both", expand=True)
+        cols = [("code", "Code", 70, "w"), ("client", "Client", 180, "w"),
+                ("name", "Équipement", 180, "w"), ("serial", "N° de série", 130, "w"),
+                ("site", "Site", 150, "w"), ("contract", "Contrat", 170, "w"),
+                ("end", "Échéance", 90, "w"), ("count", "Interv.", 60, "e"),
+                ("state", "État", 110, "w"), ("guarantee", "Garantie", 190, "w")]
+        frame, tree = self._make_table(table_card, cols, height=14)
+        frame.pack(fill="both", expand=True, padx=8, pady=8)
+        self.equipment_rows = {}
+        self.equipment_tree = tree
+        for index, row in enumerate(rows):
+            iid = tree.insert("", "end", values=row["values"],
+                              tags=("warning" if row["state"] == "Contrat échu" else "",))
+            self.equipment_rows[iid] = row
+        tree.bind("<Double-1>", lambda _e: self.edit_selected_equipment())
+        tk.Label(inner, text="Double-cliquez sur un équipement pour ouvrir sa fiche et son historique.",
+                 bg=BG, fg=MUTED, font=_font(7)).pack(anchor="w", pady=(4, 0))
+
+    def selected_equipment(self):
+        tree = getattr(self, "equipment_tree", None)
+        if tree is None or not tree.selection():
+            return None
+        row = getattr(self, "equipment_rows", {}).get(tree.selection()[0])
+        return row.get("equipment") if row else None
+
+    def edit_selected_equipment(self):
+        equipment = self.selected_equipment()
+        if equipment:
+            self.open_equipment_form(equipment.get("id"))
+        else:
+            self.toast("Sélectionnez d'abord un équipement.", "info")
+
+    def plan_equipment_intervention(self):
+        equipment = self.selected_equipment()
+        if not equipment:
+            self.toast("Sélectionnez d'abord un équipement.", "info")
+            return
+        self.open_planning_slot_form(defaults={
+            "client_id": equipment.get("client_id", ""),
+            "equipment_id": equipment.get("id", "")})
+
+    def open_equipment_form(self, equipment_id=None, client_id=None, on_done=None):
+        equipment = self.dossier.equipment(equipment_id) if equipment_id else None
+        is_new = equipment is None
+        equipment = equipment or {
+            "id": "", "client_id": client_id or "", "name": "", "category": "",
+            "serial": "", "site": "", "contract": "", "contract_start": "",
+            "contract_end": "", "warranty_end": "", "notes": "", "active": True,
+            "history": [],
+        }
+        title = "Nouvel équipement" if is_new else f"Équipement {equipment.get('id')}"
+        win, body, footer = self._form_window(
+            title, f"{equipment.get('name', '')}  ·  {equipment.get('serial', '')}",
+            880, 780, "box")
+        wrap = ScrollFrame(body, bg=BG, pad=0)
+        wrap.pack(fill="both", expand=True)
+        form = card(wrap.body)
+        form.pack(fill="x", padx=2, pady=2)
+        clients = [f"{p.get('id')} — {p.get('name')}"
+                   for p in self.dossier.clients(True)]
+        current_client = next(
+            (label for label in clients
+             if label.startswith(str(equipment.get("client_id") or "") + " —")),
+            clients[0] if clients else "")
+        client_var = tk.StringVar(value=current_client)
+        name_var = tk.StringVar(value=str(equipment.get("name") or ""))
+        category_var = tk.StringVar(value=str(equipment.get("category") or ""))
+        serial_var = tk.StringVar(value=str(equipment.get("serial") or ""))
+        site_var = tk.StringVar(value=str(equipment.get("site") or ""))
+        contract_var = tk.StringVar(value=str(equipment.get("contract") or ""))
+        start_var = tk.StringVar(value=fr_date(equipment.get("contract_start")) or "")
+        end_var = tk.StringVar(value=fr_date(equipment.get("contract_end")) or "")
+        warranty_var = tk.StringVar(value=fr_date(equipment.get("warranty_end")) or "")
+        # Garanties du type EBP : type principal, extension, puis trois
+        # fenêtres indépendantes (pièces, main d'œuvre, déplacement).
+        guarantee_names = [""] + [str(g.get("caption") or "")
+                                  for g in self.dossier.guarantee_types()]
+        guarantee_var = tk.StringVar(value=str(equipment.get("guarantee_type") or ""))
+        extension_var = tk.StringVar(
+            value=str(equipment.get("extension_guarantee_type") or ""))
+        coverage_vars = {}
+        for coverage, _label in model.GUARANTEE_COVERAGES:
+            coverage_vars[coverage] = {
+                "start": tk.StringVar(
+                    value=fr_date(equipment.get(f"{coverage}_start")) or ""),
+                "end": tk.StringVar(
+                    value=fr_date(equipment.get(f"{coverage}_end")) or ""),
+            }
+        active_var = tk.BooleanVar(value=bool(equipment.get("active", True)))
+        fields = tk.Frame(form, bg=CARD)
+        fields.pack(fill="x", padx=12, pady=10)
+        fields.grid_columnconfigure(0, weight=1)
+        fields.grid_columnconfigure(1, weight=1)
+        self._field(fields, "Client*", client_var, 0, 0, kind="combo",
+                    values=clients, required=True, colspan=2, width=70)
+        self._field(fields, "Nom de l'équipement*", name_var, 1, 0, required=True, width=34)
+        self._field(fields, "Catégorie", category_var, 1, 1, width=24,
+                    hint="chauffage, informatique, machine…")
+        self._field(fields, "Numéro de série", serial_var, 2, 0, width=28)
+        self._field(fields, "Site / emplacement", site_var, 2, 1, width=34)
+        self._field(fields, "Contrat", contract_var, 3, 0, colspan=2, width=70,
+                    hint="contrat d'entretien, de maintenance, de location…")
+        self._field(fields, "Début du contrat", start_var, 4, 0, width=20,
+                    hint="JJ/MM/AAAA")
+        self._field(fields, "Échéance du contrat", end_var, 4, 1, width=20,
+                    hint="JJ/MM/AAAA — reprise dans les alertes")
+        ttk.Checkbutton(fields, text="Équipement actif", variable=active_var).grid(
+            row=5, column=1, sticky="w", padx=8, pady=10)
+        self._field(fields, "Type de garantie", guarantee_var, 5, 0,
+                    kind="combo", values=guarantee_names, width=28,
+                    hint="remplit les débuts de garantie vides")
+        self._field(fields, "Extension de garantie", extension_var, 6, 0,
+                    kind="combo", values=guarantee_names, width=28,
+                    hint="s'ajoute au type principal")
+        tk.Label(fields, text="Garanties (début et fin ; une fin vide laisse la "
+                              "couverture ouverte)", bg=CARD, fg=MUTED,
+                 font=_font(7)).grid(row=6, column=1, sticky="sw", padx=8, pady=4)
+        for offset, (coverage, label) in enumerate(model.GUARANTEE_COVERAGES):
+            self._field(fields, f"Garantie {label.lower()} — début",
+                        coverage_vars[coverage]["start"], 7 + offset, 0,
+                        width=20, hint="JJ/MM/AAAA")
+            self._field(fields, f"Garantie {label.lower()} — fin",
+                        coverage_vars[coverage]["end"], 7 + offset, 1,
+                        width=20, hint="JJ/MM/AAAA — vide = sans échéance")
+        coverage_summary = (self.dossier.equipment_coverage_label(equipment)
+                            if equipment.get("id")
+                            else "La garantie sera calculée après enregistrement.")
+        durations = self.dossier.equipment_guarantee_durations(equipment)
+        duration_text = " · ".join(
+            f"{label} {model.number_fr(durations[coverage], 0)} mois"
+            for coverage, label in model.GUARANTEE_COVERAGES
+            if durations.get(coverage, 0) > 0)
+        if duration_text:
+            coverage_summary += "  ·  Durées du type : " + duration_text
+        tk.Label(form, text=coverage_summary, bg=CARD,
+                 fg=(GREEN if equipment.get("id")
+                     and self.dossier.equipment_coverage(equipment)["guaranteed"]
+                     else MUTED),
+                 font=_font(9, True), wraplength=780, justify="left").pack(
+                     anchor="w", padx=14, pady=(0, 6))
+        notes = tk.Frame(form, bg=CARD)
+        notes.pack(fill="x", padx=12, pady=(0, 8))
+        tk.Label(notes, text="Notes techniques", bg=CARD, fg=TEXT,
+                 font=_font(8, True)).pack(anchor="w")
+        notes_text = tk.Text(notes, height=3, bg=WHITE, fg=TEXT, relief="flat",
+                             highlightbackground=BORDER, highlightthickness=1,
+                             font=_font(9), wrap="word", padx=8, pady=5)
+        notes_text.pack(fill="x", pady=(2, 0))
+        notes_text.insert("1.0", str(equipment.get("notes") or ""))
+        history_box = card(wrap.body)
+        history_box.pack(fill="both", expand=True, padx=2, pady=(8, 2))
+        tk.Label(history_box, text="Historique des interventions", bg=CARD,
+                 fg=TEXT, font=_font(10, True)).pack(anchor="w", padx=12, pady=(8, 2))
+        history = ttk.Treeview(history_box, columns=("date", "number", "status", "items"),
+                               show="headings", height=7)
+        for key, label, width in (("date", "Date", 100), ("number", "Réf.", 120),
+                                  ("status", "Statut", 100), ("items", "Intervention", 380)):
+            history.heading(key, text=label)
+            history.column(key, width=width, anchor="w")
+        history.pack(fill="both", expand=True, padx=12, pady=(0, 10))
+        if equipment.get("id"):
+            for entry in self.dossier.equipment_interventions(equipment.get("id")):
+                history.insert("", "end", values=(fr_date(entry.get("date")),
+                                                  entry.get("number", ""),
+                                                  entry.get("status", ""),
+                                                  entry.get("items", "")))
+        else:
+            tk.Label(history_box, text="L'historique apparaîtra après le premier rendez-vous.",
+                     bg=CARD, fg=MUTED, font=_font(8)).pack(anchor="w", padx=12, pady=(0, 8))
+
+        def save(action="stay"):
+            def iso(var):
+                value = model.parse_date(var.get())
+                return value.isoformat() if value else ""
+
+            cid = (client_var.get().split(" — ")[0].strip()
+                   if " — " in client_var.get() else "")
+            payload = {
+                "client_id": cid, "name": name_var.get().strip(),
+                "category": category_var.get().strip(),
+                "serial": serial_var.get().strip(),
+                "site": site_var.get().strip(),
+                "contract": contract_var.get().strip(),
+                "contract_start": iso(start_var),
+                "contract_end": iso(end_var),
+                "warranty_end": iso(warranty_var),
+                "guarantee_type": guarantee_var.get().strip(),
+                "extension_guarantee_type": extension_var.get().strip(),
+                "notes": notes_text.get("1.0", "end-1c").strip(),
+                "active": bool(active_var.get()),
+            }
+            for coverage, _label in model.GUARANTEE_COVERAGES:
+                payload[f"{coverage}_start"] = iso(coverage_vars[coverage]["start"])
+                payload[f"{coverage}_end"] = iso(coverage_vars[coverage]["end"])
+            ok, message, _eid = self.dossier.save_equipment(payload, equipment_id)
+            if not ok:
+                messagebox.showerror("Équipement", message, parent=win)
+                return False
+            message += "  " + self.dossier.equipment_coverage_label(_eid)
+            self.toast(message)
+            if on_done:
+                try:
+                    on_done(_eid)
+                except Exception:
+                    pass
+            if action in ("close", "new"):
+                win.destroy()
+            if self.screen == "equipments":
+                self._render_content()
+            if action == "new":
+                self.root.after(40, lambda: self.open_equipment_form(client_id=cid))
+            return True
+
+        def remove():
+            if not equipment.get("id"):
+                return
+            if not messagebox.askyesno(
+                    "Supprimer l'équipement",
+                    "Supprimer cette fiche ? Si des interventions existent, "
+                    "elle sera seulement désactivée.", parent=win):
+                return
+            ok, message = self.dossier.delete_equipment(equipment["id"])
+            self.toast(message)
+            if ok:
+                win.destroy()
+                self.refresh()
+
+        def plan():
+            win.destroy()
+            self.open_planning_slot_form(defaults={
+                "client_id": equipment.get("client_id", ""),
+                "equipment_id": equipment.get("id", "")})
+
+        if equipment.get("id"):
+            ttk.Button(footer, text="Planifier une intervention", style="Ghost.TButton",
+                       command=plan).pack(side="left", padx=(0, 6))
+        self._save_options_footer(
+            footer, save=lambda: save("stay"), close=lambda: save("close"),
+            new=lambda: save("new"),
+            on_delete=remove if equipment.get("id") else None)
+        return win
+
+    # ------------------------------------------------------------------
+    # reprise comptable (balance d'ouverture et échéances antérieures)
+    # ------------------------------------------------------------------
+    def build_opening(self):
+        outer = tk.Frame(self.content, bg=BG)
+        outer.pack(fill="both", expand=True)
+        inner = tk.Frame(outer, bg=BG)
+        inner.pack(fill="both", expand=True, padx=18, pady=(10, 10))
+        head = tk.Frame(inner, bg=BG)
+        head.pack(fill="x")
+        left = tk.Frame(head, bg=BG)
+        left.pack(side="left")
+        tk.Label(left, text="Reprise comptable", bg=BG, fg=TEXT,
+                 font=_font(17, True)).pack(anchor="w")
+        tk.Label(left, text=("Reprenez la balance d'ouverture et les échéances de "
+                             "l'année précédente, puis lettrez-les sans recréer "
+                             "les factures."),
+                 bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w", pady=(2, 0))
+        right = tk.Frame(head, bg=BG)
+        right.pack(side="right", pady=3)
+        ttk.Button(right, text="Importer", style="Accent.TButton",
+                   command=self.import_opening_file).pack(side="left", padx=(0, 6))
+        ttk.Button(right, text="Modèle CSV", style="Ghost.TButton",
+                   command=lambda: self.download_opening_template(False)).pack(
+                       side="left", padx=(0, 4))
+        ttk.Button(right, text="Modèle Excel", style="Ghost.TButton",
+                   command=lambda: self.download_opening_template(True)).pack(side="left")
+        totals = self.dossier.opening_balance_totals()
+        kpis = tk.Frame(inner, bg=BG)
+        kpis.pack(fill="x", pady=(8, 7))
+        for index in range(4):
+            kpis.grid_columnconfigure(index, weight=1, uniform="opening-kpi")
+        for index, (label, value, sub, color) in enumerate([
+                ("Balance", money(totals["debit"]), "débits repris", BLUE),
+                ("Contrepartie", money(totals["credit"]), "crédits repris", PURPLE),
+                ("Échéances", str(totals["commitments"]),
+                 f"{totals['open']} non lettrée(s)", ORANGE if totals["open"] else GREEN),
+                ("Écart balance", money(totals["balance"]),
+                 "débit − crédit", RED if abs(totals["balance"]) > 0.01 else GREEN)]):
+            box = card(kpis)
+            box.grid(row=0, column=index, sticky="nsew",
+                     padx=(0 if index == 0 else 5, 0 if index == 3 else 5))
+            body = tk.Frame(box, bg=CARD)
+            body.pack(fill="both", expand=True, padx=12, pady=8)
+            tk.Label(body, text=label, bg=CARD, fg=MUTED, font=_font(8, True)).pack(anchor="w")
+            tk.Label(body, text=value, bg=CARD, fg=color,
+                     font=_font(15, True)).pack(anchor="w")
+            tk.Label(body, text=sub, bg=CARD, fg=MUTED, font=_font(7)).pack(anchor="w")
+        notebook = ttk.Notebook(inner)
+        notebook.pack(fill="both", expand=True)
+        # -- échéances reprises -------------------------------------------
+        tab = tk.Frame(notebook, bg=CARD)
+        notebook.add(tab, text="Échéances de l'année précédente")
+        bar = tk.Frame(tab, bg=CARD)
+        bar.pack(fill="x", padx=10, pady=(8, 4))
+        tk.Label(bar, text="Sélectionnez plusieurs échéances d'un même tiers, puis "
+                           "« Lettrer la sélection ».",
+                 bg=CARD, fg=MUTED, font=_font(8)).pack(side="left")
+        ttk.Button(bar, text="Lettrer", style="Accent.TButton",
+                   command=self.letter_selected_opening).pack(side="right")
+        ttk.Button(bar, text="Délettrer", style="Ghost.TButton",
+                   command=self.unletter_selected_opening).pack(
+                       side="right", padx=(0, 4))
+        ttk.Button(bar, text="Importer", style="Ghost.TButton",
+                   command=lambda: self.import_opening_kind("opening_commitments")).pack(
+                       side="right", padx=(0, 4))
+        cols = [("kind", "Nature", 80, "w"), ("partner", "Tiers", 200, "w"),
+                ("number", "Pièce", 120, "w"), ("date", "Date", 90, "w"),
+                ("due", "Échéance", 90, "w"), ("amount", "Montant", 100, "e"),
+                ("remaining", "Restant dû", 100, "e"),
+                ("letter", "Lettrage", 130, "w")]
+        frame, tree = self._make_table(tab, cols, height=12)
+        frame.pack(fill="both", expand=True, padx=10, pady=(2, 6))
+        self.opening_tree = tree
+        self.opening_rows = {}
+        for row in self.dossier.opening_commitment_rows():
+            partner = self.dossier.partner(row.get("partner_id")) or {}
+            iid = tree.insert("", "end", values=(
+                "Client" if row.get("kind") == "customer" else "Fournisseur",
+                partner.get("name") or row.get("partner_name") or row.get("partner_id", ""),
+                row.get("number", ""), fr_date(row.get("date")),
+                fr_date(row.get("due_date")), money(row.get("amount")),
+                money(row.get("remaining")),
+                row.get("letter_ref") or "Non lettré"),
+                tags=("ok" if row.get("lettered") else "",))
+            self.opening_rows[iid] = row
+        # -- balance ------------------------------------------------------
+        tab2 = tk.Frame(notebook, bg=CARD)
+        notebook.add(tab2, text="Balance d'ouverture")
+        bar2 = tk.Frame(tab2, bg=CARD)
+        bar2.pack(fill="x", padx=10, pady=(8, 4))
+        tk.Label(bar2, text="La balance d'ouverture ne crée aucune facture. "
+                            "Elle sert de contrôle et d'appui au lettrage.",
+                 bg=CARD, fg=MUTED, font=_font(8)).pack(side="left")
+        ttk.Button(bar2, text="Importer", style="Ghost.TButton",
+                   command=lambda: self.import_opening_kind("opening_balance")).pack(
+                       side="right")
+        cols2 = [("account", "Compte", 100, "w"), ("label", "Libellé", 320, "w"),
+                 ("debit", "Débit", 110, "e"), ("credit", "Crédit", 110, "e"),
+                 ("partner", "Tiers", 150, "w"), ("analytic", "Analytique", 130, "w")]
+        frame2, tree2 = self._make_table(tab2, cols2, height=13)
+        frame2.pack(fill="both", expand=True, padx=10, pady=(2, 6))
+        self.opening_balance_tree = tree2
+        for row in self.dossier.opening_balance_rows():
+            tree2.insert("", "end", values=(
+                row.get("account", ""), row.get("label", ""),
+                money(row.get("debit")), money(row.get("credit")),
+                row.get("partner_id", ""), row.get("analytic", "")))
+        note = tk.Frame(inner, bg=BG)
+        note.pack(fill="x", pady=(5, 0))
+        tk.Label(note, text=("Le lettrage de reprise ne touche ni au chiffre d'affaires, "
+                             "ni au stock, ni aux règlements : il rapproche seulement "
+                             "les échéances reprises."),
+                 bg=BG, fg=MUTED, font=_font(7)).pack(anchor="w")
+
+    def import_opening_file(self):
+        win = tk.Toplevel(self.root)
+        win.title("Importer une reprise comptable")
+        win.configure(bg=BG)
+        win.transient(self.root)
+        self._center(win, 560, 300)
+        tk.Label(win, text="Que souhaitez-vous reprendre ?", bg=BG, fg=TEXT,
+                 font=_font(13, True)).pack(anchor="w", padx=18, pady=(16, 4))
+        tk.Label(win, text=("Choisissez la balance d'ouverture ou les échéances "
+                             "de l'année précédente. Chaque import possède son "
+                             "modèle CSV / Excel."),
+                 bg=BG, fg=MUTED, font=_font(8), justify="left",
+                 wraplength=500).pack(anchor="w", padx=18)
+        for label, kind in (("Balance d'ouverture", "opening_balance"),
+                            ("Échéances de l'année précédente", "opening_commitments")):
+            row = card(win)
+            row.pack(fill="x", padx=18, pady=6)
+            inner = tk.Frame(row, bg=CARD)
+            inner.pack(fill="x", padx=10, pady=8)
+            tk.Label(inner, text=label, bg=CARD, fg=TEXT,
+                     font=_font(9, True)).pack(side="left")
+            ttk.Button(inner, text="Modèle", style="Ghost.TButton",
+                       command=lambda k=kind: self.download_opening_template(
+                           False, k)).pack(side="right", padx=(4, 0))
+            ttk.Button(inner, text="Choisir un fichier", style="Accent.TButton",
+                       command=lambda k=kind, w=win: (w.destroy(),
+                                                      self.import_opening_kind(k))).pack(
+                                                          side="right")
+        ttk.Button(win, text="Fermer", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", padx=18, pady=10)
+
+    def import_opening_kind(self, kind):
+        import data_exchange as dx
+        path = filedialog.askopenfilename(
+            parent=self.root, title="Importer une reprise comptable",
+            filetypes=[("CSV ou Excel", "*.csv *.xlsx *.xlsm"),
+                       ("Tous les fichiers", "*.*")])
+        if not path:
+            return
+        try:
+            parsed = dx.read_file(path, kind)
+            preview = dx.preview(self.dossier, kind, parsed["records"])
+            self._show_data_import_preview(kind, parsed, preview)
+        except Exception as exc:
+            messagebox.showerror("Reprise comptable", str(exc), parent=self.root)
+
+    def download_opening_template(self, excel=False, kind=None):
+        import data_exchange as dx
+        if not kind:
+            win = tk.Toplevel(self.root)
+            win.title("Modèle de reprise")
+            win.configure(bg=BG)
+            win.transient(self.root)
+            self._center(win, 480, 250)
+            tk.Label(win, text="Quel modèle ?", bg=BG, fg=TEXT,
+                     font=_font(13, True)).pack(anchor="w", padx=18, pady=(16, 6))
+            for label, value in (("Balance d'ouverture", "opening_balance"),
+                                 ("Échéances de l'année précédente",
+                                  "opening_commitments")):
+                ttk.Button(win, text=label, style="Ghost.TButton",
+                           command=lambda v=value, w=win: (w.destroy(),
+                                                           self.download_opening_template(
+                                                               excel, v))).pack(
+                                                                   fill="x", padx=18, pady=5)
+            ttk.Button(win, text="Annuler", style="Ghost.TButton",
+                       command=win.destroy).pack(side="right", padx=18, pady=8)
+            return
+        suffix = ".xlsx" if excel else ".csv"
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Enregistrer le modèle",
+            defaultextension=suffix, initialfile=f"modele_{kind}{suffix}",
+            filetypes=[("Classeur Excel", "*.xlsx")] if excel
+            else [("Fichier CSV", "*.csv")])
+        if not path:
+            return
+        try:
+            dx.write_template(path, kind)
+            self.toast(f"Modèle enregistré : {os.path.basename(path)}.")
+        except Exception as exc:
+            messagebox.showerror("Modèle", str(exc), parent=self.root)
+
+    def _selected_opening_rows(self):
+        tree = getattr(self, "opening_tree", None)
+        if tree is None:
+            return []
+        return [self.opening_rows[iid] for iid in tree.selection()
+                if iid in getattr(self, "opening_rows", {})]
+
+    def letter_selected_opening(self):
+        rows = self._selected_opening_rows()
+        if len(rows) < 2:
+            self.toast("Sélectionnez au moins deux échéances à lettrer.", "info")
+            return
+        ok, message = self.dossier.letter_opening_entries(
+            [row.get("id") for row in rows])
+        self.toast(message, "ok" if ok else "error")
+        if ok:
+            self._render_content()
+
+    def unletter_selected_opening(self):
+        rows = [row for row in self._selected_opening_rows() if row.get("lettered")]
+        if not rows:
+            self.toast("Aucune échéance lettrée dans la sélection.", "info")
+            return
+        ok, message = self.dossier.unletter_opening_entries(
+            [row.get("id") for row in rows])
+        self.toast(message, "ok" if ok else "error")
+        if ok:
+            self._render_content()
+
+    def export_opening(self):
+        import data_exchange as dx
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Exporter la reprise comptable",
+            defaultextension=".xlsx",
+            initialfile=f"reprise_comptable_{today().isoformat()}.xlsx",
+            filetypes=[("Classeur Excel", "*.xlsx"), ("Fichier CSV", "*.csv")])
+        if not path:
+            return
+        try:
+            if path.lower().endswith(".csv"):
+                _path, count = dx.write_export(
+                    path, self.dossier, "opening_commitments")
+            else:
+                headers, rows, _sheet = dx.export_table(
+                    self.dossier, "opening_commitments")
+                balance_headers, balance_rows, _b = dx.export_table(
+                    self.dossier, "opening_balance")
+                import xlsx
+                xlsx.write_workbook(path, [
+                    {"name": "Échéances reprises", "headers": headers, "rows": rows},
+                    {"name": "Balance ouverture", "headers": balance_headers,
+                     "rows": balance_rows},
+                ], title="Reprise comptable")
+                count = len(rows)
+            self.toast(f"Reprise exportée : {count} échéance(s).")
+        except Exception as exc:
+            messagebox.showerror("Export", str(exc), parent=self.root)
+
     def build_planning(self):
         outer = tk.Frame(self.content, bg=BG)
         outer.pack(fill="both", expand=True)
@@ -6271,6 +6984,79 @@ class GestionPlusApp:
                  bg=BG, fg=MUTED, font=_font(8)).pack(anchor="w", pady=(2, 0))
         right = tk.Frame(head, bg=BG)
         right.pack(side="right", pady=3)
+        # Menu unique « Options » : sur un petit écran, tous les filtres et
+        # toutes les actions restent accessibles même quand la barre latérale
+        # est repliée et que les boutons de droite ne tiennent plus.
+        options_button = ttk.Menubutton(right, text="Options ▾", style="Ghost.TButton")
+        options_menu = tk.Menu(options_button, tearoff=0, bg=CARD, fg=TEXT,
+                               activebackground=ORANGE_SOFT,
+                               activeforeground=ORANGE_DARK, font=_font(9))
+        options_menu.add_command(label="Nouveau créneau…",
+                                 command=self.open_planning_slot_form)
+        options_menu.add_command(label="Réserver plusieurs créneaux…",
+                                 command=self.open_planning_bulk_form)
+        options_menu.add_command(label="Facturer les sessions…",
+                                 command=self.open_planning_billing_dialog)
+        options_menu.add_separator()
+        options_menu.add_command(label="Aujourd'hui", command=self.planning_this_week)
+        options_menu.add_command(label="Importer un agenda…",
+                                 command=self.import_planning_ics)
+        options_menu.add_command(label="Synchroniser l'agenda…",
+                                 command=self.open_calendar_sync_dialog)
+        options_menu.add_command(label="Exporter la planification…",
+                                 command=self.export_planning)
+        options_menu.add_separator()
+        filters_menu = tk.Menu(options_menu, tearoff=0, bg=CARD, fg=TEXT,
+                               activebackground=ORANGE_SOFT,
+                               activeforeground=ORANGE_DARK, font=_font(9))
+        clients_menu = tk.Menu(filters_menu, tearoff=0, bg=CARD, fg=TEXT,
+                               activebackground=ORANGE_SOFT,
+                               activeforeground=ORANGE_DARK, font=_font(9))
+        clients_menu.add_command(
+            label="Tous", command=lambda: self._planning_filter("client_id", ""))
+        for partner in self._planning_clients():
+            clients_menu.add_command(
+                label=f"{partner.get('id')} — {partner.get('name')}",
+                command=lambda pid=partner.get("id"): self._planning_filter("client_id", pid))
+        filters_menu.add_cascade(label="Client", menu=clients_menu)
+        items_menu = tk.Menu(filters_menu, tearoff=0, bg=CARD, fg=TEXT,
+                             activebackground=ORANGE_SOFT,
+                             activeforeground=ORANGE_DARK, font=_font(9))
+        items_menu.add_command(
+            label="Tous", command=lambda: self._planning_filter("item_id", ""))
+        for item in self._planning_items():
+            items_menu.add_command(
+                label=f"{item.get('id')} — {item.get('caption')}",
+                command=lambda iid=item.get("id"): self._planning_filter("item_id", iid))
+        filters_menu.add_cascade(label="Produit / article", menu=items_menu)
+        colleagues_menu = tk.Menu(filters_menu, tearoff=0, bg=CARD, fg=TEXT,
+                                  activebackground=ORANGE_SOFT,
+                                  activeforeground=ORANGE_DARK, font=_font(9))
+        colleagues_menu.add_command(
+            label="Tous", command=lambda: self._planning_filter("colleague", ""))
+        for name in self._planning_colleagues():
+            colleagues_menu.add_command(
+                label=name, command=lambda n=name: self._planning_filter("colleague", n))
+        filters_menu.add_cascade(label="Intervenant", menu=colleagues_menu)
+        statuses_menu = tk.Menu(filters_menu, tearoff=0, bg=CARD, fg=TEXT,
+                                activebackground=ORANGE_SOFT,
+                                activeforeground=ORANGE_DARK, font=_font(9))
+        statuses_menu.add_command(
+            label="Tous", command=lambda: self._planning_filter("status", ""))
+        for status in model.PLANNING_STATUSES:
+            statuses_menu.add_command(
+                label=status, command=lambda s=status: self._planning_filter("status", s))
+        filters_menu.add_cascade(label="Statut", menu=statuses_menu)
+        filters_menu.add_separator()
+        filters_menu.add_command(label="Réinitialiser les filtres",
+                                 command=self.reset_planning_filters)
+        options_menu.add_cascade(label="Filtres et options", menu=filters_menu)
+        options_menu.add_separator()
+        options_menu.add_command(label="Gérer les intervenants…",
+                                 command=lambda: self.open_screen("colleagues"))
+        options_button["menu"] = options_menu
+        options_button.pack(side="right", padx=(6, 0))
+        self._planning_options_button = options_button
         ttk.Button(right, text="Intervenants", style="Ghost.TButton",
                    command=lambda: self.open_screen("colleagues")).pack(side="left", padx=(0, 8))
         ttk.Button(right, text="Réserver plusieurs créneaux", style="Accent.TButton",
@@ -6306,7 +7092,8 @@ class GestionPlusApp:
             ("CA prévisionnel HT", money(k["expected"]),
              f"{k['items']} produit(s) réservé(s)", "euro", GREEN),
             ("Sessions confirmées", str(k["confirmed"]),
-             f"{k['reserved']} réservé(s) · {k['done']} réalisé(s)", "check", PURPLE),
+             f"{k.get('to_confirm', 0)} à confirmer · {k['reserved']} réservé(s) · "
+             f"{k['done']} réalisé(s)", "check", PURPLE),
             ("À facturer", str(k["pending"]),
              f"{money(k['pending_amount'])} · sessions passées", "download", ORANGE),
         ]
@@ -6392,9 +7179,9 @@ class GestionPlusApp:
             self._build_planning_list(inner)
         foot = tk.Frame(inner, bg=BG)
         foot.pack(fill="x", pady=(6, 0))
-        for text, color in (("Confirmé", BLUE), ("Réservé", ORANGE),
-                            ("Réalisé", GREEN), ("Annulé", MUTED),
-                            ("Conflit", RED)):
+        for text, color in (("À confirmer", AMBER), ("Confirmé", BLUE),
+                            ("Réservé", ORANGE), ("Réalisé", GREEN),
+                            ("Annulé", MUTED), ("Conflit", RED)):
             dot = tk.Label(foot, text="●", bg=BG, fg=color, font=_font(8))
             dot.pack(side="left", padx=(0, 2))
             tk.Label(foot, text=text, bg=BG, fg=MUTED, font=_font(7)).pack(
@@ -6967,8 +7754,8 @@ class GestionPlusApp:
                 if y1 - y0 < 15:
                     y1 = y0 + 15
                 status = slot.get("status", "Réservé")
-                color = {"Confirmé": BLUE, "Réservé": ORANGE, "Réalisé": GREEN,
-                         "Annulé": MUTED}.get(status, BLUE)
+                color = {"À confirmer": AMBER, "Confirmé": BLUE, "Réservé": ORANGE,
+                         "Réalisé": GREEN, "Annulé": MUTED}.get(status, BLUE)
                 conflicts = self.dossier.planning_conflicts(slot, ignore_id=slot.get("id"))
                 conflict = bool(slot.get("conflict")) or bool(conflicts)
                 indicator = int(slot.get("conflict_indicator") or 0)
@@ -7707,6 +8494,10 @@ class GestionPlusApp:
                     continue
                 payload = dict(slot)
                 payload.update(changes)
+                if "colleague" in changes:
+                    payload["colleagues"] = ([changes["colleague"]]
+                                             if str(changes["colleague"] or "").strip()
+                                             else [])
                 if ("item_id" in changes
                         and changes["item_id"] != str(slot.get("item_id") or "")
                         and new_item):
@@ -7765,12 +8556,28 @@ class GestionPlusApp:
                 "end": (defaults or {}).get("end", "12:00"),
                 "client_id": (defaults or {}).get("client_id", ""),
                 "item_id": (defaults or {}).get("item_id", ""),
+                "equipment_id": (defaults or {}).get("equipment_id", ""),
                 "colleague": (defaults or {}).get("colleague")
                 or (known_colleagues[0] if known_colleagues else ""),
                 "status": "Réservé", "event_type": "Formation", "mode": "Présentiel",
                 "location": "", "notes": "", "quantity": 3.0, "unit_price": 0.0,
                 "to_invoice": True, "invoice_id": "", "invoice_number": "",
             }
+        # Affectations multiples : la liste est éditée dans un panneau dédié,
+        # sans alourdir la fiche principale. Les champs historiques restent le
+        # premier intervenant et le premier article.
+        assignments = {
+            "edited": False,
+            "colleagues": self.dossier.planning_colleagues_for(slot),
+            "items": self.dossier.planning_items_for(slot),
+            "equipment_id": str(slot.get("equipment_id") or ""),
+            "vat_rate": round(parse_number(slot.get("vat_rate", 20)), 2),
+            "travel_billable": bool(slot.get("travel_billable", False)),
+            "travel_blocked": bool(slot.get("travel_blocked", True)),
+            "travel_amount": round(parse_number(slot.get("travel_amount")), 2),
+            "travel_note": str(slot.get("travel_note") or ""),
+            "client_id": str(slot.get("client_id") or ""),
+        }
         title = "Nouveau créneau de planification" if is_new else (
             f"Créneau {slot.get('number') or ''}")
         subtitle = ("Réserver un client et un produit, puis préparer sa facturation."
@@ -7942,10 +8749,83 @@ class GestionPlusApp:
         mode_field = self._field(tab, "Mode", mode_var, 4, 1, kind="combo",
                                  values=self.dossier.choice_values(
                                      "planning_modes", mode_var.get()))
-        self._field(tab, "Lieu / lien de connexion", location_var, 5, 0, colspan=2,
+        # Équipement du client concerné (facultatif). Le client peut changer :
+        # la liste des équipements suit la sélection.
+        equipment_var = tk.StringVar(value="Aucun")
+        equipment_combo = ttk.Combobox(tab, textvariable=equipment_var,
+                                       state="readonly", font=_font(9))
+        equipment_combo.grid(row=5, column=0, columnspan=1, sticky="ew", padx=8, pady=4)
+        tk.Label(tab, text="Équipement du client (facultatif)", bg=CARD, fg=MUTED,
+                 font=_font(7)).grid(row=5, column=1, sticky="w", padx=10)
+
+        def equipment_label(row):
+            return f"{row.get('id')} — {row.get('name', '')}" + (
+                f" · {row.get('serial')}" if row.get("serial") else "")
+
+        def refresh_equipment_choices(*_):
+            cid = (client_var.get().split(" — ")[0].strip()
+                   if " — " in client_var.get() else "")
+            choices = ["Aucun"] + [equipment_label(row) for row in
+                                   self.dossier.client_equipments(cid, True) if cid]
+            equipment_combo.configure(values=choices)
+            wanted = assignments.get("equipment_id", "")
+            chosen = next((label for label in choices
+                           if label.startswith(str(wanted) + " —")), "Aucun")
+            equipment_var.set(chosen)
+
+        refresh_equipment_choices()
+        client_var.trace_add("write", refresh_equipment_choices)
+        # Affectations multiples : intervenants, articles et TVA de facture.
+        assignment_summary = tk.StringVar(value="")
+        assignment_box = tk.Frame(tab, bg=CARD_ALT, highlightbackground=BORDER,
+                                  highlightthickness=1)
+        assignment_box.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8,
+                            pady=(2, 2))
+        assign_top = tk.Frame(assignment_box, bg=CARD_ALT)
+        assign_top.pack(fill="x", padx=8, pady=(6, 2))
+        tk.Label(assign_top, text="Intervenants et articles du rendez-vous",
+                 bg=CARD_ALT, fg=TEXT, font=_font(8, True)).pack(side="left")
+        ttk.Button(assign_top, text="Affecter plusieurs…", style="Ghost.TButton",
+                   command=lambda: open_assignments()).pack(side="right")
+        tk.Label(assignment_box, textvariable=assignment_summary, bg=CARD_ALT,
+                 fg=MUTED, font=_font(7), anchor="w", justify="left",
+                 wraplength=780).pack(fill="x", padx=8, pady=(0, 6))
+
+        def refresh_assignment_summary(*_):
+            names = assignments.get("colleagues") or []
+            rows = assignments.get("items") or []
+            parts = []
+            if names:
+                parts.append("Intervenants : " + ", ".join(names))
+            if rows:
+                parts.append("Articles : " + " · ".join(
+                    f"{row.get('item_id')} × {number_fr(row.get('quantity'), 2)}" for row in rows))
+            parts.append(f"TVA facture : {number_fr(assignments.get('vat_rate', 20), 1)} %")
+            if assignments.get("travel_blocked"):
+                parts.append("Trajet non facturable bloqué")
+            elif assignments.get("travel_billable"):
+                parts.append("Trajet facturable " + money(assignments.get("travel_amount")))
+            assignment_summary.set("  ·  ".join(parts))
+
+        def open_assignments():
+            assignments["client_id"] = (client_var.get().split(" — ")[0].strip()
+                                        if " — " in client_var.get() else "")
+            assignments["equipment_id"] = (equipment_var.get().split(" — ")[0].strip()
+                                           if equipment_var.get() != "Aucun"
+                                           and " — " in equipment_var.get() else "")
+            win_assign = self.open_planning_assignments_dialog(
+                assignments, parent=win,
+                on_done=lambda: (refresh_assignment_summary(),
+                                 refresh_equipment_choices(),
+                                 update_summary()))
+            return win_assign
+
+        refresh_assignment_summary()
+        self._planning_assignment_dialog = open_assignments
+        self._field(tab, "Lieu / lien de connexion", location_var, 7, 0, colspan=2,
                     width=64)
         notes_box = tk.Frame(tab, bg=CARD)
-        notes_box.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 2))
+        notes_box.grid(row=8, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 2))
         tk.Label(notes_box, text="Notes de préparation", bg=CARD, fg=TEXT,
                  font=_font(8, True)).pack(anchor="w")
         notes_text = tk.Text(notes_box, height=3, bg=WHITE, fg=TEXT, relief="flat",
@@ -7955,14 +8835,13 @@ class GestionPlusApp:
         notes_text.insert("1.0", slot.get("notes", ""))
         summary = tk.Label(tab, text="", bg=CARD_ALT, fg=TEXT, font=_font(9, True),
                            anchor="w", padx=10, pady=8)
-        summary.grid(row=7, column=0, columnspan=2, sticky="ew", padx=8, pady=(6, 4))
-        hint = tk.Label(tab, text=("Agenda de 08:00 à 20:00. Le créneau est refusé "
-                                   "s'il chevauche un autre créneau du même client "
-                                   "ou du même intervenant ; un conflit peut être "
-                                   "forcé après confirmation."),
+        summary.grid(row=9, column=0, columnspan=2, sticky="ew", padx=8, pady=(6, 4))
+        hint = tk.Label(tab, text=("Agenda de 08:00 à 20:00. « À confirmer » et "
+                                   "« Réservé » bloquent tous deux l'agenda ; un "
+                                   "conflit peut être forcé après confirmation."),
                         bg=CARD, fg=MUTED, font=_font(7), wraplength=780,
                         justify="left", anchor="w")
-        hint.grid(row=8, column=0, columnspan=2, sticky="w", padx=10)
+        hint.grid(row=10, column=0, columnspan=2, sticky="w", padx=10)
         # onglet 2 : facturation
         tab2 = self._form_tab(notebook, "Facturation & suivi")
         tab2.grid_columnconfigure(0, weight=1)
@@ -8024,12 +8903,76 @@ class GestionPlusApp:
             self._field(tab2, "Répéter chaque semaine", repeat_var, 5, 1, kind="combo",
                         values=["1", "2", "3", "4", "6", "8", "12"],
                         hint="nombre de semaines")
+        # TVA reprise sur la facture et frais de trajet. Un trajet non
+        # facturable est bloqué : son montant est ignoré et ne peut pas
+        # apparaître sur la facture.
+        vat_var = tk.StringVar(value=number_fr(assignments.get("vat_rate", 20), 1) + " %")
+        travel_box = tk.Frame(tab2, bg=CARD_ALT, highlightbackground=BORDER,
+                              highlightthickness=1)
+        travel_box.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 4))
+        travel_head = tk.Frame(travel_box, bg=CARD_ALT)
+        travel_head.pack(fill="x", padx=10, pady=(6, 2))
+        tk.Label(travel_head, text="Facture, TVA et déplacement", bg=CARD_ALT,
+                 fg=TEXT, font=_font(9, True)).pack(side="left")
+        vat_combo = ttk.Combobox(travel_head, textvariable=vat_var, state="readonly",
+                                 width=9, font=_font(9),
+                                 values=[number_fr(rate, 1) + " %"
+                                         for rate in self.dossier.vat_rates()])
+        vat_combo.pack(side="right")
+        tk.Label(travel_head, text="TVA reprise en facture", bg=CARD_ALT, fg=MUTED,
+                 font=_font(8)).pack(side="right", padx=6)
+        travel_row = tk.Frame(travel_box, bg=CARD_ALT)
+        travel_row.pack(fill="x", padx=10, pady=(0, 4))
+        travel_billable_var = tk.BooleanVar(value=bool(assignments.get("travel_billable")))
+        travel_blocked_var = tk.BooleanVar(value=bool(assignments.get("travel_blocked", True)))
+        travel_amount_var = tk.StringVar(
+            value=number_fr(assignments.get("travel_amount", 0), 2))
+        travel_note_var = tk.StringVar(value=str(assignments.get("travel_note") or ""))
+        billable_check = ttk.Checkbutton(
+            travel_row, text="Trajet facturable", variable=travel_billable_var)
+        billable_check.pack(side="left")
+        blocked_check = ttk.Checkbutton(
+            travel_row, text="Bloquer le trajet (non facturable)",
+            variable=travel_blocked_var, command=lambda: sync_travel())
+        blocked_check.pack(side="left", padx=(12, 0))
+        tk.Label(travel_row, text="Montant HT", bg=CARD_ALT, fg=MUTED,
+                 font=_font(8)).pack(side="left", padx=(14, 3))
+        travel_entry = tk.Entry(travel_row, textvariable=travel_amount_var, width=10,
+                                bg=WHITE, fg=TEXT, relief="flat",
+                                highlightbackground=BORDER, highlightthickness=1,
+                                justify="right", font=_font(9))
+        travel_entry.pack(side="left")
+        travel_hint = tk.Label(travel_box, text="", bg=CARD_ALT, fg=MUTED,
+                               font=_font(7), anchor="w", justify="left",
+                               wraplength=780)
+        travel_hint.pack(fill="x", padx=10, pady=(0, 6))
+
+        def sync_travel(*_):
+            if travel_blocked_var.get():
+                travel_billable_var.set(False)
+                travel_entry.configure(state="disabled")
+                travel_hint.configure(
+                    text="Trajet bloqué : non facturable, il ne sera jamais ajouté "
+                         "à une ligne de facture.", fg=ORANGE_DARK)
+            elif travel_billable_var.get():
+                travel_entry.configure(state="normal")
+                travel_hint.configure(
+                    text="Trajet facturable : ajouté en ligne « Frais de déplacement » "
+                         "avec le taux de TVA choisi.", fg=GREEN)
+            else:
+                travel_entry.configure(state="normal")
+                travel_hint.configure(
+                    text="Trajet non facturé : aucun montant ne sera repris.", fg=MUTED)
+
+        travel_billable_var.trace_add("write", lambda *_: sync_travel())
+        travel_blocked_var.trace_add("write", lambda *_: sync_travel())
+        sync_travel()
         ttk.Checkbutton(tab2, text="Inclure ce créneau dans la facturation des sessions",
                         variable=to_invoice_var).grid(
-                            row=6, column=0, columnspan=2, sticky="w", padx=16, pady=5)
+                            row=7, column=0, columnspan=2, sticky="w", padx=16, pady=5)
         invoice_box = tk.Frame(tab2, bg=CARD_ALT, highlightbackground=BORDER,
                                highlightthickness=1)
-        invoice_box.grid(row=7, column=0, columnspan=2, sticky="ew", padx=8, pady=(6, 4))
+        invoice_box.grid(row=8, column=0, columnspan=2, sticky="ew", padx=8, pady=(6, 4))
         invoice_label = tk.Label(
             invoice_box, bg=CARD_ALT, fg=(GREEN if slot.get("invoice_id") else MUTED),
             font=_font(8, True), anchor="w", justify="left", wraplength=780,
@@ -8042,14 +8985,14 @@ class GestionPlusApp:
         history = tk.Text(tab2, height=5, bg=WHITE, fg=MUTED, relief="flat",
                           highlightbackground=BORDER, highlightthickness=1,
                           font=_font(8), wrap="word", padx=6, pady=5)
-        history.grid(row=8, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 2))
+        history.grid(row=9, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 2))
         history.insert("1.0", "\n".join(
             f"{fr_date(h.get('date'))} · {h.get('action', '')} · {h.get('detail', '')}"
             for h in slot.get("history", [])) or "Aucun évènement.")
         history.configure(state="disabled")
         alarm_box = tk.Frame(tab2, bg=CARD_ALT, highlightbackground=BORDER,
                              highlightthickness=1)
-        alarm_box.grid(row=9, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 4))
+        alarm_box.grid(row=10, column=0, columnspan=2, sticky="ew", padx=8, pady=(4, 4))
         alarm_line = tk.Frame(alarm_box, bg=CARD_ALT)
         alarm_line.pack(fill="x", padx=10, pady=(7, 2))
         alarm_check = ttk.Checkbutton(
@@ -8121,9 +9064,19 @@ class GestionPlusApp:
             qty = parse_number(quantity_var.get())
             price = parse_number(price_var.get())
             item = self.dossier.item(item_var.get().split(" — ")[0]) if item_var.get() else None
-            vat = parse_number((item or {}).get("vat_rate", 20))
-            ht = qty * price
+            vat = parse_number(str(vat_var.get()).replace("%", ""), 20)
+            if assignments.get("edited") and assignments.get("items"):
+                rows = assignments["items"]
+                ht = sum(parse_number(row.get("quantity"))
+                         * parse_number(row.get("unit_price")) for row in rows)
+                qty = sum(parse_number(row.get("quantity")) for row in rows)
+            else:
+                ht = qty * price
             ttc = ht * (1 + vat / 100.0)
+            if not travel_blocked_var.get() and travel_billable_var.get():
+                travel = parse_number(travel_amount_var.get())
+                ht += travel
+                ttc += travel * (1 + vat / 100.0)
             dur = current_duration()
             cost_text = ""
             if str(cost_var.get()).strip():
@@ -8179,7 +9132,9 @@ class GestionPlusApp:
                     text="Renseignez une date et une heure de début valides "
                          "pour calculer le rappel.")
 
-        for var in (start_var, end_var, quantity_var, price_var, cost_var):
+        for var in (start_var, end_var, quantity_var, price_var, cost_var,
+                    vat_var, travel_amount_var, travel_billable_var,
+                    travel_blocked_var):
             var.trace_add("write", update_summary)
         for var in (client_var, item_var, date_var, start_var, end_var):
             var.trace_add("write", update_recap)
@@ -8232,14 +9187,48 @@ class GestionPlusApp:
                 messagebox.showerror("Créneau", "Sélectionnez un produit ou un service.",
                                      parent=win)
                 return False
+            vat_rate = parse_number(str(vat_var.get()).replace("%", ""), 20)
+            item_rows = []
+            if assignments.get("edited") and assignments.get("items"):
+                item_rows = [dict(row) for row in assignments["items"]]
+                item_rows[0]["item_id"] = iid
+                item_rows[0]["quantity"] = parse_number(quantity_var.get())
+                item_rows[0]["unit_price"] = parse_number(price_var.get())
+            else:
+                item_rows = [{"item_id": iid,
+                              "quantity": parse_number(quantity_var.get()),
+                              "unit_price": parse_number(price_var.get())}]
+            for row in item_rows:
+                row["vat_rate"] = vat_rate
+            colleague_names = [str(name).strip()
+                               for name in (assignments.get("colleagues") or [])
+                               if str(name).strip()]
+            primary_colleague = colleague_var.get().strip()
+            if primary_colleague and primary_colleague not in colleague_names:
+                colleague_names.insert(0, primary_colleague)
+            if not colleague_names and primary_colleague:
+                colleague_names = [primary_colleague]
+            equipment_id = (equipment_var.get().split(" — ")[0].strip()
+                            if equipment_var.get() != "Aucun"
+                            and " — " in equipment_var.get() else "")
+            travel_blocked = bool(travel_blocked_var.get())
+            travel_billable = bool(travel_billable_var.get()) and not travel_blocked
             payload = {
                 "date": parsed.isoformat(), "start": self.dossier.planning_clock(start_var.get()),
                 "end": self.dossier.planning_clock(end_var.get()),
                 "client_id": cid, "item_id": iid,
-                "colleague": colleague_var.get(), "status": status_var.get(),
+                "items": item_rows,
+                "colleague": primary_colleague, "colleagues": colleague_names,
+                "equipment_id": equipment_id,
+                "vat_rate": vat_rate,
+                "status": status_var.get(),
                 "event_type": type_var.get(), "mode": mode_var.get(),
                 "location": location_var.get(), "notes": notes_text.get("1.0", "end-1c"),
                 "quantity": quantity_var.get(), "unit_price": price_var.get(),
+                "travel_billable": travel_billable,
+                "travel_blocked": travel_blocked,
+                "travel_amount": travel_amount_var.get(),
+                "travel_note": travel_note_var.get(),
                 "hourly_cost": cost_var.get(),
                 "quantity_source": ("achieved"
                                     if source_var.get() == "Durée réalisée"
@@ -8339,6 +9328,417 @@ class GestionPlusApp:
         win._compta_edit_item = edit_item_from_slot
         win._compta_item_field = item_field
         self._center(win, 920, 780)
+        return win
+
+    def open_planning_assignments_dialog(self, state, parent=None, on_done=None):
+        """Affecte plusieurs intervenants et plusieurs articles à un rendez-vous.
+
+        Le rendez-vous garde un client, une date et un horaire ; il peut
+        mobiliser plusieurs personnes et facturer plusieurs lignes, chacune
+        avec sa quantité, son prix et son taux de TVA.
+        """
+        win = tk.Toplevel(parent or self.root)
+        win.title("Intervenants et articles du rendez-vous")
+        win.configure(bg=BG)
+        win.transient(parent or self.root)
+        try:
+            win.grab_set()
+        except tk.TclError:
+            pass
+        head = tk.Frame(win, bg=BG)
+        head.pack(fill="x", padx=16, pady=(14, 6))
+        tk.Label(head, text="Intervenants et articles du rendez-vous", bg=BG,
+                 fg=TEXT, font=_font(14, True)).pack(anchor="w")
+        tk.Label(head, text=("Un même rendez-vous peut mobiliser plusieurs "
+                             "intervenants et facturer plusieurs articles. "
+                             "La TVA choisie ici est reprise sur la facture."),
+                 bg=BG, fg=MUTED, font=_font(8), justify="left",
+                 wraplength=720).pack(anchor="w", pady=(2, 0))
+        body = tk.Frame(win, bg=BG)
+        body.pack(fill="both", expand=True, padx=16, pady=6)
+        # -- intervenants -------------------------------------------------
+        people = card(body)
+        people.pack(fill="x", pady=(0, 8))
+        tk.Label(people, text="Intervenants", bg=CARD, fg=TEXT,
+                 font=_font(10, True)).pack(anchor="w", padx=12, pady=(8, 4))
+        people_row = tk.Frame(people, bg=CARD)
+        people_row.pack(fill="x", padx=12, pady=(0, 10))
+        people_list = tk.Listbox(people_row, height=4, bg=WHITE, fg=TEXT,
+                                 relief="flat", highlightbackground=BORDER,
+                                 highlightthickness=1, font=_font(9),
+                                 selectbackground=ORANGE_SOFT,
+                                 selectforeground=ORANGE_DARK)
+        people_list.pack(side="left", fill="both", expand=True)
+        for name in state.get("colleagues") or []:
+            people_list.insert("end", name)
+        people_side = tk.Frame(people_row, bg=CARD)
+        people_side.pack(side="left", fill="y", padx=(10, 0))
+        colleague_values = self._planning_colleagues()
+        colleague_var = tk.StringVar(
+            value=(state.get("colleagues") or [""])[0] if state.get("colleagues") else
+            (colleague_values[0] if colleague_values else ""))
+        colleague_combo = ttk.Combobox(people_side, textvariable=colleague_var,
+                                       values=colleague_values, font=_font(9),
+                                       width=24)
+        colleague_combo.pack(fill="x")
+
+        def add_person():
+            name = colleague_var.get().strip()
+            if not name or name in people_list.get(0, "end"):
+                return
+            people_list.insert("end", name)
+
+        def remove_person():
+            for index in reversed(people_list.curselection()):
+                people_list.delete(index)
+
+        ttk.Button(people_side, text="Ajouter", style="Accent.TButton",
+                   command=add_person).pack(fill="x", pady=(4, 2))
+        ttk.Button(people_side, text="Retirer", style="Ghost.TButton",
+                   command=remove_person).pack(fill="x")
+        # -- articles -----------------------------------------------------
+        items_card = card(body)
+        items_card.pack(fill="both", expand=True)
+        tk.Label(items_card, text="Articles facturés", bg=CARD, fg=TEXT,
+                 font=_font(10, True)).pack(anchor="w", padx=12, pady=(8, 2))
+        cols = ("item", "caption", "qty", "price", "vat")
+        table = ttk.Treeview(items_card, columns=cols, show="headings", height=6)
+        for key, label, width in (("item", "Code", 90), ("caption", "Libellé", 240),
+                                  ("qty", "Qté", 60), ("price", "PU HT", 90),
+                                  ("vat", "TVA", 55)):
+            table.heading(key, text=label)
+            table.column(key, width=width, anchor=("w" if key in ("item", "caption") else "e"))
+        table.pack(fill="both", expand=True, padx=12, pady=(2, 4))
+        item_values = [self._planning_item_label(row["id"])
+                       for row in self._planning_items()]
+        item_var = tk.StringVar(value=item_values[0] if item_values else "")
+        qty_var = tk.StringVar(value="1")
+        price_var = tk.StringVar(value="0")
+        vat_var = tk.StringVar(value=number_fr(state.get("vat_rate", 20), 1) + " %")
+
+        def paint_rows():
+            for iid in table.get_children():
+                table.delete(iid)
+            for index, row in enumerate(state.get("items") or []):
+                item = self.dossier.item(row.get("item_id")) or {}
+                table.insert("", "end", iid=str(index), values=(
+                    row.get("item_id", ""),
+                    item.get("caption") or row.get("caption", ""),
+                    number_fr(row.get("quantity"), 2),
+                    price_text(row.get("unit_price")) + " €",
+                    number_fr(row.get("vat_rate", 20), 1) + " %"))
+
+        def select_item(*_):
+            label = item_var.get()
+            item_id = label.split(" — ")[0].strip() if " — " in label else label
+            item = self.dossier.item(item_id)
+            if item:
+                price_var.set(number_fr(item.get("sale_price_ht", 0), 2))
+                vat_var.set(number_fr(item.get("vat_rate", 20), 1) + " %")
+
+        item_var.trace_add("write", select_item)
+
+        def add_item():
+            label = item_var.get()
+            item_id = label.split(" — ")[0].strip() if " — " in label else label
+            item = self.dossier.item(item_id)
+            if not item:
+                messagebox.showinfo("Article", "Choisissez d'abord un article.", parent=win)
+                return
+            row = {"item_id": item_id,
+                   "quantity": parse_number(qty_var.get(), 1),
+                   "unit_price": parse_number(price_var.get()),
+                   "vat_rate": parse_number(str(vat_var.get()).replace("%", ""), 20)}
+            state.setdefault("items", [])
+            existing = next((old for old in state["items"]
+                             if old.get("item_id") == item_id), None)
+            if existing:
+                existing.update(row)
+            else:
+                state["items"].append(row)
+            state["edited"] = True
+            paint_rows()
+
+        def update_item():
+            selection = table.selection()
+            if not selection:
+                return
+            index = int(selection[0])
+            row = state["items"][index]
+            row["quantity"] = parse_number(qty_var.get(), 1)
+            row["unit_price"] = parse_number(price_var.get())
+            row["vat_rate"] = parse_number(str(vat_var.get()).replace("%", ""), 20)
+            state["edited"] = True
+            paint_rows()
+
+        def remove_item():
+            selection = table.selection()
+            if not selection:
+                return
+            index = int(selection[0])
+            state["items"].pop(index)
+            state["edited"] = True
+            paint_rows()
+
+        def choose_row(_event=None):
+            selection = table.selection()
+            if not selection:
+                return
+            row = state["items"][int(selection[0])]
+            item_var.set(self._planning_item_label(row.get("item_id")))
+            qty_var.set(number_fr(row.get("quantity"), 2))
+            price_var.set(price_text(row.get("unit_price")))
+            vat_var.set(number_fr(row.get("vat_rate", 20), 1) + " %")
+
+        table.bind("<<TreeviewSelect>>", choose_row)
+        form = tk.Frame(items_card, bg=CARD)
+        form.pack(fill="x", padx=12, pady=(2, 10))
+        self._field(form, "Article", item_var, 0, 0, kind="combo",
+                    values=item_values, width=34, colspan=2)
+        self._field(form, "Quantité", qty_var, 1, 0, width=10)
+        self._field(form, "Prix unitaire HT", price_var, 1, 1, width=12)
+        self._field(form, "TVA reprise en facture", vat_var, 1, 2, kind="combo",
+                    values=[number_fr(rate, 1) + " %"
+                            for rate in self.dossier.vat_rates()], width=9)
+        buttons = tk.Frame(items_card, bg=CARD)
+        buttons.pack(fill="x", padx=12, pady=(0, 10))
+        ttk.Button(buttons, text="Ajouter l'article", style="Accent.TButton",
+                   command=add_item).pack(side="left")
+        ttk.Button(buttons, text="Mettre à jour", style="Ghost.TButton",
+                   command=update_item).pack(side="left", padx=4)
+        ttk.Button(buttons, text="Retirer", style="Ghost.TButton",
+                   command=remove_item).pack(side="left")
+        # -- équipement ---------------------------------------------------
+        equipment_box = card(body)
+        equipment_box.pack(fill="x", pady=(8, 0))
+        equipment_values = ["Aucun"] + [
+            f"{row.get('id')} — {row.get('name', '')}" +
+            (f" · {row.get('serial')}" if row.get("serial") else "")
+            for row in self.dossier.client_equipments(state.get("client_id"), True)]
+        current_equipment = next((label for label in equipment_values
+                                  if label.startswith(str(state.get("equipment_id") or "") + " —")),
+                                 "Aucun")
+        equipment_var = tk.StringVar(value=current_equipment)
+        equipment_row = tk.Frame(equipment_box, bg=CARD)
+        equipment_row.pack(fill="x", padx=12, pady=9)
+        tk.Label(equipment_row, text="Équipement concerné", bg=CARD, fg=TEXT,
+                 font=_font(9, True)).pack(side="left")
+        ttk.Combobox(equipment_row, textvariable=equipment_var,
+                     values=equipment_values, state="readonly", width=48,
+                     font=_font(9)).pack(side="left", padx=10)
+        footer = tk.Frame(win, bg=BG)
+        footer.pack(fill="x", padx=16, pady=(4, 14))
+        tk.Label(footer, text=("Le trajet non facturable se bloque dans l'onglet "
+                               "« Facturation & suivi » du rendez-vous."),
+                 bg=BG, fg=MUTED, font=_font(7)).pack(side="left")
+        ttk.Button(footer, text="Annuler", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", padx=(4, 0))
+        ttk.Button(footer, text="Valider les affectations", style="Accent.TButton",
+                   command=lambda: commit()).pack(side="right")
+
+        def commit():
+            state["colleagues"] = list(people_list.get(0, "end"))
+            state["vat_rate"] = parse_number(str(vat_var.get()).replace("%", ""), 20)
+            for row in state.get("items") or []:
+                row["vat_rate"] = state["vat_rate"]
+            state["equipment_id"] = (equipment_var.get().split(" — ")[0].strip()
+                                     if equipment_var.get() != "Aucun"
+                                     and " — " in equipment_var.get() else "")
+            state["edited"] = True
+            if on_done:
+                try:
+                    on_done()
+                except Exception:
+                    pass
+            win.destroy()
+
+        win.bind("<Escape>", lambda _e: win.destroy())
+        self._center(win, 860, 700)
+        win.update_idletasks()
+        paint_rows()
+        return win
+
+    # ------------------------------------------------------------------
+    # imports / exports CSV et Excel (articles, fournisseurs, planning…)
+    # ------------------------------------------------------------------
+    def open_data_exchange(self, kind):
+        """Fenêtre unique : modèle, import et export pour un référentiel."""
+        import data_exchange as dx
+        if kind not in dx.KINDS:
+            return None
+        spec = dx.KINDS[kind]
+        win = tk.Toplevel(self.root)
+        win.title(f"Importer / exporter — {spec['label']}")
+        win.configure(bg=BG)
+        win.transient(self.root)
+        self._center(win, 760, 560)
+        head = tk.Frame(win, bg=BG)
+        head.pack(fill="x", padx=18, pady=(14, 6))
+        tk.Label(head, text=spec["label"], bg=BG, fg=TEXT,
+                 font=_font(15, True)).pack(anchor="w")
+        tk.Label(head, text=("Choisissez un modèle, importez un fichier CSV ou Excel, "
+                             "ou exportez les données du dossier. Le modèle contient "
+                             "les entêtes attendues et deux lignes d'exemple."),
+                 bg=BG, fg=MUTED, font=_font(8), justify="left",
+                 wraplength=700).pack(anchor="w", pady=(2, 0))
+        body = card(win)
+        body.pack(fill="both", expand=True, padx=18, pady=8)
+
+        def choose_template(excel=False):
+            suffix = ".xlsx" if excel else ".csv"
+            path = filedialog.asksaveasfilename(
+                parent=win, title="Enregistrer le modèle",
+                defaultextension=suffix,
+                initialfile=f"modele_{kind}{suffix}",
+                filetypes=[("Classeur Excel", "*.xlsx")] if excel
+                else [("Fichier CSV", "*.csv")])
+            if not path:
+                return
+            try:
+                dx.write_template(path, kind)
+                self.toast(f"Modèle enregistré : {os.path.basename(path)}.")
+            except Exception as exc:
+                messagebox.showerror("Modèle", str(exc), parent=win)
+
+        def export_file(excel=False):
+            suffix = ".xlsx" if excel else ".csv"
+            path = filedialog.asksaveasfilename(
+                parent=win, title="Exporter",
+                defaultextension=suffix,
+                initialfile=f"{kind}_{today().isoformat()}{suffix}",
+                filetypes=[("Classeur Excel", "*.xlsx")] if excel
+                else [("Fichier CSV", "*.csv")])
+            if not path:
+                return
+            try:
+                selected = self._data_export_rows(kind)
+                _path, count = dx.write_export(path, self.dossier, kind,
+                                               rows=selected)
+                self.toast(f"{count} ligne(s) exportée(s).")
+            except Exception as exc:
+                messagebox.showerror("Export", str(exc), parent=win)
+
+        def import_file():
+            path = filedialog.askopenfilename(
+                parent=win, title=f"Importer — {spec['label']}",
+                filetypes=[("CSV ou Excel", "*.csv *.xlsx *.xlsm"),
+                           ("Tous les fichiers", "*.*")])
+            if not path:
+                return
+            try:
+                parsed = dx.read_file(path, kind)
+                preview = dx.preview(self.dossier, kind, parsed["records"])
+                self._show_data_import_preview(kind, parsed, preview, win)
+            except Exception as exc:
+                messagebox.showerror("Import", str(exc), parent=win)
+
+        actions = [
+            ("Télécharger le modèle CSV", lambda: choose_template(False), "Ghost.TButton"),
+            ("Télécharger le modèle Excel", lambda: choose_template(True), "Ghost.TButton"),
+            ("Importer un fichier CSV / Excel", import_file, "Accent.TButton"),
+            ("Exporter en CSV", lambda: export_file(False), "Ghost.TButton"),
+            ("Exporter en Excel", lambda: export_file(True), "Accent.TButton"),
+        ]
+        for index, (label, command, style) in enumerate(actions):
+            row = tk.Frame(body, bg=CARD)
+            row.pack(fill="x", padx=14, pady=(2 if index else 8, 2))
+            ttk.Button(row, text=label, style=style, command=command,
+                       width=34).pack(side="left")
+        tk.Label(body, text=("Le fichier importé est contrôlé avant écriture : "
+                             "les lignes incomplètes ou inconnues sont listées et "
+                             "ne bloquent pas les autres."),
+                 bg=CARD, fg=MUTED, font=_font(8), justify="left",
+                 wraplength=680).pack(anchor="w", padx=14, pady=(12, 8))
+        ttk.Button(win, text="Fermer", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right", padx=18, pady=12)
+        return win
+
+    def _data_export_rows(self, kind):
+        """Lignes sélectionnées quand l'écran s'y prête, sinon tout."""
+        if kind == "planning":
+            try:
+                ids = self._planning_selection_ids()
+            except Exception:
+                ids = []
+            if ids:
+                return [self.dossier.planning_slot(i) for i in ids
+                        if self.dossier.planning_slot(i)]
+            return None
+        if kind == "articles":
+            try:
+                tree = getattr(self, "tree", None)
+                if tree is not None and tree.selection():
+                    ids = [self.list_rows[i].get("id") for i in tree.selection()
+                           if i in getattr(self, "list_rows", {})]
+                    rows = [self.dossier.item(i) for i in ids if self.dossier.item(i)]
+                    if rows:
+                        return rows
+            except Exception:
+                pass
+        return None
+
+    def _show_data_import_preview(self, kind, parsed, preview, parent=None):
+        import data_exchange as dx
+        valid = preview.get("valid") or []
+        errors = preview.get("errors") or []
+        warnings = preview.get("warnings") or []
+        if not valid and not errors:
+            messagebox.showinfo("Import", "Le fichier ne contient aucune ligne.", parent=parent)
+            return None
+        win = tk.Toplevel(parent or self.root)
+        win.title(f"Aperçu de l'import — {dx.KINDS[kind]['label']}")
+        win.configure(bg=BG)
+        win.transient(parent or self.root)
+        self._center(win, 900, 600)
+        tk.Label(win, text=f"Aperçu de l'import — {dx.KINDS[kind]['label']}",
+                 bg=BG, fg=TEXT, font=_font(13, True)).pack(anchor="w", padx=16, pady=(12, 2))
+        summary = (f"{len(valid)} ligne(s) prête(s) · {len(errors)} erreur(s) · "
+                   f"{len(warnings)} avertissement(s) · source {parsed.get('source', '')}")
+        tk.Label(win, text=summary, bg=BG, fg=(GREEN if not errors else AMBER),
+                 font=_font(9, True)).pack(anchor="w", padx=16)
+        if parsed.get("notes"):
+            tk.Label(win, text=" · ".join(parsed["notes"][:2]), bg=BG, fg=MUTED,
+                     font=_font(7), justify="left", wraplength=840).pack(
+                anchor="w", padx=16, pady=(2, 0))
+        columns = []
+        for key in (preview.get("valid") or [{}])[0].keys():
+            if key in ("update",):
+                continue
+            columns.append(key)
+        columns = columns[:9]
+        table = ttk.Treeview(win, columns=columns, show="headings", height=12)
+        for key in columns:
+            table.heading(key, text=key)
+            table.column(key, width=110, anchor="w")
+        table.pack(fill="both", expand=True, padx=16, pady=8)
+        for row in valid[:200]:
+            table.insert("", "end", values=[str(row.get(key, ""))[:80] for key in columns])
+        if errors:
+            error_box = tk.Text(win, height=4, bg=RED_SOFT, fg=RED, relief="flat",
+                                font=_font(8), wrap="word", padx=8, pady=6)
+            error_box.pack(fill="x", padx=16, pady=(0, 6))
+            error_box.insert("1.0", "\n".join(errors[:12]))
+            error_box.configure(state="disabled")
+
+        def do_import():
+            report = dx.apply_preview(self.dossier, kind, preview)
+            win.destroy()
+            self.dossier.save()
+            self.refresh()
+            self.toast((f"{report['created']} créé(s), {report['updated']} mis à jour, "
+                        f"{report['skipped']} ignoré(s).").strip())
+            if report.get("errors"):
+                messagebox.showwarning(
+                    "Import terminé avec des lignes ignorées",
+                    "\n".join(report["errors"][:10]), parent=self.root)
+
+        footer = tk.Frame(win, bg=BG)
+        footer.pack(fill="x", padx=16, pady=(2, 12))
+        ttk.Button(footer, text="Annuler", style="Ghost.TButton",
+                   command=win.destroy).pack(side="right")
+        ttk.Button(footer, text=f"Importer {len(valid)} ligne(s)",
+                   style="Accent.TButton", command=do_import).pack(
+                       side="right", padx=(0, 6))
         return win
 
     def _planning_invoice(self, slot_ids):
@@ -12546,6 +13946,58 @@ class GestionPlusApp:
             saved_state["new"] = False
             return True
 
+        if kind == "customer":
+            equip_tab = self._form_tab(notebook, "Équipements")
+            eq_head = tk.Frame(equip_tab, bg=CARD)
+            eq_head.pack(fill="x", padx=8, pady=(8, 4))
+            tk.Label(eq_head, text="Équipements du client", bg=CARD, fg=TEXT,
+                     font=_font(10, True)).pack(side="left")
+            tk.Label(eq_head, text="n° de série, site, contrat et échéance",
+                     bg=CARD, fg=MUTED, font=_font(7)).pack(side="left", padx=8)
+
+            def new_equipment():
+                if not ensure_saved():
+                    return
+                self.open_equipment_form(client_id=p["id"],
+                                         on_done=lambda _eid: self._render_content())
+
+            ttk.Button(eq_head, text="Nouvel équipement", style="Accent.TButton",
+                       command=new_equipment).pack(side="right")
+            eq_cols = [("code", "Code", 70, "w"), ("name", "Équipement", 190, "w"),
+                       ("serial", "N° de série", 120, "w"), ("site", "Site", 150, "w"),
+                       ("contract", "Contrat", 150, "w"), ("end", "Échéance", 90, "w")]
+            eq_frame, eq_tree = self._make_table(equip_tab, eq_cols, height=6)
+            eq_frame.pack(fill="both", expand=True, padx=8, pady=(2, 4))
+            for equipment in self.dossier.client_equipments(p["id"], True):
+                eq_tree.insert("", "end", values=(
+                    equipment.get("id", ""), equipment.get("name", ""),
+                    equipment.get("serial", ""), equipment.get("site", ""),
+                    equipment.get("contract", ""),
+                    fr_date(equipment.get("contract_end")) or "—"))
+
+            def open_equipment(_event=None):
+                selection = eq_tree.selection()
+                if not selection:
+                    return
+                values = eq_tree.item(selection[0], "values")
+                if values:
+                    self.open_equipment_form(values[0])
+
+            eq_tree.bind("<Double-1>", open_equipment)
+            eq_actions = tk.Frame(equip_tab, bg=CARD)
+            eq_actions.pack(fill="x", padx=8, pady=(0, 8))
+            ttk.Button(eq_actions, text="Ouvrir la fiche", style="Ghost.TButton",
+                       command=open_equipment).pack(side="left")
+            ttk.Button(
+                eq_actions, text="Planifier une intervention", style="Ghost.TButton",
+                command=lambda: self.open_planning_slot_form(
+                    defaults={"client_id": p["id"]})).pack(side="left", padx=6)
+            tk.Label(equip_tab, text=("L'historique des interventions est tenu par "
+                                      "la planification : chaque rendez-vous lié à "
+                                      "l'équipement apparaît dans sa fiche."),
+                     bg=CARD, fg=MUTED, font=_font(7), justify="left",
+                     wraplength=760).pack(anchor="w", padx=12, pady=(0, 8))
+
         docs_tab, refresh_docs = self._partner_documents_tab(
             notebook, win, p, vars_, ensure_saved)
         if initial_tab in ("documents", "docs", "associated"):
@@ -13153,6 +14605,7 @@ class GestionPlusApp:
             "account_purchase": model.DEFAULT_ACCOUNTS["purchase_goods"],
             "account_service": model.DEFAULT_ACCOUNTS["sale_services"],
             "account_purchase_service": model.DEFAULT_ACCOUNTS["purchase_services"],
+            "stock_account": "", "stock_variation_account": "",
             "exclude_discount": False, "exclude_financial": False,
             "suppliers": [], "components": [], "image": "",
             "labor_mode": "Taux horaire", "labor_hours": 0, "labor_rate": 0,
@@ -13173,7 +14626,8 @@ class GestionPlusApp:
             "min_stock", "max_stock", "reorder_level", "pump", "barcode", "packaging",
             "weight", "volume", "ecotax", "ecotax_deee", "stock_destination",
             "account_sale", "account_purchase", "account_service",
-            "account_purchase_service", "labor_hours", "labor_rate",
+            "account_purchase_service", "stock_account",
+            "stock_variation_account", "labor_hours", "labor_rate",
             "labor_forfait", "labor_mode")}
         vars_["vat_rate"].set(number_fr(it.get("vat_rate", 20), 1) + " %")
         vars_["sale_price_ttc"].set(price_text(
@@ -13877,17 +15331,29 @@ class GestionPlusApp:
                              "reste prioritaire si elle est renseignée."),
                  bg=CARD, fg=MUTED, font=_font(7), wraplength=650,
                  justify="left").pack(anchor="w", padx=8, pady=(6, 0))
-        stock_account_var = tk.StringVar()
-        variation_account_var = tk.StringVar()
+        # Comptes de stock propres à l'article. Vides, ils héritent du compte
+        # de la famille puis du compte par destination : une matière première
+        # peut ainsi avoir 311100 et un bois précis 311200.
+        family_for_accounts = (self.dossier.item_family(it.get("family_id"))
+                               if it.get("family_id") else
+                               self.dossier.item_family_by_name(it.get("family")))
+        stock_account_var = tk.StringVar(value=str(it.get("stock_account") or ""))
+        variation_account_var = tk.StringVar(
+            value=str(it.get("stock_variation_account") or ""))
         stock_key_var = tk.StringVar()
 
         def refresh_stock_accounts(*_):
             destination = vars_["stock_destination"].get()
             stock_acc, variation_acc = model.stock_account_numbers(destination)
             stock_key, variation_key = model.stock_account_keys(destination)
-            stock_account_var.set(stock_acc)
-            variation_account_var.set(variation_acc)
-            stock_key_var.set(f"{stock_key} / {variation_key}" if stock_key else "")
+            family_stock = str((family_for_accounts or {}).get("stock_account") or "")
+            family_variation = str(
+                (family_for_accounts or {}).get("stock_variation_account") or "")
+            stock_key_var.set(
+                f"Défaut destination : {stock_acc} / {variation_acc}"
+                + (f" · famille : {family_stock or '—'} / {family_variation or '—'}"
+                   if family_for_accounts else "")
+                + (f" · clé EBP {stock_key} / {variation_key}" if stock_key else ""))
 
         refresh_stock_accounts()
         vars_["stock_destination"].trace_add("write", refresh_stock_accounts)
@@ -13895,10 +15361,10 @@ class GestionPlusApp:
         stock_link.pack(fill="x", pady=(4, 0))
         stock_link.grid_columnconfigure(0, weight=1)
         stock_link.grid_columnconfigure(1, weight=1)
-        self._field(stock_link, "Compte de stock (compte par défaut)", stock_account_var, 0, 0,
-                    readonly=True, hint="clé DefaultAccountType du dossier")
-        self._field(stock_link, "Compte de variation (compte par défaut)", variation_account_var,
-                    0, 1, readonly=True, hint="clé DefaultAccountType du dossier")
+        self._field(stock_link, "Compte de stock de l'article", stock_account_var, 0, 0,
+                    width=28, hint="vide = compte de la famille, sinon destination")
+        self._field(stock_link, "Compte de variation de l'article", variation_account_var,
+                    0, 1, width=28, hint="vide = compte de la famille, sinon destination")
         tk.Label(left, textvariable=stock_key_var, bg=CARD, fg=MUTED, font=_font(7)).pack(
             anchor="w", padx=8, pady=(0, 2))
         image_box = tk.Frame(tab, bg=CARD)
@@ -14849,11 +16315,38 @@ class GestionPlusApp:
                 badge(hc, "Livrée", BLUE, size=8).pack(side="left", padx=2)
         if model.education_enabled(self.dossier):
             badge(hc, "Éducation", AMBER, size=8).pack(side="left", padx=2)
+        if str(doc.get("vat_regime") or "") == "Autoliquidation BTP":
+            badge(hc, "Autoliquidation BTP", ORANGE_DARK, size=8).pack(side="left", padx=2)
+        elif str(doc.get("vat_regime") or "") == "Franchise en base 293 B":
+            badge(hc, "Franchise 293 B", AMBER, size=8).pack(side="left", padx=2)
         status = legal_status(self.dossier, doc)
         badge(hc, "Conforme" if not status["missing"] else
               f"{len(status['missing'])} mention(s) à compléter",
               GREEN if not status["missing"] else (AMBER if status.get("education") else RED),
               size=8).pack(side="left", padx=2)
+        # Ce que l'analyse locale de la pièce fournisseur a réellement lu :
+        # le bandeau reste sur la fiche pour que la saisie soit vérifiée.
+        if doc.get("ocr_kind"):
+            ocr = tk.Frame(head, bg=AMBER_SOFT)
+            ocr.pack(fill="x", padx=12, pady=(0, 7))
+            icon = tk.Canvas(ocr, width=22, height=22, bg=AMBER_SOFT, highlightthickness=0)
+            icon.pack(side="left", padx=(8, 4), pady=5)
+            draw_icon(icon, "sparkle", 11, 11, 15, AMBER)
+            ox = tk.Frame(ocr, bg=AMBER_SOFT)
+            ox.pack(side="left", fill="x", expand=True, pady=5)
+            head_text = (f"Pièce lue par l'analyse locale ({doc.get('ocr_kind')} · "
+                         f"confiance {expense_ocr.confidence_label(doc.get('ocr_confidence'))})")
+            if doc.get("ocr_invoice_number"):
+                head_text += f" · n° {doc['ocr_invoice_number']}"
+            head_text += (f" · {doc.get('ocr_matched_lines', 0)}/"
+                          f"{doc.get('ocr_line_count', 0)} ligne(s) rapprochée(s)")
+            tk.Label(ox, text=head_text, bg=AMBER_SOFT, fg="#7A5A1E",
+                     font=_font(8, True), anchor="w").pack(fill="x")
+            warnings = doc.get("ocr_warnings") or []
+            if warnings:
+                tk.Label(ox, text="À vérifier : " + "  ·  ".join(warnings[:2]),
+                         bg=AMBER_SOFT, fg="#8A6524", font=_font(7),
+                         anchor="w", justify="left", wraplength=1040).pack(fill="x")
         # champs entete
         fields = tk.Frame(head, bg=CARD)
         fields.pack(fill="x", padx=12, pady=(0, 6))
@@ -14864,6 +16357,8 @@ class GestionPlusApp:
                           (self.dossier.clients(True) if doc["flow"] == "sale" else self.dossier.suppliers(True))]
         self.doc_vars["partner"] = tk.StringVar(value=(doc.get("partner_id", "") + " — " + doc.get("partner_name", "")))
         self.doc_vars["date"] = tk.StringVar(value=fr_date(doc.get("date")))
+        self.doc_vars["vat_regime"] = tk.StringVar(
+            value=doc.get("vat_regime") or model.VAT_REGIME_DEFAULT)
         quote = is_quote(typ)
         self.doc_vars["mode"] = tk.StringVar(value=doc.get("payment_mode", "Virement"))
         self.doc_vars["ref"] = tk.StringVar(value=doc.get("reference", ""))
@@ -15196,8 +16691,21 @@ class GestionPlusApp:
             notes_row = 2
         self._doc_field(tab, "Notes / mentions particulières", self.doc_vars["notes"], notes_row, 0,
                         colspan=2, readonly=sealed)
+        # Régime de TVA de la pièce : le BTP s'autoliquide au niveau de chaque
+        # facture, sans changer le réglage général du dossier.
+        self._doc_field(
+            tab, "Régime de TVA de la pièce", self.doc_vars["vat_regime"],
+            notes_row + 1, 0, kind="combo", values=model.VAT_REGIMES,
+            readonly=sealed,
+            hint="normal, autoliquidation BTP ou franchise 293 B")
+        tk.Label(tab, text=("Autoliquidation BTP : aucune TVA n'est facturée, la mention "
+                            "283-2 remplace la franchise 293 B. À l'achat, le montant dû "
+                            "au fournisseur et la TVA à autoliquider sont distingués."),
+                 bg=CARD, fg=MUTED, font=_font(7), justify="left",
+                 wraplength=430).grid(row=notes_row + 1, column=1, sticky="w",
+                                      padx=8, pady=(18, 0))
         ttk.Button(tab, text="Appliquer les paramètres", style="Ghost.TButton",
-                   command=self.save_current_document).grid(row=notes_row + 1, column=0, sticky="w",
+                   command=self.save_current_document).grid(row=notes_row + 2, column=0, sticky="w",
                                                             padx=16, pady=6)
         # Conformité légale de la pièce. Le modèle de document n'est plus
         # affiché sur la pièce : seule la conformité compte ici.
@@ -15318,6 +16826,15 @@ class GestionPlusApp:
         tk.Label(summary, text=summary_text,
                  bg=CARD, fg=TEXT, font=_font(7), anchor="w", justify="left",
                  wraplength=1120).pack(anchor="w")
+        if totals.get("vat_regime") == "Autoliquidation BTP":
+            btp_text = (f"Autoliquidation BTP · TVA autoliquidée par le preneur "
+                        f"{money(totals.get('reverse_charge_vat', 0))} (information)")
+            if doc.get("flow") == "purchase":
+                btp_text += (f" · montant à payer au fournisseur "
+                             f"{money(totals.get('payable_supplier', 0))} HT")
+            tk.Label(summary, text=btp_text, bg=ORANGE_SOFT, fg=ORANGE_DARK,
+                     font=_font(8, True), anchor="w", justify="left",
+                     padx=8, pady=4, wraplength=1100).pack(anchor="w", pady=(4, 0))
         note = tk.Frame(tab, bg=CARD)
         note.grid(row=3, column=0, columnspan=2, sticky="ew", padx=10, pady=(1, 3))
         tk.Label(note, text=("La remise de pied et l'escompte financier sont répartis par taux de TVA. "
@@ -15891,7 +17408,7 @@ class GestionPlusApp:
 
     def _doc_field(self, parent, label, var, row, col, kind="entry", values=None, readonly=False,
                    colspan=1, add_command=None, add_tip="Créer un nouvel élément", date_guard=None,
-                   edit_command=None, edit_tip="Modifier la fiche sélectionnée"):
+                   edit_command=None, edit_tip="Modifier la fiche sélectionnée", hint=None):
         holder = tk.Frame(parent, bg=CARD)
         holder.grid(row=row, column=col, sticky="ew", padx=(8, 8), pady=(4, 3), columnspan=colspan)
         tk.Label(holder, text=label, bg=CARD, fg=MUTED, font=_font(7, True)).pack(anchor="w")
@@ -15923,6 +17440,10 @@ class GestionPlusApp:
                                     target=label).pack(side="left", padx=(4, 0))
         else:
             widget.pack(fill="x", pady=(1, 0))
+        if hint:
+            tk.Label(holder, text=hint, bg=CARD, fg="#9AA8B7", font=_font(7),
+                     anchor="w", justify="left", wraplength=280).pack(
+                         anchor="w", pady=(1, 0))
         return widget
 
     def _doc_date_guard(self, doc, sealed):
@@ -16204,6 +17725,10 @@ class GestionPlusApp:
                 doc[key] = parse_number(self.doc_vars[src].get())
         if "notes" in self.doc_vars:
             doc["notes"] = self.doc_vars["notes"].get()
+        if "vat_regime" in self.doc_vars:
+            regime = self.doc_vars["vat_regime"].get()
+            doc["vat_regime"] = (regime if regime in model.VAT_REGIMES
+                                 else model.VAT_REGIME_DEFAULT)
         if "delivery" in self.doc_vars:
             delivery = parse_date(self.doc_vars["delivery"].get())
             doc["delivery_date"] = delivery.isoformat() if delivery else ""
@@ -20512,20 +22037,88 @@ class GestionPlusApp:
         if not suppliers:
             self.toast("Créez d'abord un fournisseur.", "error")
             return
-        supplier = suppliers[1] if len(suppliers) > 1 else suppliers[0]
+        extracted = expense_ocr.extract(path)
+        matched_supplier = expense_ocr.match_supplier(self.dossier.partners, extracted)
+        supplier = matched_supplier or (suppliers[1] if len(suppliers) > 1 else suppliers[0])
         name = os.path.basename(path)
-        doc_id = self.dossier.new_document(23, supplier["id"], date=today(), save=False)
+        date = parse_date(extracted.get("date"), today()) if extracted.get("date") else today()
+        warnings = list(extracted.get("warnings") or [])
+        if not matched_supplier:
+            warnings.append(
+                f"Fournisseur non rapproché : {supplier['id']} — {supplier['name']} "
+                "est pris par défaut, vérifiez la fiche.")
+        doc_id = self.dossier.new_document(23, supplier["id"], date=date, save=False)
         doc = self.dossier.doc(doc_id)
         doc["ocr_status"] = "À traiter"
-        doc["origin_number"] = "FA-" + dt.datetime.now().strftime("%Y-%m%d") + "-OCR"
+        doc["ocr_kind"] = extracted.get("kind", "")
+        doc["ocr_confidence"] = extracted.get("confidence", 0)
+        doc["ocr_source"] = name
+        doc["ocr_supplier_name"] = extracted.get("supplier_name", "")
+        doc["ocr_invoice_number"] = extracted.get("invoice_number", "")
+        doc["ocr_line_count"] = len(extracted.get("lines") or [])
+        doc["ocr_matched_lines"] = 0
         doc["reference"] = name
-        doc["shipping_ht"] = 24.0
-        all_items = [i for i in self.dossier.items if int(i.get("type")) == 0]
-        for i, item in enumerate(all_items[:2]):
-            self.dossier.add_line_to_doc(doc_id, item["id"], qty=2 + i, pu=item.get("purchase_price"), save=False)
+        doc["origin_number"] = (extracted.get("invoice_number")
+                                or "FA-" + doc["date"].replace("-", "")[2:] + "-OCR")
+        if extracted.get("due_date"):
+            doc["due_date"] = extracted["due_date"]
+        doc["shipping_ht"] = round(parse_number(extracted.get("shipping_ht")), 4)
+
+        matched = 0
+        for line in extracted.get("lines") or []:
+            qty = parse_number(line.get("qty"), 1) or 1
+            pu = line.get("pu_ht")
+            if pu is None and line.get("amount_ht") is not None and qty:
+                pu = round(parse_number(line.get("amount_ht")) / qty, 6)
+            item = expense_ocr.match_item(self.dossier.items, line)
+            vat = line.get("vat_rate")
+            if vat is None:
+                vat = item.get("vat_rate") if item else None
+            if vat is None:
+                vat = 20.0
+            caption = (line.get("description") or
+                       (item.get("caption") if item else "") or "Ligne importée")
+            added = self.dossier.add_line_to_doc(
+                doc_id, item["id"] if item else "", qty=qty,
+                pu=parse_number(pu), vat=vat, caption=caption, save=False)
+            if added and item:
+                matched += 1
+
+        ht = extracted.get("amount_ht")
+        if not doc.get("lines") and ht is not None:
+            shipping = parse_number(extracted.get("shipping_ht"))
+            base = round(parse_number(ht) - shipping, 4)
+            if base <= 0:
+                base = round(parse_number(ht), 4)
+                doc["shipping_ht"] = 0.0
+            vat_amount = parse_number(extracted.get("vat_amount"))
+            rate = (round(vat_amount / base * 100, 2)
+                    if base > 0 and vat_amount else 20.0)
+            if rate not in VAT_RATES:
+                rate = 20.0
+            caption = f"Facture {doc['origin_number']} — {supplier['name']}"
+            self.dossier.add_line_to_doc(doc_id, "", qty=1, pu=base, vat=rate,
+                                         caption=caption, save=False)
+            warnings.append(
+                "Aucune ligne article n'a été reconnue : une ligne de synthèse "
+                "reprend le montant HT, à détailler avant validation.")
+
         self.dossier.recalc(doc)
+        if ht is not None and doc.get("lines"):
+            computed = parse_number((doc.get("totals") or {}).get("amount_ht"))
+            difference = round(computed - parse_number(ht), 3)
+            if abs(difference) > max(0.05, abs(parse_number(ht)) * 0.005):
+                warnings.append(
+                    f"Le total des lignes ({computed:.2f} €) diffère du HT lu "
+                    f"({parse_number(ht):.2f} €) : vérifiez remises, port et lignes.")
+        doc["ocr_warnings"] = warnings[:12]
+        doc["ocr_matched_lines"] = matched
         self.dossier.save()
-        self.toast("Document importé : vérifiez les données extraites.")
+        message = expense_ocr.summary(
+            extracted, matched_supplier, len(extracted.get("lines") or []), matched)
+        if warnings:
+            message += f" · {len(warnings)} point(s) à vérifier"
+        self.toast(message)
         self.open_document(doc_id)
 
     # ------------------------------------------------------------------
@@ -20812,8 +22405,12 @@ class GestionPlusApp:
                 writer = csv.writer(fh, delimiter=";")
                 writer.writerow(["Date", "Article", "Entrée", "Sortie", "Solde",
                                  "Bon / document", "Dépôt", "Coût unitaire", "Valeur",
-                                 "Origine", "Type de mouvement"])
+                                 "Origine", "Type de mouvement",
+                                 "Compte de stock", "Compte de variation"])
                 for row in reversed(rows):
+                    item = self.dossier.item(row.get("item_id")) or {}
+                    stock_account, variation_account = model.item_stock_accounts(
+                        self.dossier, item)
                     writer.writerow([
                         fr_date(row.get("date")),
                         f"{row.get('item_code', '')} — {row.get('item_caption', '')}",
@@ -20823,7 +22420,8 @@ class GestionPlusApp:
                         row.get("document", ""), row.get("storehouse", ""),
                         number_fr(row.get("unit_cost"), 2),
                         number_fr(row.get("value"), 2), row.get("source_label", ""),
-                        row.get("movement_type_label", "")])
+                        row.get("movement_type_label", ""),
+                        stock_account, variation_account])
         except OSError as exc:
             self.toast(f"Export impossible : {exc}", "error")
             return
@@ -21550,6 +23148,9 @@ class GestionPlusApp:
             "account_purchase": tk.StringVar(value=fam.get("account_purchase", "")),
             "account_service": tk.StringVar(value=fam.get("account_service", "")),
             "account_purchase_service": tk.StringVar(value=fam.get("account_purchase_service", "")),
+            "stock_account": tk.StringVar(value=fam.get("stock_account", "")),
+            "stock_variation_account": tk.StringVar(
+                value=fam.get("stock_variation_account", "")),
             "location": tk.StringVar(value=fam.get("location", "")),
         }
         active_var = tk.BooleanVar(value=bool(fam.get("active", True)))
@@ -21636,6 +23237,12 @@ class GestionPlusApp:
         row += 1
         self._field(form, "Compte vente (service)", vars_["account_service"], row, 0)
         self._field(form, "Compte achat (service)", vars_["account_purchase_service"], row, 1)
+        row += 1
+        self._field(form, "Compte de stock de la famille", vars_["stock_account"], row, 0,
+                    hint="ex. 311100 — vide = compte par destination")
+        self._field(form, "Compte de variation de la famille",
+                    vars_["stock_variation_account"], row, 1,
+                    hint="ex. 603110 — vide = compte par destination")
         row += 1
         self._field(form, "Gestion du stock", manage_var, row, 0, kind="combo",
                     values=manage_choices)
@@ -21781,6 +23388,8 @@ class GestionPlusApp:
                 "account_purchase": vars_["account_purchase"].get().strip(),
                 "account_service": vars_["account_service"].get().strip(),
                 "account_purchase_service": vars_["account_purchase_service"].get().strip(),
+                "stock_account": vars_["stock_account"].get().strip(),
+                "stock_variation_account": vars_["stock_variation_account"].get().strip(),
                 "location": vars_["location"].get().strip(),
                 "usage": next((key for key, label in model.ITEM_USAGES.items()
                                if label == usage_var.get()), None),
@@ -24180,7 +25789,8 @@ class GestionPlusApp:
         self.logo_preview.pack(side="left")
         logo_actions = tk.Frame(logo_row, bg=CARD_ALT)
         logo_actions.pack(side="left", fill="y", padx=10)
-        self.settings_vars["logo_path"] = tk.StringVar(value=company.get("logo_path", ""))
+        logo_value = self._ensure_dossier_logo(company.get("logo_path", ""))
+        self.settings_vars["logo_path"] = tk.StringVar(value=logo_value)
         ttk.Button(logo_actions, text="Choisir un logo…", style="Ghost.TButton",
                    command=self._choose_logo).pack(anchor="w", pady=(2, 4))
         ttk.Button(logo_actions, text="Retirer le logo", style="Ghost.TButton",
@@ -24188,6 +25798,11 @@ class GestionPlusApp:
         self.logo_path_label = tk.Label(logo_actions, text="", bg=CARD_ALT, fg=MUTED,
                                         font=_font(7), anchor="w", justify="left", wraplength=380)
         self.logo_path_label.pack(anchor="w", pady=(6, 0))
+        tk.Label(logo_actions, text=("Ce logo appartient au dossier "
+                                     f"« {company.get('name', '')} » : il ne s'affiche "
+                                     "dans aucun autre dossier."),
+                 bg=CARD_ALT, fg=GREEN, font=_font(7), anchor="w", justify="left",
+                 wraplength=380).pack(anchor="w", pady=(3, 0))
         self._update_logo_preview(self.settings_vars["logo_path"].get())
         # Zones de texte libre : elles accueillent les informations qui ne
         # tiennent pas dans un champ légal (assurance décennale, NDA, mentions
@@ -24395,6 +26010,55 @@ class GestionPlusApp:
             return None
         return target if os.path.isfile(target) else None
 
+    def _dossier_logo_folder(self):
+        """Dossier de logos propre au dossier ouvert.
+
+        L'ancien chemin « logos/logo-entreprise.png » était commun à tous les
+        dossiers : le logo de Cor-Tech pouvait donc remplacer celui d'Alice
+        Savry. Chaque dossier reçoit maintenant son propre sous-dossier, dérivé
+        de son chemin et de son code Suite Plus.
+        """
+        code = ""
+        try:
+            code = self.dossier.suite_code()
+        except Exception:
+            code = ""
+        base = code or self.dossier.company.get("name") or "dossier"
+        slug = "".join(ch for ch in str(base).lower()
+                       if ch.isalnum() or ch in "-_")[:40] or "dossier"
+        fingerprint = zlib.crc32(str(getattr(self.dossier, "path", "") or "").encode(
+            "utf-8", "ignore")) & 0xFFFFFFFF
+        return os.path.join(model.data_dir(), "logos", f"{slug}-{fingerprint:08x}")
+
+    def _ensure_dossier_logo(self, path):
+        """Copie un logo partagé dans le dossier du dossier courant, une fois."""
+        if not path or not os.path.isfile(path):
+            return path
+        folder = os.path.abspath(self._dossier_logo_folder())
+        current = os.path.abspath(path)
+        try:
+            inside = os.path.commonpath([folder, current]) == folder
+        except ValueError:
+            inside = False
+        if inside:
+            return path
+        try:
+            os.makedirs(folder, exist_ok=True)
+            ext = os.path.splitext(path)[1].lower() or ".png"
+            dest = os.path.join(folder, "logo" + ext)
+            shutil.copy2(path, dest)
+            if ext in (".jpg", ".jpeg"):
+                converted = self._convert_logo_to_png(dest)
+                if converted:
+                    try:
+                        os.remove(dest)
+                    except OSError:
+                        pass
+                    dest = converted
+            return dest
+        except OSError:
+            return path
+
     def _choose_logo(self):
         path = filedialog.askopenfilename(
             parent=self.root, title="Choisir le logo de l'entreprise",
@@ -24402,10 +26066,10 @@ class GestionPlusApp:
         if not path:
             return
         try:
-            folder = os.path.join(model.data_dir(), "logos")
+            folder = self._dossier_logo_folder()
             os.makedirs(folder, exist_ok=True)
             ext = os.path.splitext(path)[1].lower() or ".png"
-            dest = os.path.join(folder, "logo-entreprise" + ext)
+            dest = os.path.join(folder, "logo" + ext)
             shutil.copy2(path, dest)
             if ext in (".jpg", ".jpeg"):
                 converted = self._convert_logo_to_png(dest)
@@ -24417,6 +26081,7 @@ class GestionPlusApp:
                     dest = converted
             self.settings_vars["logo_path"].set(dest)
             self._update_logo_preview(dest)
+            self.toast("Logo enregistré pour ce dossier uniquement.")
         except OSError as exc:
             messagebox.showerror("Logo", f"Impossible de copier le logo :\n{exc}", parent=self.root)
 
@@ -24695,32 +26360,76 @@ class GestionPlusApp:
                  bg=CARD, fg=MUTED, font=_font(8)).pack(anchor="w", pady=(10, 0))
 
     def _settings_numbering(self, parent):
-        tk.Label(parent, text="Numérotation & séries", bg=CARD, fg=TEXT, font=_font(13, True)).pack(anchor="w")
-        tk.Label(parent, text="Toute modification manuelle d'un compteur impose une justification au prochain document validé.",
-                 bg=CARD, fg=MUTED, font=_font(8)).pack(anchor="w", pady=(2, 8))
-        cols = [("Série", 90), ("Type de document", 240), ("Compteur", 100), ("Prochain numéro", 150)]
+        tk.Label(parent, text="Numérotation & séries", bg=CARD, fg=TEXT,
+                 font=_font(13, True)).pack(anchor="w")
+        tk.Label(parent, text=("Un format par type de pièce : année, séparateurs et longueur du "
+                               "compteur. Toute modification manuelle d'un compteur impose une "
+                               "justification au prochain document validé."),
+                 bg=CARD, fg=MUTED, font=_font(8), justify="left",
+                 wraplength=860).pack(anchor="w", pady=(2, 6))
+        info = tk.Frame(parent, bg=BLUE_SOFT, highlightbackground=BLUE_SOFT,
+                        highlightthickness=1)
+        info.pack(fill="x", pady=(0, 8))
+        tk.Label(info, text=("Jetons : {prefix} = préfixe de la série · {year} = 2027 · "
+                             "{yy} = 27 · {counter:04d} = 0001 · {suffix}. "
+                             "Exemples : DEV-{year}-{counter:04d} → DEV-2027-0001 ; "
+                             "RDV{counter:03d} → RDV001."),
+                 bg=BLUE_SOFT, fg=TEXT, font=_font(8), justify="left",
+                 wraplength=830).pack(anchor="w", padx=10, pady=7)
         table = tk.Frame(parent, bg=CARD)
         table.pack(fill="x")
-        for c, (label, width) in enumerate(cols):
+        headers = [("Série", 55), ("Type de document", 190), ("Compteur", 70),
+                   ("Format du numéro", 270), ("Prochain numéro", 180)]
+        for c, (label, width) in enumerate(headers):
             tk.Label(table, text=label, bg="#EDF1F6", fg="#40536A", font=_font(8, True),
-                     width=max(8, width // 9), anchor="w", padx=6, pady=5).grid(row=0, column=c, sticky="w")
+                     width=max(7, width // 9), anchor="w", padx=6, pady=5).grid(
+                row=0, column=c, sticky="w")
         self.numbering_vars = {}
-        for r, (series, label) in enumerate([("FA", "Facture"), ("DE", "Devis"),
-                                             ("DEX", "Devis d'étude"), ("CM", "Commande"),
-                                             ("BL", "Bon de livraison"), ("AV", "Avoir"),
-                                             ("FD", "Facture d'acompte"), ("AD", "Avoir d'acompte"),
-                                             ("FF", "Facture d'achat"), ("CF", "Commande fournisseur")], 1):
-            tk.Label(table, text=series, bg=CARD, fg=TEXT, font=_font(8, True), padx=6).grid(
-                row=r, column=0, sticky="w")
+        self.numbering_format_vars = {}
+        self.numbering_preview_vars = {}
+        for r, (series, label) in enumerate(model.NUMBERING_DOC_TYPES, 1):
+            tk.Label(table, text=series, bg=CARD, fg=TEXT, font=_font(8, True),
+                     padx=6).grid(row=r, column=0, sticky="w")
             tk.Label(table, text=label, bg=CARD, fg=MUTED, font=_font(8), padx=6).grid(
                 row=r, column=1, sticky="w")
             var = tk.StringVar(value=str(self.dossier.settings["numbering"].get(series, 0)))
             self.numbering_vars[series] = var
-            ttk.Entry(table, textvariable=var, width=10).grid(row=r, column=2, padx=6, pady=2)
-            next_id = max(int(parse_number(var.get())), self.dossier._series_counter(series)) + 1
-            tk.Label(table, text=f"{series}{next_id:08d}",
-                     bg=CARD, fg=MUTED, font=_font(8), padx=6).grid(row=r, column=3, sticky="w")
-        tk.Label(parent, text="Les numéros définitifs sont attribués à la validation. Les brouillons portent un numéro TMP.",
+            ttk.Entry(table, textvariable=var, width=9).grid(row=r, column=2, padx=6, pady=2)
+            fmt_var = tk.StringVar(value=self.dossier.number_format(series))
+            self.numbering_format_vars[series] = fmt_var
+            ttk.Entry(table, textvariable=fmt_var, width=34).grid(
+                row=r, column=3, padx=6, pady=2, sticky="ew")
+            preview = tk.StringVar()
+            self.numbering_preview_vars[series] = preview
+            tk.Label(table, textvariable=preview, bg=CARD, fg=MUTED,
+                     font=_font(8), padx=6).grid(row=r, column=4, sticky="w")
+
+            def refresh(series=series):
+                try:
+                    counter = max(int(parse_number(self.numbering_vars[series].get())),
+                                  self.dossier._series_counter(series)) + 1
+                except Exception:
+                    counter = 1
+                fmt = self.numbering_format_vars[series].get()
+                formats = self.dossier.settings.setdefault("numbering_formats", {})
+                previous = formats.get(series)
+                formats[series] = fmt
+                try:
+                    preview.set(self.dossier.format_number(
+                        series, counter, prefix=series))
+                except Exception:
+                    preview.set("format invalide")
+                finally:
+                    if previous is None:
+                        formats.pop(series, None)
+                    else:
+                        formats[series] = previous
+            fmt_var.trace_add("write", lambda *_a, f=refresh: f())
+            var.trace_add("write", lambda *_a, f=refresh: f())
+            refresh()
+        tk.Label(parent, text=("Les numéros définitifs sont attribués à la validation. "
+                               "Les brouillons portent un numéro TMP. Le compteur reste "
+                               "propre à chaque série."),
                  bg=CARD, fg=MUTED, font=_font(8)).pack(anchor="w", pady=(10, 0))
 
     def _settings_legal(self, parent):
@@ -25698,6 +27407,11 @@ class GestionPlusApp:
                 if not s["company"].get("ape"):
                     s["company"]["ape"] = s["company"].get("naf", "")
                 s["company"]["naf"] = s["company"].get("ape") or s["company"].get("naf", "")
+                # Logo : toujours ranger la copie dans le dossier du dossier
+                # courant pour ne jamais partager le fichier avec un autre.
+                if s["company"].get("logo_path"):
+                    s["company"]["logo_path"] = self._ensure_dossier_logo(
+                        s["company"]["logo_path"])
                 siret = "".join(ch for ch in s["company"].get("siret", "") if ch.isdigit())
                 education = model.education_enabled(self.dossier)
                 # Dossier Éducation : le SIRET reste contrôlé et signalé, mais
@@ -25787,6 +27501,20 @@ class GestionPlusApp:
             elif section == "numbering":
                 for series, var in self.numbering_vars.items():
                     s["numbering"][series] = int(parse_number(var.get()))
+                formats = s.setdefault("numbering_formats", {})
+                for series, var in getattr(self, "numbering_format_vars", {}).items():
+                    value = str(var.get() or "").strip()
+                    if not value:
+                        value = model.DEFAULT_NUMBERING_FORMATS.get(
+                            series, model.NUMBERING_DEFAULT_FORMAT)
+                    if "{counter" not in value:
+                        messagebox.showerror(
+                            "Numérotation",
+                            f"Le format de la série {series} doit contenir "
+                            "{counter} (longueur réglable, ex. {counter:04d}).",
+                            parent=self.root)
+                        return
+                    formats[series] = value
             elif section == "legal":
                 s["legal_mentions"] = [v.get().strip() for v in self.legal_vars if v.get().strip()]
             elif section == "templates":

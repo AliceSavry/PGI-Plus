@@ -1,8 +1,8 @@
 const CACHE_PREFIX = "pgi-plus-risk-plus-web-";
-const CACHE = CACHE_PREFIX + "2.0.5-copies";
+const CACHE = CACHE_PREFIX + "2.0.6";
 const INDEX = new URL("index.html", self.registration.scope).href;
 const ASSETS = new Set([
-  INDEX, "styles.css", "data.js", "core.js", "ui.js", "app.js",
+  INDEX, "styles.css", "data.js", "core.js", "ui.js", "app.js", "pwa-updates.js",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png",
 ].map((path) => new URL(path, self.registration.scope).href));
 
@@ -15,6 +15,10 @@ self.addEventListener("activate", (event) => {
     keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
       .map((key) => caches.delete(key))
   )).then(() => self.clients.claim()));
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "APPLY_UPDATE") event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("fetch", (event) => {

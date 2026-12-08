@@ -16,10 +16,14 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
+import craft_brand as cb
 import gridcraft as gc
 import model
 
 UI = None
+GC_GREEN = "#147A40"
+GC_GREEN_DARK = "#0E5A2E"
+GC_GREEN_SOFT = "#E6F4EC"
 ROW_H = 24
 HEADER_H = 26
 GUTTER = 48
@@ -73,7 +77,7 @@ def _gc_init(self):
     if self.demo and not books:
         # Deux exemples seulement la première fois : le dossier de
         # démonstration montre un classeur de calcul et un suivi.
-        for template in ("suivi", "budget"):
+        for template in ("dashboard", "suivi", "budget"):
             book = gc.from_template(template)
             gc.add(self.dossier, book, save_now=False)
         books = gc.all_workbooks(self.dossier)
@@ -139,15 +143,25 @@ def build_gridcraft(self):
         state["sheet"] = None
     outer = tk.Frame(self.content, bg=UI.BG)
     outer.pack(fill="both", expand=True)
-    UI.accent_bar(outer, 3)
+    tk.Frame(outer, bg=GC_GREEN, height=3).pack(fill="x")
     head = tk.Frame(outer, bg=UI.BG)
     head.pack(fill="x", padx=14, pady=(6, 3))
     left = tk.Frame(head, bg=UI.BG)
     left.pack(side="left")
-    tk.Label(left, text="Tableur", bg=UI.BG, fg=UI.TEXT,
-             font=_f(17, True)).pack(anchor="w")
-    tk.Label(left, text=("Tableurs et bases de données — formules, tableaux, "
-                         "tri, totaux et export Excel .xlsx"),
+    icon = tk.Canvas(left, width=38, height=38, bg=UI.BG,
+                     highlightthickness=0, bd=0)
+    icon.pack(side="left", padx=(0, 7))
+    cb.draw_tile(icon, "gridcraft", 2, 2, 34, bg=UI.BG)
+    names = tk.Frame(left, bg=UI.BG)
+    names.pack(side="left")
+    name_row = tk.Frame(names, bg=UI.BG)
+    name_row.pack(anchor="w")
+    tk.Label(name_row, text="GridCraft", bg=UI.BG, fg=UI.TEXT,
+             font=_f(17, True)).pack(side="left")
+    tk.Label(name_row, text="  par ArtCraft", bg=UI.BG, fg=GC_GREEN,
+             font=_f(7, True)).pack(side="left", pady=(5, 0))
+    tk.Label(names, text=("Tableurs et bases de données — formules, tableaux, "
+                          "tri, totaux et export Excel .xlsx"),
              bg=UI.BG, fg=UI.MUTED, font=_f(8)).pack(anchor="w")
     right = tk.Frame(head, bg=UI.BG)
     right.pack(side="right", pady=3)
@@ -247,8 +261,8 @@ def _gc_build_library(self, card):
     for key, label in (("classeurs", "Classeurs"), ("bases", "Bases"),
                        ("modeles", "Modèles")):
         active = state.get("libtab") == key
-        b = tk.Label(tabs, text=label, bg=UI.ORANGE_SOFT if active else UI.CARD,
-                     fg=UI.ORANGE_DARK if active else UI.MUTED,
+        b = tk.Label(tabs, text=label, bg=GC_GREEN_SOFT if active else UI.CARD,
+                     fg=GC_GREEN_DARK if active else UI.MUTED,
                      font=_f(8, active), padx=8, pady=3, cursor="hand2")
         b.pack(side="left", padx=(0, 2))
         b.bind("<Button-1>", lambda e, k=key: self._gc_set_libtab(k))
@@ -270,8 +284,8 @@ def _gc_set_libtab(self, key):
     self._gc_state["libtab"] = key
     for name, widget in (getattr(self, "gc_lib_tabs", {}) or {}).items():
         active = name == key
-        widget.configure(bg=UI.ORANGE_SOFT if active else UI.CARD,
-                         fg=UI.ORANGE_DARK if active else UI.MUTED,
+        widget.configure(bg=GC_GREEN_SOFT if active else UI.CARD,
+                         fg=GC_GREEN_DARK if active else UI.MUTED,
                          font=_f(8, active))
     _gc_refresh_library(self)
 
@@ -327,18 +341,18 @@ def _gc_refresh_library(self):
     current = state.get("book_id")
     for book in books:
         active = book.get("id") == current
-        bg = UI.ORANGE_SOFT if active else UI.CARD
+        bg = GC_GREEN_SOFT if active else UI.CARD
         row = tk.Frame(holder.body, bg=bg, cursor="hand2",
                        highlightbackground=UI.BORDER, highlightthickness=1)
         row.pack(fill="x", padx=2, pady=1)
         icon = tk.Canvas(row, width=25, height=44, bg=bg, highlightthickness=0)
         icon.pack(side="left", padx=(2, 2))
         UI.draw_icon(icon, "grid", 12, 22, 14,
-                     UI.ORANGE_DARK if active else "#5C7187")
+                     GC_GREEN_DARK if active else "#5C7187")
         box = tk.Frame(row, bg=bg)
         box.pack(side="left", fill="x", expand=True, pady=3)
         tk.Label(box, text=_elide(book.get("name") or "Classeur", 28), bg=bg,
-                 fg=UI.ORANGE_DARK if active else UI.TEXT,
+                 fg=GC_GREEN_DARK if active else UI.TEXT,
                  font=_f(8, True), anchor="w").pack(anchor="w")
         sheets = len(book.get("sheet_order") or [])
         kind = "Base de données" if book.get("kind") == "base" else "Classeur"
@@ -569,8 +583,8 @@ def _gc_sheet_tabs(self):
     state = self._gc_state
     for name in book.get("sheet_order") or []:
         active = name == state.get("sheet")
-        bg = UI.ORANGE_SOFT if active else UI.CARD_ALT
-        fg = UI.ORANGE_DARK if active else UI.TEXT
+        bg = GC_GREEN_SOFT if active else UI.CARD_ALT
+        fg = GC_GREEN_DARK if active else UI.TEXT
         tab = tk.Frame(holder, bg=bg, cursor="hand2",
                        highlightbackground=UI.BORDER, highlightthickness=1)
         tab.pack(side="left", padx=(0, 2), pady=(0, 1))
@@ -598,10 +612,10 @@ def _gc_ribbon_tabs(self):
         active = state.get("ribbon") == name
         box = tk.Frame(tabs, bg=UI.CARD)
         box.pack(side="left")
-        lbl = tk.Label(box, text=name, bg=UI.CARD, fg=UI.ORANGE_DARK if active else UI.MUTED,
+        lbl = tk.Label(box, text=name, bg=UI.CARD, fg=GC_GREEN_DARK if active else UI.MUTED,
                        font=_f(8, active), padx=9, pady=4, cursor="hand2")
         lbl.pack()
-        line = tk.Frame(box, bg=UI.ORANGE if active else UI.CARD, height=2)
+        line = tk.Frame(box, bg=GC_GREEN if active else UI.CARD, height=2)
         line.pack(fill="x")
         lbl.bind("<Button-1>", lambda e, n=name: self._gc_set_ribbon(n))
 
@@ -2351,7 +2365,7 @@ def _gc_new_dialog(self):
     rows = []
     for template in gc.TEMPLATES:
         active = template["id"] == "vide"
-        bg = UI.ORANGE_SOFT if active else UI.CARD
+        bg = GC_GREEN_SOFT if active else UI.CARD
         row = tk.Frame(card, bg=bg, cursor="hand2", highlightbackground=UI.BORDER,
                        highlightthickness=1)
         row.pack(fill="x", padx=8, pady=2)
@@ -2639,7 +2653,8 @@ def _gc_update_clients_dialog(self, book_id=None):
     tk.Label(win, text="Mettre à jour la base clients", bg=UI.BG, fg=UI.TEXT,
              font=_f(14, True)).pack(anchor="w", padx=18, pady=(16, 2))
     tk.Label(win, text=("Les lignes de la feuille « Clients » vont créer ou "
-                        "mettre à jour les fiches du dossier. Rien n'est écrit "
+                        "mettre à jour les fiches du dossier. Une cellule vide "
+                        "conserve la valeur déjà enregistrée. Rien n'est écrit "
                         "avant la confirmation ci-dessous."),
              bg=UI.BG, fg=UI.MUTED, font=_f(8), wraplength=660,
              justify="left").pack(anchor="w", padx=18)

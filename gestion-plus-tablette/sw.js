@@ -29,6 +29,10 @@ self.addEventListener("activate", (event) => {
     .map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data === "APPLY_UPDATE") event.waitUntil(self.skipWaiting());
+});
+
 async function resource(url) {
   const cache = await caches.open(CACHE);
   return await cache.match(url) || networkFetch(url);

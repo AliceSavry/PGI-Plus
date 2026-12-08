@@ -28,7 +28,7 @@ VERSION_FILE = Path(BUNDLE_DIR) / "release-version.txt"
 IS_INSTALLED = VERSION_FILE.is_file()
 if not IS_INSTALLED:
     VERSION_FILE = Path(BUNDLE_DIR).parent / "VERSION"
-VERSION = VERSION_FILE.read_text(encoding="ascii").strip() if VERSION_FILE.is_file() else "2.0.5"
+VERSION = VERSION_FILE.read_text(encoding="ascii").strip() if VERSION_FILE.is_file() else "2.0.6"
 APP_FOLDER = "RiskPlus"
 #: Read-only resources copied out of the executable on first use.
 RESOURCES = ("data", "assets", "mechanics.json")

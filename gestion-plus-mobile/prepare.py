@@ -8,6 +8,7 @@ destination = here / "src" / "gestionplus" / "core"
 modules = (
     "assistant.py", "calendar_sync.py", "client_import.py", "deckcraft.py", "doc_design.py", "ebp_compat.py",
     "gridcraft.py", "model.py", "pdp.py", "qualite.py", "suite_plus.py",
+    "updates.py",
     "webapp.py", "wordcraft.py", "xlsx.py",
 )
 

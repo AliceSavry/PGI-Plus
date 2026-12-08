@@ -19,6 +19,7 @@ DESKTOP = ROOT / "desktop"
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 APP_ID = "fr.pgiplus.riskplus"
 SHARED = ROOT.parent / "packaging"
+UPDATE_MODULE = ROOT.parent / "application/updates.py"
 sys.path.insert(0, str(SHARED))
 import build as runtimes
 import prepare
@@ -158,6 +159,7 @@ def chromebook():
             deb.add_entry(payload, f"./usr/share/pixmaps/{APP_ID}.png",
                           (ROOT / "web/icons/icon-192.png").read_bytes())
             deb.add_entry(payload, app + "/release-version.txt", prepare.version_file())
+            deb.add_entry(payload, app + "/updates.py", UPDATE_MODULE.read_bytes())
             for path in sorted(DESKTOP.rglob("*")):
                 deb.add_entry(payload, app + "/" + path.relative_to(DESKTOP).as_posix(),
                               path.read_bytes() if path.is_file() else None)
@@ -184,6 +186,7 @@ if __name__ == "__main__":
     for directory in (BUILD, DIST, runtimes.BUILD):
         directory.mkdir(exist_ok=True)
     prepare.APP = DESKTOP
+    prepare.EXTRA_FILES = (UPDATE_MODULE,)
     prepare.BUILD = BUILD
     prepare.VERSION = VERSION
     builders[args.platform]()
