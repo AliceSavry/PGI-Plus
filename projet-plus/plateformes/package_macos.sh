@@ -5,7 +5,7 @@ app='publication/disque/Projet Plus.app'
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create target/{aarch64,x86_64}-apple-darwin/release/projet_plus_liquid -output "$app/Contents/MacOS/Projet Plus"
 chmod 755 "$app/Contents/MacOS/Projet Plus"
-lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/Projet Plus"
+lipo "$app/Contents/MacOS/Projet Plus" -verify_arch x86_64 arm64
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
