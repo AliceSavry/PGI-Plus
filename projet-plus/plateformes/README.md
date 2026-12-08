@@ -1,6 +1,6 @@
-# Projet Plus 1.4
+# Projet Plus 1.9
 
-Le code des éditions Mac, Chromebook, Android et web se trouve dans [native-windows](../native-windows). Windows utilise l’exécutable d’origine fourni pour la version 1.4. Les éditions Mac et Chromebook sont fabriquées par le [lancement manuel du workflow](../../.github/workflows/projet-plus.yml).
+Le code commun aux éditions Windows, Mac, Chromebook, Android et web se trouve dans [native-windows](../native-windows). Le fichier Windows inclut l’application et l’installation accessible dans **Paramètres → Installation**. Les éditions Mac et Chromebook sont fabriquées par le [lancement manuel du workflow](../../.github/workflows/projet-plus.yml).
 
 ## Construire la version web
 
@@ -11,7 +11,7 @@ cargo build --manifest-path projet-plus/native-windows/Cargo.toml --locked --rel
 python projet-plus/plateformes/build_web.py wasm-bindgen projet-plus/native-windows/target/wasm32-unknown-unknown/release/projet_plus_web.wasm projet-plus/web-1.4
 ```
 
-Publiez `projet-plus/web-1.4/` sur GitHub Pages. Au premier lancement en ligne, le navigateur prépare l’accès hors connexion. Il conserve les dossiers sur l’appareil. La commande **Enregistrer une copie** crée un portefeuille `.ppplus` à ouvrir avec **Ouvrir un fichier**.
+Publiez `projet-plus/web-1.4/` sur GitHub Pages. Au premier lancement en ligne, le navigateur prépare l’accès hors connexion. Il conserve les dossiers sur l’appareil. La commande **Enregistrer une copie** crée un portefeuille `.ppplus` à ouvrir avec **Ouvrir une sauvegarde**. Ce bouton accepte aussi les anciens fichiers `.json` et `.projetplus.json`.
 
 ## Construire la version Android
 

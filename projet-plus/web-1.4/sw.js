@@ -1,5 +1,5 @@
 const prefix = "pgi-projet-plus-1-4-";
-const cacheName = prefix + "7f5200afdf335a4ffdd0";
+const cacheName = prefix + "e97c3e46b2e7dd481e3e";
 const entry = new URL("index.html", self.registration.scope).href;
 const assets = new Set(["app.css", "app.js", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "projet_plus.js", "projet_plus_bg.wasm", "pwa-updates.js"].map(path => new URL(path, self.registration.scope).href));
 
@@ -12,6 +12,7 @@ self.addEventListener("activate", (event) => {
     .then(() => self.clients.claim()));
 });
 self.addEventListener("message", (event) => {
+  if (event.data === "PGI_UPDATE_ID" && event.ports[0]) event.ports[0].postMessage(cacheName);
   if (event.data === "APPLY_UPDATE") event.waitUntil(self.skipWaiting());
 });
 self.addEventListener("fetch", (event) => {

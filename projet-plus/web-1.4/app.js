@@ -5,7 +5,7 @@ const file = document.querySelector("#file");
 const status = document.querySelector("#status");
 const showStatus = (message) => { status.textContent = message; status.hidden = !message; };
 const chooseFile = (pdf) => {
-  file.accept = pdf ? ".pdf,application/pdf" : ".ppplus,.txt,.md,.pdf";
+  file.accept = pdf ? ".pdf,application/pdf" : ".projetplus.json,.json,.ppplus,.txt,.md,.pdf";
   file.value = "";
   file.click();
 };

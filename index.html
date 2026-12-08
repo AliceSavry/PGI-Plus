@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Téléchargez Gestion Plus, Projet Plus et Risk Plus pour Windows, Mac, Chromebook et tablette selon le logiciel.">
-  <title>Gestion Plus, Projet Plus et Risk Plus — Téléchargements | PGI Plus</title>
+  <meta name="description" content="Téléchargez Gestion Plus, Projet Plus, Risk Plus et Compta Plus pour Windows, Mac, Chromebook et tablette selon le logiciel.">
+  <title>Gestion Plus, Projet Plus, Risk Plus et Compta Plus — Téléchargements | PGI Plus</title>
   <link rel="stylesheet" href="site/accueil.css">
   <script src="site/versions.js" defer></script>
   <script src="site/carrousel.js" defer></script>
@@ -18,6 +18,7 @@
         <a href="#telecharger">Gestion Plus</a>
         <a href="#projet-plus">Projet Plus</a>
         <a href="#risk-plus">Risk Plus</a>
+        <a href="#compta-plus">Compta Plus</a>
         <a href="#logiciels">Les logiciels</a>
         <a href="#aide">Aide</a>
       </nav>
@@ -46,18 +47,25 @@
               <figcaption>Tableau de bord · Données de démonstration</figcaption>
             </figure>
             <figure hidden data-apercu data-name="Projet Plus" data-category="Gestion de projet" data-download="#projet-plus"
-                data-description="Organisez vos tâches, visualisez votre planning et rassemblez les documents de votre projet.">
+                data-description="Planifiez vos projets, organisez vos tâches et suivez votre équipe.">
               <div class="preview-frame">
-                <img src="site/apercu-projet-plus.png" width="1360" height="900" loading="lazy" alt="Projet Plus 1.4, diagramme de Gantt avec les sous-étapes et les dépendances">
+                <img src="site/apercu-projet-plus.png" width="1360" height="900" loading="lazy" alt="Diagramme de Gantt de Projet Plus">
               </div>
-              <figcaption>Diagramme de Gantt · Données de démonstration</figcaption>
+              <figcaption>Diagramme de Gantt de Projet Plus · Données de démonstration</figcaption>
             </figure>
             <figure hidden data-apercu data-name="Risk Plus" data-category="Qualité et risques" data-download="#risk-plus"
-                data-description="Réalisez un diagnostic qualité, suivez vos actions et préparez votre document unique d’évaluation des risques.">
+                data-description="Réalisez un diagnostic qualité, suivez les actions et préparez votre DUERP.">
               <div class="preview-frame">
-                <img src="site/apercu-risk-plus.png" width="1440" height="900" loading="lazy" alt="Risk Plus, tableau de bord du diagnostic qualité et du DUERP">
+                <img src="site/apercu-risk-plus.png" width="1440" height="900" loading="lazy" alt="Tableau Kanban du plan d’actions de Risk Plus">
               </div>
-              <figcaption>Tableau de bord qualité et risques · Données de démonstration</figcaption>
+              <figcaption>Tableau Kanban du plan d’actions de Risk Plus · Données de démonstration</figcaption>
+            </figure>
+            <figure hidden data-apercu data-name="Compta Plus" data-category="Comptabilité" data-download="#compta-plus"
+                data-description="Saisissez vos écritures, rapprochez vos comptes et préparez la TVA et la clôture.">
+              <div class="preview-frame">
+                <img src="site/apercu-compta-plus.png" width="1480" height="940" loading="lazy" alt="Tableau de bord comptable de Compta Plus">
+              </div>
+              <figcaption>Tableau de bord comptable de Compta Plus · Données de démonstration</figcaption>
             </figure>
           </div>
           <div class="preview-controls" data-carrousel-controls hidden>
@@ -66,6 +74,7 @@
               <button type="button" aria-controls="apercus" aria-pressed="true" data-choice="0">Gestion Plus</button>
               <button type="button" aria-controls="apercus" aria-pressed="false" data-choice="1">Projet Plus</button>
               <button type="button" aria-controls="apercus" aria-pressed="false" data-choice="2">Risk Plus</button>
+              <button type="button" aria-controls="apercus" aria-pressed="false" data-choice="3">Compta Plus</button>
             </div>
             <button type="button" class="preview-arrow" data-step="1" aria-controls="apercus" aria-label="Aperçu suivant">›</button>
           </div>
@@ -111,80 +120,112 @@
     <section class="wrap section" id="projet-plus" aria-labelledby="titre-projet-plus">
       <div class="section-heading">
         <h2 id="titre-projet-plus">Télécharger Projet Plus</h2>
-        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/projet-plus-multiplateforme-v1.4.0">Voir la publication et les empreintes sur GitHub</a>
+        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/projet-plus-multiplateforme-v1.9.0">Voir la publication et les empreintes sur GitHub</a>
       </div>
-      <p class="release-info"><strong>Version 1.4</strong> · Mise à jour le <time datetime="2026-12-08T12:05:41Z">8 décembre 2026 à 13:05</time> (heure de Paris)</p>
+      <p>Planifiez vos projets, organisez vos tâches et suivez votre équipe.</p>
+      <p class="release-info"><strong>Version 1.9.0</strong> · Mise à jour le <time datetime="2026-12-08T21:18:37Z">8 décembre 2026 à 22:18</time> (heure de Paris)</p>
       <div class="platforms">
         <article class="card platform" id="projet-plus-natif">
           <div class="card-heading"><h3>Windows</h3><span class="format">.exe</span></div>
-          <p>Pour les PC 64 bits. Ouvrez <strong>ProjetPlus.exe</strong>. Pour ajouter un raccourci, utilisez <strong>Paramètres → Installation</strong> dans Projet Plus.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.4.0/ProjetPlus.exe">Télécharger pour Windows <span aria-hidden="true">↓</span></a>
+          <p>Ouvrez <strong>ProjetPlus.exe</strong>, puis choisissez <strong>Paramètres → Installation</strong> pour ajouter le logiciel au menu Démarrer.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.9.0/ProjetPlus.exe">Télécharger pour Windows <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Mac</h3><span class="format">.dmg</span></div>
-          <p>Pour Mac Intel et Apple Silicon à partir de macOS 13. Ouvrez le disque, puis glissez Projet Plus dans Applications.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.4.0/ProjetPlus-macOS.dmg">Télécharger pour Mac <span aria-hidden="true">↓</span></a>
+          <p>Pour les Mac Intel et Apple Silicon à partir de macOS 13. Ouvrez le disque, puis glissez Projet Plus dans Applications.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.9.0/ProjetPlus-macOS.dmg">Télécharger pour Mac <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Chromebook</h3><span class="format">.deb</span></div>
-          <p>Activez <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a>, puis ouvrez le paquet correspondant à votre processeur.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.4.0/ProjetPlus-Chromebook-amd64.deb">Intel ou AMD <span aria-hidden="true">↓</span></a>
-          <a class="button outline" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.4.0/ProjetPlus-Chromebook-arm64.deb">ARM <span aria-hidden="true">↓</span></a>
+          <p>Activez <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a>, puis choisissez le paquet correspondant à votre processeur.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.9.0/ProjetPlus-Chromebook-amd64.deb">Intel ou AMD <span aria-hidden="true">↓</span></a> <a class="button outline" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.9.0/ProjetPlus-Chromebook-arm64.deb">ARM <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Android</h3><span class="format">.apk</span></div>
-          <p>Ouvrez le fichier APK signé sur votre appareil pour installer Projet Plus.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.4.0/ProjetPlus-Android.apk">Télécharger pour Android <span aria-hidden="true">↓</span></a>
+          <p>Installez l’application signée à partir du fichier téléchargé.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/projet-plus-multiplateforme-v1.9.0/ProjetPlus-Android.apk">Télécharger pour Android <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>iPad et version web</h3><span class="format">App web</span></div>
-          <p>Ouvrez Projet Plus dans votre navigateur. Sur iPad, utilisez <strong>Safari → Partager → Sur l’écran d’accueil</strong>. Le premier lancement en ligne prépare l’accès hors connexion.</p>
+          <p>Sur iPad, ouvrez Safari puis choisissez <strong>Partager → Sur l’écran d’accueil</strong>. Un premier lancement avec une connexion prépare l’accès hors connexion.</p>
           <a class="button download" href="projet-plus/web-1.4/">Ouvrir Projet Plus en ligne <span aria-hidden="true">↗</span></a>
         </article>
       </div>
+      <p>Le bouton <strong>Ouvrir une sauvegarde</strong> accepte les fichiers .json, .projetplus.json et .ppplus.</p>
     </section>
 
     <section class="wrap section" id="risk-plus" aria-labelledby="titre-risk-plus">
       <div class="section-heading">
         <h2 id="titre-risk-plus">Télécharger Risk Plus</h2>
-        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/risk-plus-v2.0.6">Voir la version sur GitHub</a>
+        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/risk-plus-v3.2.0">Voir la publication et les empreintes sur GitHub</a>
       </div>
-      <p>Réalisez un diagnostic qualité, évaluez les risques, suivez vos actions et préparez votre DUERP.</p>
-      <p class="release-info"><strong>Version 2.0.6</strong> · Mise à jour le <time datetime="2026-12-08T11:12:46Z">8 décembre 2026 à 12:12</time> (heure de Paris)</p>
+      <p>Réalisez un diagnostic qualité, suivez les actions et préparez votre DUERP.</p>
+      <p class="release-info"><strong>Version 3.2.0</strong> · Mise à jour le <time datetime="2026-12-08T21:21:50Z">8 décembre 2026 à 22:21</time> (heure de Paris)</p>
       <div class="platforms">
-        <article class="card platform">
-          <div class="card-heading"><h3>Windows</h3><span class="format">.exe</span></div>
-          <p>Pour les PC Intel ou AMD 64 bits. Lancez l’installateur et retrouvez Risk Plus dans le menu Démarrer.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v2.0.6/RiskPlus-Windows-Setup.exe">Risk Plus pour Windows <span aria-hidden="true">↓</span></a>
-        </article>
         <article class="card platform" id="risk-plus-natif">
-          <div class="card-heading"><h3>Aperçu natif Windows</h3><span class="format">.exe</span></div>
-          <p>Retrouvez les nouveautés du 8 décembre pour Windows 64 bits. Tableau Kanban des actions, changement de dossier et assistant IA facultatif.</p>
-          <p class="release-info"><strong>Version 3.2.0</strong> · <time datetime="2026-12-08T11:23:36Z">8 décembre 2026 à 12:23</time> (heure de Paris)</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-natif-v3.2.0/RiskPlus-Natif-Windows.exe">Télécharger Risk Plus natif <span aria-hidden="true">↓</span></a>
+          <div class="card-heading"><h3>Windows</h3><span class="format">.exe</span></div>
+          <p>Ouvrez l’installateur pour ajouter Risk Plus au menu Démarrer. Pour PC Intel ou AMD 64 bits.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v3.2.0/RiskPlus-Windows-Setup.exe">Télécharger pour Windows <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Mac</h3><span class="format">.dmg</span></div>
-          <p>Pour les Mac Intel et Apple Silicon. Ouvrez le disque, puis lancez <strong>Installer Risk Plus.pkg</strong>.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v2.0.6/RiskPlus-macOS.dmg">Risk Plus pour Mac <span aria-hidden="true">↓</span></a>
+          <p>Pour les Mac Intel et Apple Silicon à partir de macOS 13. Ouvrez le disque, puis glissez Risk Plus dans Applications.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v3.2.0/RiskPlus-macOS.dmg">Télécharger pour Mac <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
           <div class="card-heading"><h3>Chromebook</h3><span class="format">.deb</span></div>
-          <p>Pour les Chromebook 64 bits avec <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a> activé. Si Linux est indisponible, <a href="risk-plus/web/">ouvrez la version web</a>.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v2.0.6/RiskPlus-Chromebook-Autonome.deb">Risk Plus pour Chromebook <span aria-hidden="true">↓</span></a>
+          <p>Activez <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a>, puis choisissez le paquet correspondant à votre processeur.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v3.2.0/RiskPlus-Chromebook-amd64.deb">Intel ou AMD <span aria-hidden="true">↓</span></a> <a class="button outline" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v3.2.0/RiskPlus-Chromebook-arm64.deb">ARM <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
-          <div class="card-heading"><h3>Tablette Android</h3><span class="format">.apk</span></div>
-          <p>Installez l’application signée à partir du fichier téléchargé. Elle s’ouvre depuis l’écran d’accueil et fonctionne hors connexion.</p>
-          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v2.0.6/RiskPlus-Android.apk">Risk Plus pour Android <span aria-hidden="true">↓</span></a>
+          <div class="card-heading"><h3>Android</h3><span class="format">.apk</span></div>
+          <p>Installez l’application signée à partir du fichier téléchargé.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v3.2.0/RiskPlus-Android.apk">Télécharger pour Android <span aria-hidden="true">↓</span></a>
         </article>
         <article class="card platform">
-          <div class="card-heading"><h3>iPad</h3><span class="format">App web</span></div>
-          <p>Dans Safari, touchez <strong>Partager → Sur l’écran d’accueil → Ouvrir comme app web → Ajouter</strong>. Ouvrez ensuite Risk Plus depuis son icône une première fois avec une connexion.</p>
-          <a class="button download" href="risk-plus/web/">Ouvrir Risk Plus sur iPad <span aria-hidden="true">↗</span></a>
+          <div class="card-heading"><h3>iPad et version web</h3><span class="format">App web</span></div>
+          <p>Sur iPad, ouvrez Safari puis choisissez <strong>Partager → Sur l’écran d’accueil</strong>. Un premier lancement avec une connexion prépare l’accès hors connexion.</p>
+          <a class="button download" href="risk-plus/web/">Ouvrir Risk Plus en ligne <span aria-hidden="true">↗</span></a>
         </article>
       </div>
-      <p>Vos dossiers Risk Plus sont enregistrés sur votre appareil. Sur tablette, utilisez <strong>Enregistrer une copie</strong> pour conserver une sauvegarde.</p>
+      <p>Le bouton <strong>Enregistrer une copie</strong> conserve une sauvegarde JSON que vous pouvez rouvrir dans l’application.</p>
+    </section>
+
+    <section class="wrap section" id="compta-plus" aria-labelledby="titre-compta-plus">
+      <div class="section-heading">
+        <h2 id="titre-compta-plus">Télécharger Compta Plus</h2>
+        <a href="https://github.com/AliceSavry/PGI-Plus/releases/tag/compta-plus-v1.0.0">Voir la publication et les empreintes sur GitHub</a>
+      </div>
+      <p>Saisissez vos écritures, rapprochez vos comptes et préparez la TVA et la clôture.</p>
+      <p class="release-info"><strong>Version 1.0.0</strong> · Mise à jour le <time datetime="2026-12-08T21:22:33Z">8 décembre 2026 à 22:22</time> (heure de Paris)</p>
+      <div class="platforms">
+        <article class="card platform">
+          <div class="card-heading"><h3>Windows</h3><span class="format">.exe</span></div>
+          <p>Ouvrez l’installateur pour ajouter Compta Plus au menu Démarrer. Pour PC Intel ou AMD 64 bits.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/compta-plus-v1.0.0/ComptaPlus-Windows-Setup.exe">Télécharger pour Windows <span aria-hidden="true">↓</span></a>
+        </article>
+        <article class="card platform">
+          <div class="card-heading"><h3>Mac</h3><span class="format">.dmg</span></div>
+          <p>Pour les Mac Intel et Apple Silicon à partir de macOS 13. Ouvrez le disque, puis glissez Compta Plus dans Applications.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/compta-plus-v1.0.0/ComptaPlus-macOS.dmg">Télécharger pour Mac <span aria-hidden="true">↓</span></a>
+        </article>
+        <article class="card platform">
+          <div class="card-heading"><h3>Chromebook</h3><span class="format">.deb</span></div>
+          <p>Activez <a href="https://support.google.com/chromebook/answer/9145439?hl=fr">l’environnement Linux</a>, puis choisissez le paquet correspondant à votre processeur.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/compta-plus-v1.0.0/ComptaPlus-Chromebook-amd64.deb">Intel ou AMD <span aria-hidden="true">↓</span></a> <a class="button outline" href="https://github.com/AliceSavry/PGI-Plus/releases/download/compta-plus-v1.0.0/ComptaPlus-Chromebook-arm64.deb">ARM <span aria-hidden="true">↓</span></a>
+        </article>
+        <article class="card platform">
+          <div class="card-heading"><h3>Android</h3><span class="format">.apk</span></div>
+          <p>Installez l’application signée à partir du fichier téléchargé.</p>
+          <a class="button download" href="https://github.com/AliceSavry/PGI-Plus/releases/download/compta-plus-v1.0.0/ComptaPlus-Android.apk">Télécharger pour Android <span aria-hidden="true">↓</span></a>
+        </article>
+        <article class="card platform">
+          <div class="card-heading"><h3>iPad et version web</h3><span class="format">App web</span></div>
+          <p>Sur iPad, ouvrez Safari puis choisissez <strong>Partager → Sur l’écran d’accueil</strong>. Un premier lancement avec une connexion prépare l’accès hors connexion.</p>
+          <a class="button download" href="compta-plus/web/">Ouvrir Compta Plus en ligne <span aria-hidden="true">↗</span></a>
+        </article>
+      </div>
+      <p>Utilisez <strong>Enregistrer une copie</strong> et <strong>Ouvrir une sauvegarde</strong> pour sauvegarder ou restaurer les dossiers web au format JSON.</p>
     </section>
 
     <section class="suite" id="logiciels" aria-labelledby="titre-logiciels">
@@ -197,14 +238,19 @@
             <a href="#telecharger">Télécharger <span aria-hidden="true">↗</span></a>
           </article>
           <article class="card product available">
-            <h3 class="product-name"><img src="risk-plus/web/icons/icon-192.png" width="32" height="32" alt="">Risk Plus</h3><p>Gestion des risques</p>
-            <p class="release-info"><strong>Version 2.0.6</strong><br><time datetime="2026-12-08T11:12:46Z">8 décembre 2026 à 12:12</time></p>
+            <h3 class="product-name"><img src="risk-plus/web/icons/icon-192.png" width="32" height="32" alt="">Risk Plus</h3><p>Qualité et risques</p>
+            <p class="release-info"><strong>Version 3.2.0</strong><br><time datetime="2026-12-08T21:21:50Z">8 décembre 2026 à 22:21</time></p>
             <a href="#risk-plus">Télécharger <span aria-hidden="true">↗</span></a>
           </article>
           <article class="card product available">
             <h3 class="product-name"><img src="projet-plus/tablette/icon-192.png" width="32" height="32" alt="">Projet Plus</h3><p>Gestion de projet</p>
-            <p class="release-info"><strong>Version 1.4</strong><br><time datetime="2026-12-08T12:05:41Z">8 décembre 2026 à 13:05</time></p>
+            <p class="release-info"><strong>Version 1.9.0</strong><br><time datetime="2026-12-08T21:18:37Z">8 décembre 2026 à 22:18</time></p>
             <a href="#projet-plus">Télécharger <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="card product available">
+            <h3 class="product-name"><img src="compta-plus/web/icons/icon-192.png" width="32" height="32" alt="">Compta Plus</h3><p>Comptabilité</p>
+            <p class="release-info"><strong>Version 1.0.0</strong><br><time datetime="2026-12-08T21:22:33Z">8 décembre 2026 à 22:22</time></p>
+            <a href="#compta-plus">Télécharger <span aria-hidden="true">↗</span></a>
           </article>
         </div>
         <div class="roadmap" aria-labelledby="titre-projets">
@@ -251,14 +297,14 @@
         </details>
         <details>
           <summary>Sauvegarder puis rouvrir un dossier sur tablette</summary>
-          <p>Choisissez <strong>Enregistrer une copie</strong> dans Gestion Plus, Risk Plus ou Projet Plus. Enregistrez le fichier dans l’app <strong>Fichiers</strong> sur iPad, ou retrouvez-le dans <strong>Téléchargements</strong>.</p>
+          <p>Choisissez <strong>Enregistrer une copie</strong> dans Gestion Plus, Risk Plus, Projet Plus ou Compta Plus. Enregistrez le fichier dans l’app <strong>Fichiers</strong> sur iPad, ou retrouvez-le dans <strong>Téléchargements</strong>.</p>
           <p>Pour reprendre votre travail, ouvrez le même logiciel, choisissez <strong>Ouvrir une copie</strong> et sélectionnez le fichier enregistré. Vous pouvez aussi transférer la copie vers un autre appareil.</p>
         </details>
         <p>Les installateurs Windows et Mac sont distribués sans signature éditeur reconnue. Vérifiez que le téléchargement vient de cette page ou du dépôt GitHub d’Alice Savry.</p>
         <details>
           <summary>Sur Mac</summary>
           <ol>
-            <li>Ouvrez le DMG. Pour Projet Plus, glissez l’application dans Applications. Pour Gestion Plus et Risk Plus, lancez le programme d’installation dans le disque.</li>
+            <li>Ouvrez le DMG. Pour Projet Plus, Risk Plus et Compta Plus, glissez l’application dans Applications. Pour Gestion Plus, lancez le programme d’installation dans le disque.</li>
             <li>Si macOS affiche un avertissement, ouvrez <strong>Réglages Système → Confidentialité et sécurité</strong>.</li>
             <li>Sous <strong>Sécurité</strong>, choisissez <strong>Ouvrir quand même</strong> si ce bouton est disponible.</li>
           </ol>
@@ -268,7 +314,7 @@
           <summary>Sur Windows</summary>
           <ol>
             <li>Si SmartScreen affiche « Windows a protégé votre ordinateur », choisissez <strong>Informations complémentaires → Exécuter quand même</strong>, si cette option est proposée.</li>
-            <li>Si seul le format EXE est refusé, essayez le fichier MSI de <a data-gestion-asset="Windows-x64.msi" href="https://github.com/AliceSavry/PGI-Plus/releases/download/v1.1.9/GestionPlus-Windows-x64.msi">Gestion Plus</a> ou de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v2.0.6/RiskPlus-Windows-x64.msi">Risk Plus</a>.</li>
+            <li>Si seul le format EXE est refusé, essayez le fichier MSI de <a data-gestion-asset="Windows-x64.msi" href="https://github.com/AliceSavry/PGI-Plus/releases/download/v1.1.9/GestionPlus-Windows-x64.msi">Gestion Plus</a> ou de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/risk-plus-v3.2.0/RiskPlus-Windows-x64.msi">Risk Plus</a>, ou celui de <a href="https://github.com/AliceSavry/PGI-Plus/releases/download/compta-plus-v1.0.0/ComptaPlus-Windows-x64.msi">Compta Plus</a>.</li>
           </ol>
           <p>Si la politique de votre établissement bloque l’installation, demandez à votre administrateur de valider le logiciel et conservez les protections de Windows. <a href="https://learn.microsoft.com/fr-fr/windows/apps/package-and-deploy/smartscreen-reputation">Consulter l’aide Microsoft</a></p>
         </details>
