@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Compta Plus" Language="1036" Version="1.0.0"
+           Manufacturer="PGI Plus" UpgradeCode="{14B53239-0532-4E82-8C46-A97BC6BF72E5}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="Une version plus recente de Compta Plus est deja installee." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="ComptaIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="ComptaIcon" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="PGI" Name="PGI Plus">
+          <Directory Id="INSTALLFOLDER" Name="Compta Plus" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="SHORTCUTDIR" Name="PGI Plus" />
+      </Directory>
+    </Directory>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="Program" Guid="{7638BA9C-E9FD-4153-96E7-EF5AFF1CA0E1}" Win64="yes">
+        <File Id="ComptaPlusExe" Name="ComptaPlus.exe" Source="$(var.ComptaExe)" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveParentFolder" Directory="PGI" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\PGIPlus\ComptaPlus" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="SHORTCUTDIR">
+      <Component Id="Shortcut" Guid="{3317A3C5-5B25-4C90-9452-0D8B5E754495}" Win64="yes">
+        <Shortcut Id="StartMenu" Name="Compta Plus" Target="[INSTALLFOLDER]ComptaPlus.exe" WorkingDirectory="INSTALLFOLDER" Icon="ComptaIcon" />
+        <RemoveFolder Id="RemoveShortcutFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\PGIPlus\ComptaPlus" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Main" Title="Compta Plus" Level="1"><ComponentRef Id="Program" /><ComponentRef Id="Shortcut" /></Feature>
+  </Product>
+</Wix>

@@ -1,0 +1,25 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'fr.pgiplus.comptaplus'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'fr.pgiplus.comptaplus'
+        minSdk 24
+        targetSdk 36
+        versionCode 1000000
+        versionName '1.0.0'
+    }
+
+    sourceSets {
+        main.assets.srcDirs = [providers.gradleProperty('comptaPlusAssets').orElse('../../../web').get()]
+    }
+}
+
+dependencies {
+    implementation 'androidx.collection:collection:1.1.0'
+    implementation 'androidx.core:core:1.13.0'
+    implementation 'androidx.profileinstaller:profileinstaller:1.4.0'
+    implementation 'androidx.webkit:webkit:1.15.0'
+}
