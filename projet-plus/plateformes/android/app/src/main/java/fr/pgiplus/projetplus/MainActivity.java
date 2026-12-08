@@ -118,7 +118,10 @@ public class MainActivity extends Activity {
                 if (pendingImport != null) pendingImport.onReceiveValue(null);
                 pendingImport = result;
                 try {
-                    startActivityForResult(params.createIntent(), IMPORT);
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*");
+                    startActivityForResult(picker, IMPORT);
                 } catch (ActivityNotFoundException exception) {
                     pendingImport = null;
                     result.onReceiveValue(null);
