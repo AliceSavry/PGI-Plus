@@ -1,4 +1,4 @@
-//! Application shell: pastel liquid-glass window, navigation, search, dialogs
+﻿//! Application shell: pastel liquid-glass window, navigation, search, dialogs
 //! and persistence. Page bodies live in `pages/`.
 
 use eframe::egui::{
@@ -12,6 +12,7 @@ use crate::ai;
 use crate::data;
 use crate::data::*;
 use crate::date;
+use crate::ecosystem;
 use crate::mcp;
 use crate::mcp_server::ServerHandle;
 use crate::model::{self, DocKind, Page, Tone};
@@ -62,6 +63,12 @@ pub struct DiagnosticForm {
     pub date_text: String,
     pub copy_risks: bool,
     pub copy_actions: bool,
+}
+
+#[derive(Clone)]
+pub struct PgiSetupForm {
+    pub key: String,
+    pub path: String,
 }
 
 #[derive(Clone, Default)]
@@ -117,6 +124,11 @@ pub struct RiskApp {
     updates: crate::updates::UpdateCheck,
     restore_path: Option<String>,
     pending_restore: Option<Workspace>,
+    pub pgi: ecosystem::Config,
+    pub pgi_imported: Vec<ecosystem::Incoming>,
+    pub pgi_import_error: String,
+    pub pgi_setup: Option<PgiSetupForm>,
+    pub pgi_shared_form: Option<String>,
 }
 
 impl RiskApp {
@@ -126,6 +138,8 @@ impl RiskApp {
         start_page: Option<Page>,
         start_tab: Option<usize>,
         start_open: Option<String>,
+        pgi_shared: Option<String>,
+        pgi_dossier: Option<String>,
     ) -> Self {
         theme::install(&cc.egui_ctx);
         let reference = data::load_reference();
@@ -138,6 +152,13 @@ impl RiskApp {
         #[cfg(target_arch = "wasm32")]
         let (ws, path) = crate::browser::load(&reference.questions);
         let save_path = path.unwrap_or_else(|| "risk_plus_workspace.json".into());
+        let mut pgi = ecosystem::Config::load(&save_path);
+        if let Some(shared) = pgi_shared {
+            if !shared.trim().is_empty() {
+                pgi.shared_dir = shared;
+            }
+        }
+        let pgi_imported = ecosystem::incoming(&pgi);
         let workspace_bytes = std::fs::metadata(&save_path)
             .map(|m| m.len())
             .unwrap_or_else(|_| {
@@ -201,8 +222,20 @@ impl RiskApp {
                     "RiskPlus-macOS.dmg"
                 } else if cfg!(target_arch = "aarch64") { "RiskPlus-Chromebook-arm64.deb" } else { "RiskPlus-Chromebook-amd64.deb" },
                 download: "https://alicesavry.github.io/PGI-Plus/#risk-plus",
-            }),
+            }, data::workspace_fallback_path().with_file_name("derniere-version-signalee.txt")),
+            pgi,
+            pgi_imported,
+            pgi_import_error: String::new(),
+            pgi_setup: None,
+            pgi_shared_form: None,
         };
+        if let Some(id) = pgi_dossier {
+            if let Some(i) = app.ws.dossiers.iter().position(|d| d.id == id) {
+                app.ws.active = app.ws.dossiers[i].id.clone();
+                app.selected_risk = app.ws.dossiers[i].state.risks.first().map(|r| r.id);
+                app.selected_duerp = app.ws.dossiers[i].state.duerp.risks.first().map(|r| r.id);
+            }
+        }
         if let Some(tab) = start_tab {
             app.duerp_tab = tab.min(3);
         }
@@ -247,6 +280,22 @@ impl RiskApp {
                 "quick" => {
                     app.quick_create = true;
                 }
+                "pgi-switch" => {
+                    app.page = Page::Ecosystem;
+                    cc.egui_ctx
+                        .memory_mut(|m| m.toggle_popup(egui::Id::new("pgi_switch_popup")));
+                }
+                "pgi-shared" => {
+                    app.page = Page::Ecosystem;
+                    app.pgi_shared_form = Some(app.pgi.shared_dir.clone());
+                }
+                other if other.starts_with("pgi-connect:") => {
+                    app.page = Page::Ecosystem;
+                    app.pgi_setup = Some(PgiSetupForm {
+                        key: other["pgi-connect:".len()..].to_string(),
+                        path: String::new(),
+                    });
+                }
                 other if other.starts_with("search:") => {
                     app.search = other["search:".len()..].to_string();
                 }
@@ -285,6 +334,9 @@ impl RiskApp {
                 self.workspace_bytes = bytes;
                 self.saved_at = Instant::now();
                 self.dirty = false;
+                if self.pgi.auto_publish {
+                    let _ = ecosystem::publish(&self.ws, &self.pgi, &self.reference);
+                }
             }
             Err(error) => {
                 self.saved_at = Instant::now();
@@ -464,10 +516,176 @@ impl RiskApp {
         }
     }
 
+    pub fn save_pgi(&mut self) {
+        if let Err(e) = self.pgi.save(&self.save_path) {
+            self.toast(format!("Réglages PGI Plus non enregistrés : {e}"));
+        }
+    }
+
+    /// Writes the Risk Plus section of the shared PGI Plus folder. The other
+    /// modules keep their own files, so a publication never overwrites them.
+    pub fn publish_pgi(&mut self) {
+        match ecosystem::publish(&self.ws, &self.pgi, &self.reference) {
+            Ok(path) => {
+                let name = self.dossier().name.clone();
+                self.pgi
+                    .note("Publication", &format!("{name} · {}", path.display()));
+                self.save_pgi();
+                self.pgi_imported = ecosystem::incoming(&self.pgi);
+                self.pgi_import_error.clear();
+                self.toast(format!("Dossier publié pour PGI Plus · {}", path.display()));
+            }
+            Err(e) => {
+                self.toast(format!("Publication PGI Plus impossible : {e}"));
+            }
+        }
+    }
+
+    pub fn reload_pgi(&mut self) {
+        self.pgi_imported = ecosystem::incoming(&self.pgi);
+        self.pgi_import_error.clear();
+        self.toast(format!(
+            "{} module(s) ont publié dans le dossier partagé",
+            self.pgi_imported.len()
+        ));
+    }
+
     /// The instant dossier switcher shown under the top-bar chip. Every
     /// dossier lives in the same autosaved workspace, so picking one never
     /// exports or closes anything: the current dossier is saved and the next
     /// one becomes active in place.
+    /// The suite switcher opened by the four-tile button in the top bar.
+    /// Every module is listed once; a module that is not installed can still
+    /// be connected from here (and the shared PGI Plus folder configured).
+    fn pgi_switcher_menu(&mut self, ui: &mut Ui, _popup_id: egui::Id) {
+        ui.set_width(430.0);
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::same(8), primary_dark());
+            for (i, c) in [primary(), rgb(0x5B8DEF), rgb(0x4CBFA4), rgb(0xC7A2F5)]
+                .iter()
+                .enumerate()
+            {
+                let x = r.left() + 8.0 + (i as f32 % 2.0) * 8.0;
+                let y = r.top() + 8.0 + (i as f32 / 2.0) * 8.0;
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(6.0)),
+                    CornerRadius::same(2),
+                    *c,
+                );
+            }
+            ui.vertical(|ui| {
+                ui.label(RichText::new("PGI Plus").size(14.0).color(ink()));
+                ui.label(
+                    RichText::new("Le même dossier dans tous vos modules")
+                        .size(9.6)
+                        .color(muted()),
+                );
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let connected = ecosystem::connected_count(&self.pgi);
+                pill(ui, &format!("{connected} / 7"), if connected > 1 { Tone::Green } else { Tone::Amber });
+            });
+        });
+        ui.add_space(6.0);
+        hline(ui);
+        ui.add_space(4.0);
+        let mut changed = false;
+        for def in ecosystem::MODULES.iter() {
+            let (status, tone) = ecosystem::status(&self.pgi, def);
+            let installed = ecosystem::module_path(&self.pgi, def).is_some();
+            let active = def.own;
+            let (rect, resp) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), 43.0),
+                Sense::click(),
+            );
+            if active {
+                ui.painter().rect_filled(rect, CornerRadius::same(8), primary_soft());
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect, CornerRadius::same(8), rgb(0xF4F7FA));
+            }
+            let tile = egui::Rect::from_min_size(
+                rect.min + Vec2::new(7.0, 6.0),
+                Vec2::splat(30.0),
+            );
+            let (fg, bg) = tone_colors(def.tone);
+            ui.painter().rect_filled(tile, CornerRadius::same(8), bg);
+            ui.painter().text(
+                tile.center(),
+                Align2::CENTER_CENTER,
+                def.monogram,
+                FontId::proportional(9.5),
+                fg,
+            );
+            ui.painter().text(
+                rect.left_top() + Vec2::new(46.0, 10.0),
+                Align2::LEFT_TOP,
+                def.name,
+                FontId::proportional(12.0),
+                ink(),
+            );
+            ui.painter().text(
+                rect.left_top() + Vec2::new(46.0, 25.0),
+                Align2::LEFT_TOP,
+                def.role,
+                FontId::proportional(9.2),
+                muted(),
+            );
+            let (sfg, sbg) = tone_colors(tone);
+            let sfont = FontId::proportional(9.2);
+            let galley = ui
+                .painter()
+                .layout_no_wrap(status.clone(), sfont.clone(), sfg);
+            let sw = galley.size().x + 14.0;
+            let srect = egui::Rect::from_min_size(
+                egui::pos2(rect.right() - sw - 7.0, rect.center().y - 9.0),
+                Vec2::new(sw, 18.0),
+            );
+            ui.painter().rect_filled(srect, CornerRadius::same(9), sbg);
+            ui.painter().text(srect.center(), Align2::CENTER_CENTER, status, sfont, sfg);
+            if resp.clicked() {
+                if active {
+                    self.page = Page::Ecosystem;
+                } else if installed {
+                    match ecosystem::launch(&self.pgi, def, &self.dossier().id) {
+                        Ok(()) => self.toast(format!("Ouverture de {}…", def.name)),
+                        Err(e) => self.toast(e),
+                    }
+                } else {
+                    self.page = Page::Ecosystem;
+                    self.pgi_setup = Some(PgiSetupForm {
+                        key: def.key.to_string(),
+                        path: self.pgi.link(def.key).unwrap_or("").to_string(),
+                    });
+                }
+                changed = true;
+            }
+        }
+        ui.add_space(4.0);
+        hline(ui);
+        ui.add_space(5.0);
+        ui.horizontal(|ui| {
+            if button(ui, "Ouvrir l'espace PGI Plus", Btn::Primary).clicked() {
+                self.page = Page::Ecosystem;
+                changed = true;
+            }
+            if button(ui, "Dossier partagé…", Btn::Glass).clicked() {
+                self.pgi_shared_form = Some(self.pgi.shared_dir.clone());
+                changed = true;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(
+                    RichText::new(ecosystem::SCHEMA)
+                        .size(9.0)
+                        .color(faint()),
+                );
+            });
+        });
+        if changed {
+            ui.memory_mut(|m| m.close_popup());
+        }
+    }
+
     fn dossier_switch_menu(&mut self, ui: &mut Ui, _popup_id: egui::Id) {
         ui.set_width(386.0);
         let dossiers: Vec<(String, String, String, String, bool, bool, String, bool)> = self
@@ -705,6 +923,9 @@ impl RiskApp {
             theme::install(ctx);
         }
         if self.screenshot.is_some() {
+            // A screenshot must not capture a tooltip left by the mouse
+            // position: suppress hover tooltips for the capture window only.
+            ctx.style_mut(|s| s.interaction.tooltip_delay = 1.0e9);
             ctx.request_repaint();
         }
         #[cfg(target_arch = "wasm32")]
@@ -792,19 +1013,11 @@ impl RiskApp {
 
     fn top_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("topbar")
-            .frame(egui::Frame::new().fill(primary_dark()))
+            .frame(egui::Frame::new().fill(Color32::TRANSPARENT))
             .exact_height(64.0)
             .show(ctx, |ui| {
-                // A thin orange rule is the one signature line of the Gestion Plus chrome.
                 let full = ui.max_rect();
-                ui.painter().rect_filled(
-                    egui::Rect::from_min_max(
-                        egui::pos2(full.left(), full.bottom() - 2.0),
-                        full.right_bottom(),
-                    ),
-                    0,
-                    primary(),
-                );
+                theme::paint_topbar(ui.painter(), full);
                 ui.horizontal(|ui| {
                     ui.add_space(16.0);
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
@@ -812,19 +1025,59 @@ impl RiskApp {
                     ui.add_space(9.0);
                     ui.vertical(|ui| {
                         ui.add_space(1.0);
-                        ui.label(RichText::new("Risk Plus").size(16.5).color(Color32::WHITE));
+                        ui.label(RichText::new("Risk Plus").size(16.5).color(ink()));
                         ui.label(
-                            RichText::new("DIAGNOSTIC QUALITÉ · RISQUES · DUERP")
+                            RichText::new("PGI PLUS · QUALITÉ · RISQUES · DUERP")
                                 .size(7.4)
                                 .color(topbar_muted()),
                         );
                     });
-                    ui.add_space(18.0);
+                    ui.add_space(12.0);
+                    let (suite_rect, suite_resp) =
+                        ui.allocate_exact_size(Vec2::new(34.0, 32.0), Sense::click());
+                    ui.painter().rect_filled(
+                        suite_rect,
+                        CornerRadius::same(8),
+                        if suite_resp.hovered() { topbar_chip() } else { Color32::TRANSPARENT },
+                    );
+                    // The suite mark: four module tiles, not a copied logo.
+                    for (i, c) in [
+                        rgb(0xF5821F),
+                        rgb(0x5B8DEF),
+                        rgb(0x4CBFA4),
+                        rgb(0xC7A2F5),
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        let x = suite_rect.left() + 10.0 + (i as f32 % 2.0) * 10.0;
+                        let y = suite_rect.top() + 8.0 + (i as f32 / 2.0) * 10.0;
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(7.0)),
+                            CornerRadius::same(2),
+                            *c,
+                        );
+                    }
+                    let suite_resp =
+                        suite_resp.on_hover_text("PGI Plus — changer de module ou partager le dossier");
+                    let pgi_popup = egui::Id::new("pgi_switch_popup");
+                    if suite_resp.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(pgi_popup));
+                    }
+                    egui::popup::popup_above_or_below_widget(
+                        ui,
+                        pgi_popup,
+                        &suite_resp,
+                        egui::AboveOrBelow::Below,
+                        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| self.pgi_switcher_menu(ui, pgi_popup),
+                    );
+                    ui.add_space(10.0);
                     let sep = egui::Rect::from_min_size(
                         egui::pos2(ui.cursor().left(), ui.cursor().top() + 16.0),
                         Vec2::new(1.0, 30.0),
                     );
-                    ui.painter().rect_filled(sep, 0, rgba(255, 255, 255, 26));
+                    ui.painter().rect_filled(sep, 0, rgba(29, 43, 58, 22));
                     ui.add_space(16.0);
                     // Active dossier: click opens the instant switcher.
                     let d = self.dossier().clone();
@@ -836,7 +1089,7 @@ impl RiskApp {
                     ui.painter().rect_filled(
                         r,
                         CornerRadius::same(8),
-                        if resp.hovered() { rgb(0x2A4663) } else { topbar_chip() },
+                        if resp.hovered() { rgba(255, 255, 255, 172) } else { topbar_chip() },
                     );
                     ui.painter().circle_filled(
                         egui::pos2(r.left() + 15.0, r.center().y),
@@ -906,7 +1159,7 @@ impl RiskApp {
                                                 .color(topbar_muted()),
                                         )
                                         .frame(false)
-                                        .text_color(Color32::WHITE)
+                                        .text_color(ink())
                                         .font(TextStyle::Body),
                                 );
                             });
@@ -916,13 +1169,13 @@ impl RiskApp {
                         ui.add_space(14.0);
                         let initials = initials(&self.dossier().owner);
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 15.0, rgb(0x2A4663));
+                        ui.painter().circle_filled(r.center(), 15.0, rgba(108, 92, 231, 38));
                         ui.painter().text(
                             r.center(),
                             Align2::CENTER_CENTER,
                             initials,
                             FontId::proportional(10.5),
-                            Color32::WHITE,
+                            violet(),
                         );
                         ui.add_space(6.0);
                         if top_icon_button(ui, "?", "Raccourcis et guide").clicked() {
@@ -944,7 +1197,7 @@ impl RiskApp {
                         }
                         ui.add_space(8.0);
                         let saved = !self.dirty;
-                        let fg = if saved { rgb(0x8FE0BE) } else { rgb(0xF6C77A) };
+                        let fg = if saved { mint() } else { amber() };
                         ui.horizontal(|ui| {
                             let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
                             ui.painter().circle_filled(dot_rect.center(), 3.5, fg);
@@ -980,16 +1233,12 @@ impl RiskApp {
 
     fn sidebar(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("sidebar")
-            .frame(egui::Frame::new().fill(rgb(0xF8FAFC)))
+            .frame(egui::Frame::new().fill(Color32::TRANSPARENT))
             .exact_width(246.0)
             .resizable(false)
             .show(ctx, |ui| {
                 let full = ui.max_rect();
-                ui.painter().vline(
-                    full.right() - 0.5,
-                    full.y_range(),
-                    Stroke::new(1.0_f32, border()),
-                );
+                theme::paint_sidebar(ui.painter(), full);
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -1109,6 +1358,7 @@ impl RiskApp {
                             Page::Guide => self.page_guide(ui),
                             Page::Dossiers => self.page_dossiers(ui),
                             Page::Documents => self.page_documents(ui),
+                            Page::Ecosystem => self.page_ecosystem(ui),
                             Page::Assistant => self.page_assistant(ui),
                         }
                         ui.add_space(24.0);
@@ -1280,6 +1530,8 @@ impl RiskApp {
         self.diagnostic_dialog(ctx);
         self.shortcuts_dialog(ctx);
         self.quick_create_dialog(ctx);
+        self.pgi_setup_dialog(ctx);
+        self.pgi_shared_dialog(ctx);
     }
 
     fn quick_create_dialog(&mut self, ctx: &egui::Context) {
@@ -1293,7 +1545,7 @@ impl RiskApp {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(glass_frame(18, 13, 252))
+            .frame(glass_frame(18, 13, 252).into())
             .show(ctx, |ui| {
                 ui.set_width(390.0);
                 ui.label(
@@ -1373,7 +1625,7 @@ impl RiskApp {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(glass_frame(20, 18, 250))
+            .frame(glass_frame(20, 18, 250).into())
             .show(ctx, |ui| {
                 ui.set_width(380.0);
                 ui.label(RichText::new(message).size(12.0).color(ink_soft()));
@@ -1445,7 +1697,7 @@ impl RiskApp {
                 .default_width(900.0)
         .default_height(720.0)
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .frame(glass_frame(18, 18, 252))
+        .frame(glass_frame(18, 18, 252).into())
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(590.0).show(ui, |ui| {
                 ui.set_width(860.0);
@@ -1597,7 +1849,7 @@ impl RiskApp {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(glass_frame(20, 18, 250))
+            .frame(glass_frame(20, 18, 250).into())
             .show(ctx, |ui| {
                 ui.set_width(430.0);
                 ui.label(RichText::new("Une entreprise, un site, une mission client ou un cas de formation.").size(10.5).color(muted()));
@@ -1670,7 +1922,7 @@ impl RiskApp {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(glass_frame(20, 18, 250))
+            .frame(glass_frame(20, 18, 250).into())
             .show(ctx, |ui| {
                 ui.set_width(430.0);
                 ui.label(RichText::new("Le diagnostic actuel est conservé. Le nouveau repart des mêmes informations et porte sa propre date.").size(10.5).color(muted()));
@@ -1726,7 +1978,7 @@ impl RiskApp {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(glass_frame(20, 18, 250))
+            .frame(glass_frame(20, 18, 250).into())
             .show(ctx, |ui| {
                 ui.set_width(360.0);
                 for (key, label) in [
@@ -1865,40 +2117,16 @@ fn initials(name: &str) -> String {
 }
 
 fn paint_logo(ui: &Ui, rect: egui::Rect) {
-    let p = ui.painter();
-    // The requested mark: a simple "R+" in a coloured square, Gestion Plus orange.
-    p.rect_filled(rect.translate(Vec2::new(0.0, 1.5)), CornerRadius::same(9), rgba(20, 38, 61, 55));
-    p.rect_filled(rect, CornerRadius::same(9), primary());
-    // A slightly darker lower half gives the square depth without an image asset.
-    let lower = egui::Rect::from_min_max(
-        egui::pos2(rect.left(), rect.center().y),
-        rect.right_bottom(),
-    );
-    p.rect_filled(
-        lower,
-        CornerRadius { nw: 0, ne: 0, sw: 9, se: 9 },
-        rgba(194, 98, 13, 70),
-    );
-    p.rect_stroke(
-        rect,
-        CornerRadius::same(9),
-        Stroke::new(1.0_f32, rgba(255, 255, 255, 70)),
-        StrokeKind::Inside,
-    );
-    p.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        "R+",
-        FontId::proportional(15.5),
-        Color32::WHITE,
-    );
+    ui.painter().rect_filled(rect, CornerRadius::same(9), rgb(0xFFAB95));
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, "R+",
+        FontId::proportional(17.0), rgb(0x132036));
 }
 
 /// A compact icon button for the dark top bar.
 fn top_icon_button(ui: &mut Ui, label: &str, tooltip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(7), rgb(0x2A4663));
+        ui.painter().rect_filled(rect, CornerRadius::same(7), rgba(29, 43, 58, 20));
     }
     ui.painter().text(
         rect.center(),

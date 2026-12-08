@@ -2,6 +2,7 @@ mod ai;
 mod app;
 mod data;
 mod date;
+mod ecosystem;
 mod json;
 mod mcp;
 mod mcp_server;
@@ -51,6 +52,9 @@ fn main() -> eframe::Result<()> {
     let mut start_open: Option<String> = None;
     let mut selftest = false;
     let mut mcp_stdio = false;
+    let mut pgi_shared: Option<String> = None;
+    let mut pgi_dossier: Option<String> = None;
+    let mut pgi_publish = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--screenshot" {
@@ -69,6 +73,16 @@ fn main() -> eframe::Result<()> {
             start_tab = args.next().and_then(|v| v.parse().ok());
         } else if arg == "--open" {
             start_open = args.next();
+        } else if arg == "--pgi-shared" {
+            pgi_shared = args.next();
+        } else if let Some(rest) = arg.strip_prefix("--pgi-shared=") {
+            pgi_shared = Some(rest.to_string());
+        } else if arg == "--pgi-dossier" {
+            pgi_dossier = args.next();
+        } else if let Some(rest) = arg.strip_prefix("--pgi-dossier=") {
+            pgi_dossier = Some(rest.to_string());
+        } else if arg == "--pgi-publish" {
+            pgi_publish = true;
         } else if arg == "--selftest" {
             selftest = true;
         } else if arg == "--mcp-stdio" {
@@ -85,6 +99,27 @@ fn main() -> eframe::Result<()> {
             std::process::exit(1);
         }
         return Ok(());
+    }
+    if pgi_publish {
+        let reference = data::load_reference();
+        let (ws, path) = data::load_workspace(&reference.questions, model::ACTION_SLOT_LIMIT);
+        let save_path = path.unwrap_or_else(|| "risk_plus_workspace.json".into());
+        let mut cfg = ecosystem::Config::load(&save_path);
+        if let Some(shared) = pgi_shared {
+            if !shared.trim().is_empty() {
+                cfg.shared_dir = shared;
+            }
+        }
+        match ecosystem::publish(&ws, &cfg, &reference) {
+            Ok(path) => {
+                println!("Dossier PGI Plus publié : {}", path.display());
+                return Ok(());
+            }
+            Err(e) => {
+                eprintln!("Publication PGI Plus impossible : {e}");
+                std::process::exit(1);
+            }
+        }
     }
 
     let mut viewport = eframe::egui::ViewportBuilder::default()
@@ -112,6 +147,16 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Risk Plus",
         options,
-        Box::new(move |cc| Ok(Box::new(RiskApp::new(cc, shot.clone(), start_page, start_tab, start_open.clone())))),
+        Box::new(move |cc| {
+            Ok(Box::new(RiskApp::new(
+                cc,
+                shot.clone(),
+                start_page,
+                start_tab,
+                start_open.clone(),
+                pgi_shared.clone(),
+                pgi_dossier.clone(),
+            )))
+        }),
     )
 }

@@ -25,7 +25,7 @@ const RIBBON_TABS: [(GridTab, &str); 5] = [
     (GridTab::View, "Affichage"),
 ];
 
-fn fill_color(f: Fill) -> Color32 {
+pub(crate) fn fill_color(f: Fill) -> Color32 {
     match f {
         Fill::None => Color32::TRANSPARENT,
         Fill::Header => Color32::from_rgb(226, 236, 250),

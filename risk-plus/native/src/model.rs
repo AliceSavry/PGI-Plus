@@ -110,11 +110,12 @@ pub enum Page {
     Guide,
     Dossiers,
     Documents,
+    Ecosystem,
     Assistant,
 }
 
 impl Page {
-    pub const ALL: [Page; 14] = [
+    pub const ALL: [Page; 15] = [
         Page::Dashboard,
         Page::Audit,
         Page::Risks,
@@ -128,6 +129,7 @@ impl Page {
         Page::Documents,
         Page::Guide,
         Page::Dossiers,
+        Page::Ecosystem,
         Page::Assistant,
     ];
     pub fn label(self) -> &'static str {
@@ -145,6 +147,7 @@ impl Page {
             Page::Guide => "Guide & échelles",
             Page::Dossiers => "Dossiers & entités",
             Page::Documents => "Documents",
+            Page::Ecosystem => "PGI Plus",
             Page::Assistant => "Assistant IA",
         }
     }
@@ -163,6 +166,7 @@ impl Page {
             Page::Guide => "GE",
             Page::Dossiers => "DO",
             Page::Documents => "DC",
+            Page::Ecosystem => "PG",
             Page::Assistant => "IA",
         }
     }
@@ -181,6 +185,7 @@ impl Page {
             Page::Guide => "Les échelles du classeur, la méthode et les raccourcis",
             Page::Dossiers => "Plusieurs entreprises, sites ou diagnostics datés",
             Page::Documents => "Rapport d'étonnement et note d'opportunité",
+            Page::Ecosystem => "Un dossier partagé avec Compta, Gestion, Projet, RH, Learning et GED&ON",
             Page::Assistant => "ChatGPT dans Risk Plus, et une passerelle MCP pour vos outils",
         }
     }
@@ -194,6 +199,7 @@ impl Page {
             Page::Objectives | Page::Bilan | Page::Documents => "SUIVI & DOCUMENTS",
             Page::Guide => "RÉFÉRENCES",
             Page::Dossiers => "GESTION",
+            Page::Ecosystem => "ÉCOSYSTÈME",
             Page::Assistant => "INTELLIGENCE",
         }
     }
@@ -214,6 +220,7 @@ pub fn page_from_key(key: &str) -> Option<Page> {
         "guide" => Some(Page::Guide),
         "dossiers" => Some(Page::Dossiers),
         "documents" => Some(Page::Documents),
+        "pgi" | "pgi-plus" | "ecosysteme" | "ecosystem" | "suite" => Some(Page::Ecosystem),
         "assistant" | "chatgpt" | "ia" | "mcp" => Some(Page::Assistant),
         _ => None,
     }

@@ -13,7 +13,7 @@ android {
     }
 
     sourceSets {
-        main.assets.srcDirs = [providers.gradleProperty('riskPlusAssets').orElse('../../../web-3.2').get()]
+        main.assets.srcDirs = [providers.gradleProperty('riskPlusAssets').orElse('../../../web').get()]
     }
 }
 

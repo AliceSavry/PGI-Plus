@@ -6,6 +6,7 @@ mod dashboard;
 mod documents;
 mod dossiers;
 mod duerp;
+mod ecosystem;
 mod kanban;
 mod matrix;
 mod objectives;

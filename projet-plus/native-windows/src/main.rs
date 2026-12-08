@@ -12,6 +12,7 @@ mod install;
 mod model;
 mod pdf;
 mod pdf_view;
+mod pgi;
 mod rss;
 mod sync;
 mod billing;
@@ -32,6 +33,7 @@ mod updates;
 mod browser;
 
 use model::*;
+use pgi::{ComptaTab, CourseDraft, DocKind, ExpenseDraft, RiskDraft, RiskFilter, SuiteModule};
 use theme::*;
 use std::sync::mpsc::Receiver;
 
@@ -57,10 +59,17 @@ pub enum View {
     Watch,
     Crm,
     Billing,
+    Suite,
+    Compta,
+    Risk,
+    Rh,
+    Learning,
+    Ged,
+    Links,
 }
 
 impl View {
-    pub const ALL: [View; 12] = [
+    pub const ALL: [View; 19] = [
         View::Projects,
         View::Dashboard,
         View::Kanban,
@@ -73,7 +82,37 @@ impl View {
         View::Watch,
         View::Crm,
         View::Billing,
+        View::Suite,
+        View::Compta,
+        View::Risk,
+        View::Rh,
+        View::Learning,
+        View::Ged,
+        View::Links,
     ];
+    /// The modules added for the PGI Plus suite. They use the suite tab strip
+    /// and the shared suite data rather than the open project's tabs.
+    pub fn is_suite(self) -> bool {
+        matches!(self, View::Suite | View::Compta | View::Risk | View::Rh | View::Learning | View::Ged | View::Links)
+    }
+    /// The project-management area, including Gestion Plus and billing.
+    pub fn is_project(self) -> bool {
+        matches!(
+            self,
+            View::Projects
+                | View::Dashboard
+                | View::Kanban
+                | View::Gantt
+                | View::Table
+                | View::Docs
+                | View::Pdf
+                | View::Presentation
+                | View::Charts
+                | View::Watch
+                | View::Crm
+                | View::Billing
+        )
+    }
     pub fn id(self) -> &'static str {
         match self {
             View::Projects => "projects",
@@ -88,6 +127,13 @@ impl View {
             View::Watch => "watch",
             View::Crm => "crm",
             View::Billing => "billing",
+            View::Suite => "suite",
+            View::Compta => "compta",
+            View::Risk => "risk",
+            View::Rh => "rh",
+            View::Learning => "learning",
+            View::Ged => "ged",
+            View::Links => "links",
         }
     }
     pub fn label(self) -> &'static str {
@@ -104,6 +150,13 @@ impl View {
             View::Watch => "Veille",
             View::Crm => "Gestion Plus",
             View::Billing => "Facturation",
+            View::Suite => "PGI Plus",
+            View::Compta => "Compta Plus",
+            View::Risk => "Risk Plus",
+            View::Rh => "RH Plus",
+            View::Learning => "Learning Plus",
+            View::Ged => "GED&ON Plus",
+            View::Links => "Connexions",
         }
     }
     pub fn icon(self) -> Icon {
@@ -120,6 +173,13 @@ impl View {
             View::Watch => Icon::Rss,
             View::Crm => Icon::Building,
             View::Billing => Icon::Euro,
+            View::Suite => Icon::Box,
+            View::Compta => Icon::Euro,
+            View::Risk => Icon::Warning,
+            View::Rh => Icon::UserPlus,
+            View::Learning => Icon::Sparkle,
+            View::Ged => Icon::Clip,
+            View::Links => Icon::Link,
         }
     }
 }
@@ -194,6 +254,38 @@ pub struct TaskDraft {
     pub task: Task,
     pub is_new: bool,
     pub tab: TaskTab,
+    /// Text typed in the "new note" field of the checklist.
+    pub note_input: String,
+    /// Checklist row currently edited in place, by index.
+    pub note_editing: Option<usize>,
+    /// Focus the row that was just clicked.
+    pub note_focus: bool,
+    /// Focus the new-note field after one note was added.
+    pub note_add_focus: bool,
+}
+
+impl TaskDraft {
+    pub fn new(task: Task, is_new: bool, tab: TaskTab) -> TaskDraft {
+        TaskDraft {
+            task,
+            is_new,
+            tab,
+            note_input: String::new(),
+            note_editing: None,
+            note_focus: false,
+            note_add_focus: false,
+        }
+    }
+}
+
+/// One document shown in the fiche's contextual preview, above the task sheet.
+/// The sheet stays open underneath, so a quick look never loses unsaved edits.
+#[derive(Clone)]
+pub struct DocPreview {
+    pub kind: AttachKind,
+    pub id: String,
+    /// Worksheet shown for a Gridcraft workbook (local to the preview).
+    pub sheet: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -535,6 +627,9 @@ pub struct App {
     pub rail_collapsed: bool,
     pub modal: ModalKind,
     pub task_draft: Option<TaskDraft>,
+    /// A document opened from the fiche's Documents tab: a contextual window
+    /// drawn above the task sheet, so the person keeps their place.
+    pub doc_preview: Option<DocPreview>,
     pub settings_tab: SettingsTab,
     pub new_project: NewProjectState,
     pub formula_draft: Formula,
@@ -562,8 +657,7 @@ pub struct App {
     pub gantt: GanttState,
     pub table: TableState,
     pub grid: GridState,
-    pub pdf: PdfState,
-    pub docs: DocsState,
+    pub pdf: PdfState,    pub docs: DocsState,
     pub word: WordState,
     pub deck: DeckState,
     pub charts: ChartState,
@@ -582,6 +676,26 @@ pub struct App {
     pub crm_invoice_query: String,
     pub tranche_draft: TrancheDraft,
     pub billing_delete_armed: Option<String>,
+    /// PGI Plus module state. The suite data itself lives in
+    /// `gestion.suite`, beside the commercial directory.
+    pub compta_tab: ComptaTab,
+    pub risk_filter: RiskFilter,
+    pub risk_form: Option<RiskDraft>,
+    pub expense_form: Option<ExpenseDraft>,
+    pub course_form: Option<CourseDraft>,
+    pub learning_person: String,
+    pub hr_selected: String,
+    pub ged_query: String,
+    pub ged_kind: Option<DocKind>,
+    pub ged_project: String,
+    /// PGI Plus connections page: the selected plugin and its "à relier" filter.
+    pub links_selected: SuiteModule,
+    pub links_missing_only: bool,
+    /// Two-click confirmation shared by the suite lists (delete arms, a second
+    /// click removes).
+    pub pgi_delete_armed: Option<String>,
+    /// Screenshot-only hook: scroll the suite hub to its cross-module flows.
+    pub suite_bottom: bool,
     pub watch_pending: Vec<String>,
     pub watch_rx: Option<Receiver<(String, Result<String, String>)>>,
     pub sync_rx: Option<Receiver<(SyncKind, Result<String, String>)>>,
@@ -634,6 +748,7 @@ impl App {
             rail_collapsed: false,
             modal: ModalKind::None,
             task_draft: None,
+            doc_preview: None,
             settings_tab: SettingsTab::Appearance,
             new_project: NewProjectState { name: "Mon nouveau projet".into(), mode: NewProjectMode::Blank },
             formula_draft: Formula { id: String::new(), name: String::new(), expression: String::new(), format: "currency".into() },
@@ -697,6 +812,20 @@ impl App {
             crm_invoice_query: String::new(),
             tranche_draft: TrancheDraft::default(),
             billing_delete_armed: None,
+            compta_tab: ComptaTab::Journal,
+            risk_filter: RiskFilter::Tous,
+            risk_form: None,
+            expense_form: None,
+            course_form: None,
+            learning_person: String::new(),
+            hr_selected: String::new(),
+            ged_query: String::new(),
+            ged_kind: None,
+            ged_project: String::new(),
+            links_selected: SuiteModule::Risk,
+            links_missing_only: false,
+            pgi_delete_armed: None,
+            suite_bottom: false,
             watch_pending: Vec::new(),
             watch_rx: None,
             sync_rx: None,
@@ -709,9 +838,9 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             updates: updates::UpdateCheck::new(updates::Channel {
                 product: "Projet Plus", prefix: "projet-plus-multiplateforme-v",
-                asset: if cfg!(target_os = "macos") { "ProjetPlus-macOS.dmg" } else if cfg!(target_arch = "aarch64") { "ProjetPlus-Chromebook-arm64.deb" } else { "ProjetPlus-Chromebook-amd64.deb" },
+                asset: if cfg!(windows) { "ProjetPlus.exe" } else if cfg!(target_os = "macos") { "ProjetPlus-macOS.dmg" } else if cfg!(target_arch = "aarch64") { "ProjetPlus-Chromebook-arm64.deb" } else { "ProjetPlus-Chromebook-amd64.deb" },
                 download: "https://alicesavry.github.io/PGI-Plus/#projet-plus",
-            }),
+            }, model::configured_data_dir().join("derniere-version-signalee.txt")),
             frame_count: 0,
             screenshot_requested: false,
             done_screenshot: false,
@@ -727,6 +856,27 @@ impl App {
                 if let Some(d) = &mut app.task_draft {
                     d.tab = TaskTab::Docs;
                 }
+            }
+            Some("taskdocpage") => {
+                app.open_task("t4");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Docs;
+                }
+                app.open_doc_preview(AttachKind::Page, "p2");
+            }
+            Some("taskdocdeck") => {
+                app.open_task("t4");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Docs;
+                }
+                app.open_doc_preview(AttachKind::Deck, "d-main");
+            }
+            Some("taskdocgrid") => {
+                app.open_task("t6");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Docs;
+                }
+                app.open_doc_preview(AttachKind::Grid, "g-budget");
             }
             Some("taskgp") => {
                 app.open_task("t4");
@@ -744,6 +894,29 @@ impl App {
                 app.open_task("t4");
                 if let Some(d) = &mut app.task_draft {
                     d.tab = TaskTab::Sub;
+                }
+            }
+            Some("tasknotes") => {
+                // Demo content only for --screenshot; the person's workspace is untouched.
+                if app.screenshot_path.is_some() {
+                    if let Some(t) = app.ws.tasks.iter_mut().find(|t| t.id == "t4") {
+                        t.notes = "- [x] Valider la palette pastel et les contrastes\n- [ ] Documenter les états des composants\n- [ ] Relire les tokens avec l'équipe".into();
+                    }
+                }
+                app.open_task("t4");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Notes;
+                }
+            }
+            Some("tasknotesdone") => {
+                if app.screenshot_path.is_some() {
+                    if let Some(t) = app.ws.tasks.iter_mut().find(|t| t.id == "t4") {
+                        t.notes = "- [x] Valider la palette pastel et les contrastes\n- [x] Documenter les états des composants\n- [x] Relire les tokens avec l'équipe".into();
+                    }
+                }
+                app.open_task("t4");
+                if let Some(d) = &mut app.task_draft {
+                    d.tab = TaskTab::Notes;
                 }
             }
             Some("ganttsub") => {
@@ -784,6 +957,46 @@ impl App {
                 app.crm_tab = CrmTab::Invoices;
             }
             Some("billing") => app.view = View::Billing,
+            Some("suite") => app.view = View::Suite,
+            Some("suite-bottom") => {
+                app.view = View::Suite;
+                app.suite_bottom = true;
+            }
+            Some("compta") => app.view = View::Compta,
+            Some("compta-expense") => {
+                app.view = View::Compta;
+                app.compta_tab = ComptaTab::Depenses;
+                let mut draft = ExpenseDraft::default();
+                draft.project_id = app.projects.first().map(|p| p.id.clone()).unwrap_or_default();
+                app.expense_form = Some(draft);
+            }
+            Some("risk") => app.view = View::Risk,
+            Some("risk-new") => {
+                app.view = View::Risk;
+                let mut draft = RiskDraft::default();
+                draft.project_id = app.projects.first().map(|p| p.id.clone()).unwrap_or_default();
+                app.risk_form = Some(draft);
+            }
+            Some("rh") => app.view = View::Rh,
+            Some("learning") => app.view = View::Learning,
+            Some("learning-new") => {
+                app.view = View::Learning;
+                app.course_form = Some(CourseDraft::default());
+            }
+            Some("ged") => app.view = View::Ged,
+            Some("links") => app.view = View::Links,
+            Some("links-risk") => {
+                app.view = View::Links;
+                app.links_selected = SuiteModule::Risk;
+            }
+            Some("links-compta") => {
+                app.view = View::Links;
+                app.links_selected = SuiteModule::Compta;
+            }
+            Some("ged-pdf") => {
+                app.view = View::Ged;
+                app.ged_kind = Some(DocKind::Pdf);
+            }
             Some("settings") => {
                 app.settings_tab = SettingsTab::Appearance;
                 app.modal = ModalKind::Settings;
@@ -912,7 +1125,7 @@ impl App {
 
     fn start_sync(&mut self, kind: SyncKind) {
         if !NETWORK_SHARING_AVAILABLE {
-            self.toast("Le partage réseau est indisponible dans cet aperçu.");
+            self.toast("Le partage réseau est indisponible dans cette édition.");
             return;
         }
         if self.sync_rx.is_some() {
@@ -969,6 +1182,7 @@ impl App {
                                     quotes: shared.quotes,
                                     invoices: shared.invoices,
                                     invoice_seq: shared.invoice_seq,
+                                    suite: shared.suite,
                                 });
                                 self.ws = self.projects[self.active_project].clone();
                             }
@@ -1176,6 +1390,7 @@ impl App {
     /// common directory, skipping duplicates by name or number.
     fn absorb_gestion(&mut self, db: GestionDb) {
         self.gestion.invoice_seq = self.gestion.invoice_seq.max(db.invoice_seq);
+        self.gestion.suite.absorb(&db.suite);
         for c in db.clients {
             if !self.gestion.clients.iter().any(|x| x.id == c.id || x.name.trim().eq_ignore_ascii_case(c.name.trim())) {
                 self.gestion.clients.push(c);
@@ -1389,7 +1604,7 @@ impl App {
 
     pub fn open_task(&mut self, id: &str) {
         if let Some(t) = self.ws.task(id) {
-            self.task_draft = Some(TaskDraft { task: t.clone(), is_new: false, tab: TaskTab::Details });
+            self.task_draft = Some(TaskDraft::new(t.clone(), false, TaskTab::Details));
             self.modal = ModalKind::Task;
         }
     }
@@ -1401,7 +1616,7 @@ impl App {
         } else {
             self.people.first().map(|p| p.id.clone()).unwrap_or_else(|| "u1".into())
         };
-        self.task_draft = Some(TaskDraft { task: t, is_new: true, tab: TaskTab::Details });
+        self.task_draft = Some(TaskDraft::new(t, true, TaskTab::Details));
         self.modal = ModalKind::Task;
     }
 
@@ -1413,7 +1628,7 @@ impl App {
             return;
         };
         let t = Task::subtask_of(&parent);
-        self.task_draft = Some(TaskDraft { task: t, is_new: true, tab: TaskTab::Details });
+        self.task_draft = Some(TaskDraft::new(t, true, TaskTab::Details));
         self.modal = ModalKind::Task;
         self.toast(format!("Nouvelle sous-étape dans « {} ».", parent.title));
     }
@@ -1459,6 +1674,7 @@ impl App {
             self.toast("Modifications enregistrées.");
         }
         self.modal = ModalKind::None;
+        self.doc_preview = None;
     }
 
     pub fn dep_would_cycle(&self, task_id: &str, dep_id: &str) -> bool {
@@ -1500,6 +1716,7 @@ impl App {
         self.gantt.collapsed.retain(|c| !doomed.contains(c));
         self.modal = ModalKind::None;
         self.task_draft = None;
+        self.doc_preview = None;
         if sub_count > 0 {
             self.toast(format!("« {title} » et ses {sub_count} sous-étape(s) supprimées."));
         } else {
@@ -1897,14 +2114,14 @@ impl App {
             // Brand mark
             let (mark, mresp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
             let g = ui.painter();
-            g.rect_filled(mark.shrink(2.0), CornerRadius::same(9), Color32::from_rgb(209, 106, 29));
-            g.text(mark.center(), Align2::CENTER_CENTER, "P+", semibold(16.0), Color32::WHITE);
+            g.rect_filled(mark.shrink(2.0), CornerRadius::same(9), Color32::from_rgb(255, 184, 116));
+            g.text(mark.center(), Align2::CENTER_CENTER, "P+", semibold(16.0), Color32::from_rgb(19, 32, 54));
             let _ = mresp;
             ui.add_space(6.0);
             ui.vertical(|ui| {
                 ui.add_space(4.0);
-                ui.label(RichText::new("Projet Plus").font(semibold(14.0)).color(t.ink));
-                ui.label(RichText::new("Gestion de projet").font(regular(10.5)).color(t.faint));
+                ui.label(RichText::new("PGI Plus").font(semibold(14.0)).color(t.ink));
+                ui.label(RichText::new("Projet Plus · gestion de projet").font(regular(10.5)).color(t.faint));
             });
             ui.add_space(18.0);
             for (id, label) in [("fichier", "Fichier"), ("edition", "Édition"), ("affichage", "Affichage"), ("insertion", "Insertion"), ("aide", "Aide")] {
@@ -1913,7 +2130,7 @@ impl App {
                 let galley = ui.painter().layout_no_wrap(label.to_string(), font, color);
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 16.0, 32.0), Sense::click());
                 if self.menu_open == Some(id) || resp.hovered() {
-                    ui.painter().rect_filled(r, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 35));
+                    ui.painter().rect_filled(r, CornerRadius::same(9), Color32::from_rgba_unmultiplied(255, 255, 255, 130));
                 }
                 ui.painter().galley(r.center() - galley.size() * 0.5, galley, color);
                 if resp.clicked() {
@@ -1933,7 +2150,7 @@ impl App {
             let galley = ui.painter().layout_no_wrap(name.clone(), regular(12.0), t.muted);
             let pw = (galley.size().x + 54.0).min(230.0);
             let (pr, presp) = ui.allocate_exact_size(Vec2::new(pw, 30.0), Sense::click());
-            ui.painter().rect_filled(pr, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 30));
+            ui.painter().rect_filled(pr, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, 105));
             ui.painter().rect_stroke(pr, CornerRadius::same(10), Stroke::new(1.0, t.line), StrokeKind::Inside);
             ui.painter().circle_filled(Pos2::new(pr.left() + 13.0, pr.center().y), 4.5, accent);
             ui.painter().galley(Pos2::new(pr.left() + 23.0, pr.center().y - galley.size().y * 0.5), galley, t.muted);
@@ -2306,7 +2523,6 @@ impl App {
                 v.push(MenuItem::entry("Importer un PDF (PDFCraft)…", PdfImport, None, Icon::Pdf));
             }
             _ => {
-                v.push(MenuItem::entry("Vérifier la mise à jour", CheckUpdate, None, Icon::Download));
                 v.push(MenuItem::entry("Aide et raccourcis", Help, Some("?"), Icon::Help));
                 v.push(MenuItem::entry("À propos de Projet Plus", About, None, Icon::Sparkle));
                 v.push(MenuItem::Separator);
@@ -2323,17 +2539,16 @@ impl App {
             let (r, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
             gradient_rect(ui.painter(), r.shrink(1.0), Color32::from_rgb(204, 191, 249), Color32::from_rgb(170, 220, 211));
             ui.painter().rect_stroke(r.shrink(1.0), CornerRadius::same(10), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 200)), StrokeKind::Inside);
-            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(8), Color32::from_rgb(209, 106, 29));
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, "P+", semibold(15.0), Color32::WHITE);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, "P", semibold(15.0), Color32::from_rgb(58, 48, 86));
             let _ = resp;
             ui.add_space(4.0);
             ui.vertical(|ui| {
-                ui.label(RichText::new("Projet Plus").font(semibold(13.0)).color(t.ink));
+                ui.label(RichText::new("PGI Plus").font(semibold(13.0)).color(t.ink));
                 let st = self.server_status();
                 let sub = if st.running {
-                    format!("Serveur · port {}", st.port)
+                    format!("Projet Plus · serveur {}", st.port)
                 } else {
-                    self.install.mode.label().to_string()
+                    format!("Projet Plus · {}", self.install.mode.label())
                 };
                 ui.label(RichText::new(sub).font(regular(10.0)).color(t.faint));
             });
@@ -2358,7 +2573,7 @@ impl App {
             self.modal = ModalKind::Palette;
         }
         ui.add_space(12.0);
-        let scroll_h = (ui.available_height() - 238.0).max(180.0);
+        let scroll_h = (ui.available_height() - 204.0).max(180.0);
         ScrollArea::vertical()
             .id_salt("sidebar_scroll")
             .auto_shrink([false, false])
@@ -2366,6 +2581,12 @@ impl App {
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
                 ui.set_width(w);
+                // One more suite entry (Connexions) now shares this column; a
+                // slightly tighter rhythm keeps every item fully visible.
+                ui.spacing_mut().item_spacing.y = 3.0;
+                if nav_item(ui, t, Icon::Box, "PGI Plus", Some("7"), self.view == View::Suite) {
+                    self.go(View::Suite);
+                }
                 if nav_item(ui, t, Icon::Home, "Tableau de bord", None, self.view == View::Dashboard) {
                     self.go(View::Dashboard);
                 }
@@ -2387,6 +2608,40 @@ impl App {
                 let ready = self.ws.ready_tranche_count(&self.gestion);
                 if nav_item(ui, t, Icon::Euro, "Facturation", Some(&ready.to_string()), self.view == View::Billing) {
                     self.go(View::Billing);
+                }
+                ui.add_space(12.0);
+                section_heading(ui, t, "Modules PGI Plus", false);
+                let compta_n = self.gestion.journal().len().to_string();
+                if nav_item(ui, t, Icon::Euro, "Compta Plus", Some(&compta_n), self.view == View::Compta) {
+                    self.go(View::Compta);
+                }
+                let risk_n = self.gestion.suite.risks.len().to_string();
+                if nav_item(ui, t, Icon::Warning, "Risk Plus", Some(&risk_n), self.view == View::Risk) {
+                    self.go(View::Risk);
+                }
+                let rh_n = self.gestion.suite.contracts.len().to_string();
+                if nav_item(ui, t, Icon::UserPlus, "RH Plus", Some(&rh_n), self.view == View::Rh) {
+                    self.go(View::Rh);
+                }
+                let learning_n = self.gestion.suite.courses.len().to_string();
+                if nav_item(ui, t, Icon::Sparkle, "Learning Plus", Some(&learning_n), self.view == View::Learning) {
+                    self.go(View::Learning);
+                }
+                let ged_n: usize = self
+                    .projects
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        let ws = if i == self.active_project { &self.ws } else { p };
+                        ws.pages.len() + ws.decks.len() + ws.pdfs.len() + ws.gridbooks.len()
+                    })
+                    .sum();
+                if nav_item(ui, t, Icon::Clip, "GED&ON Plus", Some(&ged_n.to_string()), self.view == View::Ged) {
+                    self.go(View::Ged);
+                }
+                let (_, links_n, _) = self.pgi_link_totals();
+                if nav_item(ui, t, Icon::Link, "Connexions", Some(&links_n.to_string()), self.view == View::Links) {
+                    self.go(View::Links);
                 }
                 ui.add_space(14.0);
                 if section_heading(ui, t, "Dossiers", true) {
@@ -2586,7 +2841,7 @@ impl App {
         }
         ui.add_space(6.0);
         let (vr, _) = ui.allocate_exact_size(Vec2::new(w, 18.0), Sense::hover());
-        ui.painter().text(vr.left_center(), Align2::LEFT_CENTER, concat!("Projet Plus ", env!("CARGO_PKG_VERSION")), regular(9.0), t.faint);
+        ui.painter().text(vr.left_center(), Align2::LEFT_CENTER, "PGI Plus · Projet Plus 1.9", regular(9.0), t.faint);
         ui.painter().text(vr.right_center(), Align2::RIGHT_CENTER, "Aucun compte", regular(9.0), t.faint);
     }
 
@@ -2641,6 +2896,10 @@ impl App {
                     .font(regular(9.5))
                     .color(t.faint),
             );
+            if self.view.is_suite() {
+                ui.add_space(8.0);
+                ui.label(RichText::new(format!("· module {}", self.view.label())).font(regular(9.5)).color(t.accent.ink));
+            }
             ui.add_space(12.0);
             if rect.width() >= 970.0 {
                 let invoice_count = self.gestion.invoices.len();
@@ -2662,7 +2921,7 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(8.0);
-                ui.label(RichText::new(concat!("Projet Plus ", env!("CARGO_PKG_VERSION"))).font(regular(9.5)).color(t.faint));
+                ui.label(RichText::new("PGI Plus · Projet Plus 1.9").font(regular(9.5)).color(t.faint));
                 ui.add_space(12.0);
                 let st = self.server_status();
                 let (dot2, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
@@ -2688,10 +2947,22 @@ impl App {
             View::Watch => self.watch_view(ui, t),
             View::Crm => self.crm_view(ui, t),
             View::Billing => self.billing_view(ui, t),
+            View::Suite => self.suite_hub(ui, t),
+            View::Compta => self.compta_view(ui, t),
+            View::Risk => self.risk_view(ui, t),
+            View::Rh => self.rh_view(ui, t),
+            View::Learning => self.learning_view(ui, t),
+            View::Ged => self.ged_view(ui, t),
+            View::Links => self.links_view(ui, t),
         }
     }
 
     fn modals(&mut self, ctx: &egui::Context, t: &Theme) {
+        // The document window belongs to a fiche: when the fiche closes, it
+        // closes with it. It is drawn after the sheet so it sits on top.
+        if self.modal != ModalKind::Task || self.task_draft.is_none() {
+            self.doc_preview = None;
+        }
         match self.modal {
             ModalKind::None => {}
             ModalKind::Task => self.task_modal(ctx, t),
@@ -2710,6 +2981,7 @@ impl App {
             ModalKind::GpLinks => self.gp_links_modal(ctx, t),
             ModalKind::SyncHelp => self.sync_help_modal(ctx, t),
         }
+        self.doc_preview_modal(ctx, t);
     }
 
     fn modal_frame(t: &Theme) -> Frame {
@@ -2732,6 +3004,7 @@ impl App {
         let mut confirm_delete = false;
         let mut add_sub = false;
         let mut open_child: Option<String> = None;
+        let mut open_doc: Option<(AttachKind, String)> = None;
         Modal::new(Id::new("task_modal"))
             .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 90))
             .frame(App::modal_frame(t))
@@ -3041,41 +3314,124 @@ impl App {
                             }
                         }
                         TaskTab::Docs => {
-                            ui.label(RichText::new("Rattachez des documents à cette étape : ils restent dans leur module et deviennent accessibles depuis le Kanban, la timeline et la fiche.").font(regular(10.5)).color(t.muted));
-                            ui.add_space(6.0);
-                            let mut docs: Vec<(AttachKind, String, String, String)> = Vec::new();
+                            let attached = draft.task.attachments.clone();
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Documents de l'étape").font(semibold(12.0)).color(t.ink));
+                                if !attached.is_empty() {
+                                    let n = attached.len();
+                                    chip(ui, &format!("{n} rattaché{}", if n > 1 { "s" } else { "" }), t.accent.ink, t.accent.soft);
+                                }
+                            });
+                            ui.label(
+                                RichText::new("Cliquez sur un document pour l'ouvrir dans une fenêtre d'aperçu, par-dessus cette fiche : vous ne perdez pas votre place.")
+                                    .font(regular(10.5))
+                                    .color(t.muted),
+                            );
+                            ui.add_space(7.0);
+
+                            let mut detach: Option<Attachment> = None;
+                            if attached.is_empty() {
+                                Frame::new()
+                                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 105))
+                                    .corner_radius(CornerRadius::same(10))
+                                    .stroke(Stroke::new(1.0, t.line))
+                                    .inner_margin(Margin::same(12))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.label(RichText::new("Aucun document rattaché pour l'instant. Choisissez un document ci-dessous : il apparaîtra ici, prêt à être ouvert.").font(regular(9.6)).color(t.muted));
+                                    });
+                            } else {
+                                for a in &attached {
+                                    let (emoji, meta) = match a.kind {
+                                        AttachKind::Page => (
+                                            self.ws.page(&a.id).map(|p| p.emoji.clone()).unwrap_or_else(|| "📄".into()),
+                                            "Wordcraft · document".to_string(),
+                                        ),
+                                        AttachKind::Deck => {
+                                            let n = self.ws.decks.iter().find(|d| d.id == a.id).map(|d| d.slides.len()).unwrap_or(0);
+                                            ("🎞".to_string(), format!("Deckcraft · {n} diapositive{}", if n > 1 { "s" } else { "" }))
+                                        }
+                                        AttachKind::Grid => {
+                                            let n = self.ws.grid_book(&a.id).map(|g| g.sheets.len()).unwrap_or(0);
+                                            ("▦".to_string(), format!("Gridcraft · {n} feuille{}", if n > 1 { "s" } else { "" }))
+                                        }
+                                    };
+                                    let title = self.ws.attachment_title(a);
+                                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+                                    let hover = resp.hovered();
+                                    ui.painter().rect_filled(rect, CornerRadius::same(10), Color32::from_rgba_unmultiplied(255, 255, 255, if hover { 205 } else { 138 }));
+                                    ui.painter().rect_stroke(
+                                        rect,
+                                        CornerRadius::same(10),
+                                        Stroke::new(1.0, if hover { t.accent.color } else { Color32::from_rgba_unmultiplied(120, 110, 150, 34) }),
+                                        StrokeKind::Inside,
+                                    );
+                                    let tile = Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(28.0));
+                                    ui.painter().rect_filled(tile, CornerRadius::same(8), t.accent.soft);
+                                    ui.painter().text(tile.center(), Align2::CENTER_CENTER, emoji, regular(14.0), t.ink);
+                                    ui.painter().text(Pos2::new(rect.left() + 46.0, rect.center().y - 7.0), Align2::LEFT_CENTER, truncate(&title, 46), semibold(10.6), t.ink);
+                                    ui.painter().text(Pos2::new(rect.left() + 46.0, rect.center().y + 9.0), Align2::LEFT_CENTER, meta, regular(8.4), t.faint);
+                                    let detach_rect = Rect::from_center_size(Pos2::new(rect.right() - 22.0, rect.center().y), Vec2::splat(26.0));
+                                    let detach_resp = ui.interact(detach_rect, Id::new(("doc_detach", a.kind.key(), &a.id)), Sense::click());
+                                    if detach_resp.hovered() {
+                                        ui.painter().circle_filled(detach_rect.center(), 12.0, Color32::from_rgba_unmultiplied(255, 235, 238, 235));
+                                    }
+                                    paint_icon(ui.painter(), detach_rect.center(), 8.0, Icon::Close, if detach_resp.hovered() { t.priority[3] } else { t.faint });
+                                    ui.painter().text(Pos2::new(detach_rect.left() - 26.0, rect.center().y), Align2::RIGHT_CENTER, "Aperçu", regular(9.2), t.accent.ink);
+                                    paint_icon(ui.painter(), Pos2::new(detach_rect.left() - 12.0, rect.center().y), 6.5, Icon::ArrowRight, t.accent.ink);
+                                    if detach_resp.on_hover_text("Détacher de cette fiche").clicked() {
+                                        detach = Some(a.clone());
+                                    } else if resp.on_hover_text("Ouvrir l'aperçu du document").clicked() {
+                                        open_doc = Some((a.kind, a.id.clone()));
+                                    }
+                                }
+                            }
+                            if let Some(a) = detach {
+                                draft.task.attachments.retain(|x| !(x.kind == a.kind && x.id == a.id));
+                            }
+
+                            let mut candidates: Vec<(AttachKind, String, String, String)> = Vec::new();
                             for p in &self.ws.pages {
-                                docs.push((AttachKind::Page, p.id.clone(), p.title.clone(), p.emoji.clone()));
+                                if !draft.task.attachments.iter().any(|a| a.kind == AttachKind::Page && a.id == p.id) {
+                                    candidates.push((AttachKind::Page, p.id.clone(), p.title.clone(), p.emoji.clone()));
+                                }
                             }
                             for d in &self.ws.decks {
-                                docs.push((AttachKind::Deck, d.id.clone(), d.title.clone(), "🎞".into()));
+                                if !draft.task.attachments.iter().any(|a| a.kind == AttachKind::Deck && a.id == d.id) {
+                                    candidates.push((AttachKind::Deck, d.id.clone(), d.title.clone(), "🎞".into()));
+                                }
                             }
                             for g in &self.ws.gridbooks {
-                                docs.push((AttachKind::Grid, g.id.clone(), g.title.clone(), "▦".into()));
-                            }
-                            for (kind, id, title, emoji) in docs {
-                                let mut checked = draft.task.attachments.iter().any(|a| a.kind == kind && a.id == id);
-                                let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
-                                ui.painter().rect_filled(rect, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, if checked { 170 } else { 80 }));
-                                ui.painter().text(Pos2::new(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, emoji, regular(13.0), t.ink);
-                                ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y - 6.0), Align2::LEFT_CENTER, truncate(&title, 48), regular(10.5), t.ink);
-                                ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y + 8.0), Align2::LEFT_CENTER, kind.label(), regular(8.3), t.faint);
-                                let cb_rect = Rect::from_center_size(Pos2::new(rect.right() - 18.0, rect.center().y), Vec2::splat(18.0));
-                                let resp = ui.interact(cb_rect, Id::new(("attach", kind.key(), &id)), Sense::click());
-                                ui.painter().circle_stroke(cb_rect.center(), 8.0, Stroke::new(1.3, if checked { t.accent.ink } else { t.faint }));
-                                if checked {
-                                    ui.painter().circle_filled(cb_rect.center(), 4.2, t.accent.ink);
+                                if !draft.task.attachments.iter().any(|a| a.kind == AttachKind::Grid && a.id == g.id) {
+                                    candidates.push((AttachKind::Grid, g.id.clone(), g.title.clone(), "▦".into()));
                                 }
-                                if resp.clicked() {
-                                    if checked {
-                                        draft.task.attachments.retain(|a| !(a.kind == kind && a.id == id));
-                                    } else {
+                            }
+                            ui.add_space(12.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Rattacher un document").font(semibold(11.0)).color(t.ink));
+                                ui.label(RichText::new("un clic l'ajoute à la fiche").font(regular(8.6)).color(t.faint));
+                            });
+                            ui.add_space(4.0);
+                            if candidates.is_empty() {
+                                ui.label(RichText::new("Tous les documents du projet sont déjà rattachés à cette étape.").font(regular(9.2)).color(t.faint));
+                            } else {
+                                for (kind, id, title, emoji) in candidates {
+                                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+                                    let hover = resp.hovered();
+                                    ui.painter().rect_filled(rect, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, if hover { 185 } else { 74 }));
+                                    ui.painter().text(Pos2::new(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, emoji, regular(12.0), t.ink);
+                                    ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y - 6.0), Align2::LEFT_CENTER, truncate(&title, 48), regular(10.0), t.ink);
+                                    ui.painter().text(Pos2::new(rect.left() + 34.0, rect.center().y + 8.0), Align2::LEFT_CENTER, kind.label(), regular(8.0), t.faint);
+                                    let plus = Pos2::new(rect.right() - 20.0, rect.center().y);
+                                    ui.painter().circle_stroke(plus, 8.0, Stroke::new(1.1, if hover { t.accent.ink } else { t.faint }));
+                                    ui.painter().text(plus, Align2::CENTER_CENTER, "+", regular(10.5), if hover { t.accent.ink } else { t.faint });
+                                    if resp.on_hover_text("Rattacher à cette fiche").clicked() {
                                         draft.task.attachments.push(Attachment { kind, id: id.clone() });
                                     }
                                 }
                             }
                             ui.add_space(8.0);
-                            ui.label(RichText::new("Les nouvelles pages et présentations se créent depuis Wordcraft ou Deckcraft, puis se rattachent ici.").font(regular(9.0)).color(t.faint));
+                            ui.label(RichText::new("Les documents restent dans Wordcraft, Deckcraft ou Gridcraft : la fiche ne fait que les référencer.").font(regular(9.0)).color(t.faint));
                         }
                         TaskTab::Gp => {
                             ui.label(RichText::new("Reliez cette étape à une fiche Gestion Plus : client, produit ou devis. Le lien reste indicatif et s'ouvre dans votre navigateur.").font(regular(10.5)).color(t.muted));
@@ -3184,14 +3540,7 @@ impl App {
                                 });
                             }
                         }
-                        TaskTab::Notes => {
-                            ui.add(
-                                TextEdit::multiline(&mut draft.task.notes)
-                                    .hint_text("Ajoutez du contexte, des liens ou une checklist…")
-                                    .desired_rows(10)
-                                    .desired_width(f32::INFINITY),
-                            );
-                        }
+                        TaskTab::Notes => task_notes_panel(ui, t, &mut draft),
                     }
                 });
                 ui.add_space(8.0);
@@ -3244,20 +3593,427 @@ impl App {
         }
         if close {
             self.task_draft = None;
+            self.doc_preview = None;
             self.modal = ModalKind::None;
             return;
         }
         if save {
             self.task_draft = Some(draft);
             self.save_task_draft();
+            self.doc_preview = None;
             return;
         }
         if delete {
             let id = draft.task.id.clone();
             self.delete_task(&id);
+            self.doc_preview = None;
             return;
         }
         self.task_draft = Some(draft);
+        if let Some((kind, id)) = open_doc {
+            self.open_doc_preview(kind, &id);
+        }
+    }
+
+    /// Opens the contextual document window above the fiche. The task sheet is
+    /// not closed, so looking at a document never discards an unsaved edit.
+    pub fn open_doc_preview(&mut self, kind: AttachKind, id: &str) {
+        self.doc_preview = Some(DocPreview { kind, id: id.to_string(), sheet: 0 });
+    }
+
+    fn preview_age(ms: i64) -> String {
+        let mins = ((now_ms() - ms).max(0)) / 60_000;
+        if mins < 2 {
+            "à l'instant".to_string()
+        } else if mins < 60 {
+            format!("il y a {mins} min")
+        } else if mins < 1440 {
+            format!("il y a {} h", mins / 60)
+        } else {
+            format!("il y a {} j", mins / 1440)
+        }
+    }
+
+    /// The contextual window opened by clicking a document in a fiche
+    /// (request of the person). Its own preview first; the full module stays
+    /// one click away.
+    fn doc_preview_modal(&mut self, ctx: &egui::Context, t: &Theme) {
+        let Some(preview) = self.doc_preview.clone() else { return };
+        let mut close = false;
+        let mut open_module = false;
+        let mut toggle_attach = false;
+        let mut sheet = preview.sheet;
+
+        let page = if preview.kind == AttachKind::Page { self.ws.page(&preview.id).cloned() } else { None };
+        let deck = if preview.kind == AttachKind::Deck {
+            self.ws.decks.iter().find(|d| d.id == preview.id).cloned()
+        } else {
+            None
+        };
+        let book = if preview.kind == AttachKind::Grid {
+            self.ws
+                .grid_book(&preview.id)
+                .or_else(|| if preview.id == "table" { self.ws.gridbooks.first() } else { None })
+                .cloned()
+        } else {
+            None
+        };
+        let exists = page.is_some() || deck.is_some() || book.is_some();
+        let title = self.ws.attachment_title(&Attachment { kind: preview.kind, id: preview.id.clone() });
+        let (emoji, meta) = match preview.kind {
+            AttachKind::Page => page
+                .as_ref()
+                .map(|p| {
+                    (
+                        p.emoji.clone(),
+                        format!("Wordcraft · {} mots · modifié {}", p.body.split_whitespace().count(), App::preview_age(p.updated_at)),
+                    )
+                })
+                .unwrap_or_else(|| ("📄".to_string(), "Wordcraft · document".to_string())),
+            AttachKind::Deck => deck
+                .as_ref()
+                .map(|d| {
+                    let n = d.slides.len();
+                    (
+                        "🎞".to_string(),
+                        format!("Deckcraft · {n} diapositive{} · thème {}", if n > 1 { "s" } else { "" }, d.theme),
+                    )
+                })
+                .unwrap_or_else(|| ("🎞".to_string(), "Deckcraft · présentation".to_string())),
+            AttachKind::Grid => book
+                .as_ref()
+                .map(|g| {
+                    let n = g.sheets.len();
+                    (
+                        "▦".to_string(),
+                        format!("Gridcraft · {n} feuille{} · classeur", if n > 1 { "s" } else { "" }),
+                    )
+                })
+                .unwrap_or_else(|| ("▦".to_string(), "Gridcraft · classeur".to_string())),
+        };
+        let attached = self
+            .task_draft
+            .as_ref()
+            .map(|d| d.task.attachments.iter().any(|a| a.kind == preview.kind && a.id == preview.id))
+            .unwrap_or(false);
+        let module_label = match preview.kind {
+            AttachKind::Page => "Wordcraft",
+            AttachKind::Deck => "Deckcraft",
+            AttachKind::Grid => "Gridcraft",
+        };
+
+        let response = Modal::new(Id::new("doc_preview_modal"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(35, 28, 55, 72))
+            .frame(App::modal_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(820.0);
+                ui.horizontal(|ui| {
+                    let (tile, _) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::hover());
+                    ui.painter().rect_filled(tile, CornerRadius::same(12), t.accent.soft);
+                    ui.painter().text(tile.center(), Align2::CENTER_CENTER, &emoji, regular(20.0), t.ink);
+                    ui.add_space(7.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(format!("{} · aperçu", preview.kind.label())).font(regular(10.0)).color(t.faint));
+                        ui.label(RichText::new(truncate(&title, 52)).font(semibold(21.0)).color(t.ink));
+                        ui.label(RichText::new(&meta).font(regular(9.4)).color(t.muted));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Close, 17.0, false).on_hover_text("Fermer l'aperçu").clicked() {
+                            close = true;
+                        }
+                        ui.add_space(4.0);
+                        chip(ui, if attached { "Rattaché" } else { "Non rattaché" }, if attached { t.accent.ink } else { t.muted }, if attached { t.accent.soft } else { Color32::from_rgba_unmultiplied(255, 255, 255, 150) });
+                    });
+                });
+                ui.add_space(9.0);
+
+                if !exists {
+                    Frame::new()
+                        .fill(Color32::from_rgba_unmultiplied(255, 245, 245, 210))
+                        .corner_radius(CornerRadius::same(12))
+                        .inner_margin(Margin::same(18))
+                        .stroke(Stroke::new(1.0, Color32::from_rgb(240, 205, 210)))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new("Ce document n'existe plus dans le projet. Il a peut-être été supprimé ; la fiche en garde la référence.").font(regular(10.5)).color(t.muted));
+                        });
+                } else {
+                    match preview.kind {
+                        AttachKind::Page => {
+                            if let Some(page) = &page {
+                                ScrollArea::vertical()
+                                    .id_salt("doc_preview_page_scroll")
+                                    .max_height(410.0)
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        Frame::new()
+                                            .fill(Color32::from_rgb(255, 254, 253))
+                                            .corner_radius(CornerRadius::same(12))
+                                            .inner_margin(Margin::symmetric(38, 32))
+                                            .stroke(Stroke::new(1.0, Color32::from_rgb(231, 231, 238)))
+                                            .shadow(egui::epaint::Shadow {
+                                                offset: [0, 8],
+                                                blur: 26,
+                                                spread: 0,
+                                                color: Color32::from_rgba_unmultiplied(60, 50, 95, 28),
+                                            })
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                let w = ui.available_width();
+                                                crate::wordcraft::draw_document(ui, t, &page.body, w, 0.95, false);
+                                            });
+                                    });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new("Aperçu en lecture seule. « Ouvrir dans Wordcraft » permet de modifier le document.")
+                                        .font(regular(8.8))
+                                        .color(t.faint),
+                                );
+                            }
+                        }
+                        AttachKind::Deck => {
+                            if let Some(deck) = &deck {
+                                ScrollArea::vertical()
+                                    .id_salt("doc_preview_deck_scroll")
+                                    .max_height(410.0)
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        for (i, slide) in deck.slides.iter().enumerate() {
+                                            let cover = slide.layout == "cover" || slide.layout == "section";
+                                            Frame::new()
+                                                .fill(if cover {
+                                                    Color32::from_rgba_unmultiplied(244, 240, 255, 236)
+                                                } else {
+                                                    Color32::from_rgba_unmultiplied(255, 255, 255, 210)
+                                                })
+                                                .corner_radius(CornerRadius::same(12))
+                                                .inner_margin(Margin::same(14))
+                                                .stroke(Stroke::new(
+                                                    1.0,
+                                                    if cover { Color32::from_rgba_unmultiplied(t.accent.color.r(), t.accent.color.g(), t.accent.color.b(), 80) } else { t.line },
+                                                ))
+                                                .show(ui, |ui| {
+                                                    ui.set_width(ui.available_width());
+                                                    ui.horizontal(|ui| {
+                                                        let (num, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+                                                        ui.painter().circle_filled(num.center(), 12.0, t.accent.soft);
+                                                        ui.painter().text(num.center(), Align2::CENTER_CENTER, format!("{}", i + 1), semibold(8.5), t.accent.ink);
+                                                        ui.add_space(4.0);
+                                                        ui.vertical(|ui| {
+                                                            ui.label(
+                                                                RichText::new(truncate(&slide.title, 70))
+                                                                    .font(if cover { semibold(16.0) } else { semibold(13.0) })
+                                                                    .color(t.ink),
+                                                            );
+                                                            ui.label(
+                                                                RichText::new(format!(
+                                                                    "{} · diapositive {} sur {}",
+                                                                    crate::deckcraft::layout_label(&slide.layout),
+                                                                    i + 1,
+                                                                    deck.slides.len()
+                                                                ))
+                                                                .font(regular(8.2))
+                                                                .color(t.faint),
+                                                            );
+                                                        });
+                                                    });
+                                                    let body = slide.body.trim();
+                                                    if !body.is_empty() {
+                                                        ui.add_space(3.0);
+                                                        for line in body.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                                                            ui.horizontal_top(|ui| {
+                                                                let (d, _) = ui.allocate_exact_size(Vec2::new(12.0, 14.0), Sense::hover());
+                                                                ui.painter().circle_filled(Pos2::new(d.left() + 4.0, d.center().y), 2.2, t.accent.deep);
+                                                                ui.label(RichText::new(line).font(regular(10.0)).color(t.muted));
+                                                            });
+                                                        }
+                                                    }
+                                                    if !slide.notes.trim().is_empty() {
+                                                        ui.add_space(3.0);
+                                                        ui.label(RichText::new(format!("Notes : {}", truncate(slide.notes.trim(), 150))).font(regular(8.4)).italics().color(t.faint));
+                                                    }
+                                                });
+                                            ui.add_space(6.0);
+                                        }
+                                    });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new("Aperçu des diapositives. « Ouvrir dans Deckcraft » lance le mode édition ou le diaporama.")
+                                        .font(regular(8.8))
+                                        .color(t.faint),
+                                );
+                            }
+                        }
+                        AttachKind::Grid => {
+                            if let Some(book) = &book {
+                                let si = sheet.min(book.sheets.len().saturating_sub(1));
+                                let calc = crate::grid::calculate(book);
+                                let sheet_ref = &book.sheets[si];
+                                // A preview, not the full sheet: keep the table inside
+                                // the window and never let one long note cell stretch it.
+                                let rows = sheet_ref.used_rows().min(16u16);
+                                let cols = sheet_ref.used_cols().min(8u16);
+                                let cell_w = |c: u16| if c == 0 { 150.0 } else { 88.0 };
+                                if book.sheets.len() > 1 {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for (i, s) in book.sheets.iter().enumerate() {
+                                            if pill(ui, t, &s.name, i == si, true).clicked() {
+                                                sheet = i;
+                                            }
+                                        }
+                                    });
+                                    ui.add_space(4.0);
+                                }
+                                ScrollArea::both()
+                                    .id_salt("doc_preview_grid_scroll")
+                                    .max_height(372.0)
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        egui::Grid::new("doc_preview_grid").spacing([1.0, 1.0]).show(ui, |ui| {
+                                            Frame::new()
+                                                .fill(Color32::TRANSPARENT)
+                                                .inner_margin(Margin::symmetric(7, 5))
+                                                .show(ui, |ui| {
+                                                    ui.set_min_width(20.0);
+                                                    ui.label(RichText::new("").font(regular(8.2)));
+                                                });
+                                            for c in 0..cols {
+                                                Frame::new()
+                                                    .fill(Color32::from_rgb(230, 235, 247))
+                                                    .inner_margin(Margin::symmetric(7, 5))
+                                                    .corner_radius(CornerRadius::same(4))
+                                                    .show(ui, |ui| {
+                                                        ui.set_min_width(cell_w(c));
+                                                        ui.set_max_width(cell_w(c));
+                                                        ui.label(RichText::new(crate::grid::col_name(c)).font(semibold(8.5)).color(t.muted));
+                                                    });
+                                            }
+                                            ui.end_row();
+                                            for r in 0..rows {
+                                                Frame::new()
+                                                    .fill(Color32::from_rgb(245, 245, 250))
+                                                    .inner_margin(Margin::symmetric(7, 5))
+                                                    .corner_radius(CornerRadius::same(4))
+                                                    .show(ui, |ui| {
+                                                        ui.set_min_width(20.0);
+                                                        ui.label(RichText::new(format!("{}", r + 1)).font(regular(8.2)).color(t.faint));
+                                                    });
+                                                for c in 0..cols {
+                                                    let style = sheet_ref.style(r, c);
+                                                    let value = calc.display(book, si, r, c);
+                                                    let mut fill = crate::grid_view::fill_color(style.fill);
+                                                    if fill == Color32::TRANSPARENT {
+                                                        fill = Color32::from_rgba_unmultiplied(255, 255, 255, 190);
+                                                    }
+                                                    Frame::new()
+                                                        .fill(fill)
+                                                        .inner_margin(Margin::symmetric(7, 5))
+                                                        .corner_radius(CornerRadius::same(3))
+                                                        .show(ui, |ui| {
+                                                            ui.set_min_width(cell_w(c));
+                                                            ui.set_max_width(cell_w(c));
+                                                            ui.label(
+                                                                RichText::new(truncate(&value, if c == 0 { 26 } else { 15 }))
+                                                                    .font(if style.bold { semibold(9.4) } else { regular(9.4) })
+                                                                    .color(if style.italic { t.muted } else { t.ink }),
+                                                            );
+                                                        });
+                                                }
+                                                ui.end_row();
+                                            }
+                                        });
+                                    });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(if rows < sheet_ref.used_rows() || cols < sheet_ref.used_cols() {
+                                        "Aperçu limité aux 16 premières lignes et 8 premières colonnes du classeur."
+                                    } else {
+                                        "Aperçu du classeur. « Ouvrir dans Gridcraft » permet de modifier les cellules et les formules."
+                                    })
+                                    .font(regular(8.8))
+                                    .color(t.faint),
+                                );
+                            }
+                        }
+                    }
+                }
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if exists {
+                        let label = if attached { "Détacher de cette fiche" } else { "Rattacher à cette fiche" };
+                        if ghost_button(ui, t, label, Some(if attached { Icon::Close } else { Icon::Clip })).clicked() {
+                            toggle_attach = true;
+                        }
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("le choix est conservé avec « Enregistrer » dans la fiche").font(regular(8.2)).color(t.faint));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if primary_button(ui, t, &format!("Ouvrir dans {module_label}"), Some(Icon::ArrowRight)).clicked() {
+                            open_module = true;
+                        }
+                        if ghost_button(ui, t, "Fermer", None).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if response.should_close() {
+            close = true;
+        }
+
+        if toggle_attach {
+            if let Some(draft) = self.task_draft.as_mut() {
+                if attached {
+                    draft.task.attachments.retain(|a| !(a.kind == preview.kind && a.id == preview.id));
+                } else {
+                    draft.task.attachments.push(Attachment { kind: preview.kind, id: preview.id.clone() });
+                }
+            }
+        }
+        if open_module {
+            self.doc_preview = None;
+            if self.task_draft.as_ref().map(|d| d.task.title.trim().is_empty()).unwrap_or(false) {
+                self.toast("Donnez d'abord un titre à la tâche, puis enregistrez-la.");
+                return;
+            }
+            if self.task_draft.is_some() {
+                self.save_task_draft();
+            }
+            self.open_doc_in_module(preview.kind, &preview.id, sheet);
+        } else if close {
+            self.doc_preview = None;
+        } else {
+            self.doc_preview = Some(DocPreview { kind: preview.kind, id: preview.id.clone(), sheet });
+        }
+    }
+
+    /// Selects a document in its own module, the way the original fiche's
+    /// « Ouvrir » button does, then switches to that module.
+    fn open_doc_in_module(&mut self, kind: AttachKind, id: &str, sheet: usize) {
+        if !self.ws.select_document(kind, id) {
+            self.toast("Ce document n'existe plus dans le projet.");
+            return;
+        }
+        match kind {
+            AttachKind::Page => {
+                self.go(View::Docs);
+                self.docs.editing = false;
+                self.docs.draft = self.ws.page(&self.ws.selected_page_id).map(|p| p.body.clone()).unwrap_or_default();
+                self.word.sel = (0, 0);
+            }
+            AttachKind::Deck => {
+                self.deck.slide = 0;
+                self.go(View::Presentation);
+            }
+            AttachKind::Grid => {
+                self.grid.sheet = sheet;
+                self.grid.sel = (0, 0);
+                self.go(View::Table);
+            }
+        }
     }
 
     fn settings_modal(&mut self, ctx: &egui::Context, t: &Theme) {
@@ -3565,41 +4321,54 @@ impl App {
                                     ui.label(RichText::new("Les dossiers sont enregistrés sur cet appareil.").color(t.ink));
                                     return;
                                 }
-                                let installed_here = install::is_installed();
+                                let install_state = install::state();
+                                let installed_here = install_state.is_installed();
                                 Frame::new().fill(Color32::from_rgba_unmultiplied(255, 255, 255, 140)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::same(11)).stroke(Stroke::new(1.0, t.line)).show(ui, |ui| {
                                     ui.set_width(ui.available_width());
-                                    ui.label(RichText::new("Sur ce poste").font(semibold(10.5)).color(t.ink));
-                                    ui.label(RichText::new(if installed_here {
-                                        "Raccourci « Projet Plus » dans le menu Démarrer et entrée dans Applications et fonctionnalités."
+                                    ui.label(RichText::new(if installed_here { install::MODIFY_HEADER } else { install::INSTALL_HEADER }).font(semibold(10.5)).color(t.ink));
+                                    ui.label(RichText::new(format!("Version installateur {} · {}", install::BUNDLE_VERSION, install::WINDOWS_64_ONLY_MESSAGE)).font(regular(8.5)).color(t.faint));
+                                    let status = if !installed_here {
+                                        install::INSTALL_MESSAGE.to_string()
+                                    } else if install_state.is_complete() {
+                                        format!("{} — Projet Plus est dans votre menu Démarrer.", install::SUCCESS_INSTALL_HEADER)
+                                    } else if install_state.registered {
+                                        "L'entrée Applications est présente, mais le raccourci du menu Démarrer manque : cliquez sur Réparer.".to_string()
                                     } else {
-                                        "Ajoute un raccourci au menu Démarrer et une entrée de désinstallation, sans droits administrateur. L'exécutable et vos projets restent où ils sont."
-                                    }).font(regular(9.5)).color(t.muted));
+                                        "Le raccourci du menu Démarrer est présent, mais l'entrée Applications manque : cliquez sur Réparer.".to_string()
+                                    };
+                                    ui.label(RichText::new(status).font(regular(9.5)).color(t.muted));
                                     ui.add_space(6.0);
                                     ui.horizontal(|ui| {
                                         if installed_here {
-                                            if small_text(ui, t, "Retirer de ce poste").clicked() {
-                                                match install::uninstall() {
-                                                    Ok(()) => self.toast("Projet Plus retiré du menu Démarrer. Vos projets sont conservés."),
-                                                    Err(e) => self.toast(format!("Désinstallation impossible : {e}")),
+                                            if primary_button(ui, t, install::REPAIR_BUTTON, Some(Icon::Check)).clicked() {
+                                                match install::repair() {
+                                                    Ok(report) => self.toast(format!(
+                                                        "{} — {}",
+                                                        install::SUCCESS_REPAIR_HEADER,
+                                                        if report.shortcut_restored {
+                                                            "raccourci restauré, entrée Applications vérifiée."
+                                                        } else {
+                                                            "raccourci et entrée Applications vérifiés."
+                                                        }
+                                                    )),
+                                                    Err(e) => self.toast(format!("{} : {e}", install::FAILURE_REPAIR_HEADER)),
                                                 }
                                             }
-                                        } else if primary_button(ui, t, "Installer sur ce poste", Some(Icon::Download)).clicked() {
+                                            if small_text(ui, t, install::UNINSTALL_BUTTON).clicked() {
+                                                match install::uninstall() {
+                                                    Ok(()) => self.toast(format!("{} — vos projets sont conservés.", install::SUCCESS_UNINSTALL_HEADER)),
+                                                    Err(e) => self.toast(format!("{} : {e}", install::FAILURE_UNINSTALL_HEADER)),
+                                                }
+                                            }
+                                        } else if primary_button(ui, t, install::INSTALL_BUTTON, Some(Icon::Download)).clicked() {
                                             match install::install() {
-                                                Ok(path) => self.toast(format!("Projet Plus ajouté au menu Démarrer : {}", path.display())),
-                                                Err(e) => self.toast(format!("Installation impossible : {e}")),
+                                                Ok(path) => self.toast(format!("{} — {}", install::SUCCESS_INSTALL_HEADER, path.display())),
+                                                Err(e) => self.toast(format!("{} : {e}", install::FAILURE_INSTALL_HEADER)),
                                             }
                                         }
                                     });
                                 });
                                 ui.add_space(10.0);
-                                if !NETWORK_SHARING_AVAILABLE {
-                                    section_title(ui, t, "Poste local", "Le partage réseau est indisponible dans cet aperçu.");
-                                    form_label(ui, t, "Dossier des données");
-                                    if ui.add(TextEdit::singleline(&mut self.install.data_dir).desired_width(f32::INFINITY)).changed() {
-                                        changed = true;
-                                    }
-                                    return;
-                                }
                                 section_title(ui, t, "Type d'installation", "Choisissez comment cet ordinateur participe au projet.");
                                 for mode in [InstallMode::Local, InstallMode::Server, InstallMode::Client] {
                                     let active = self.install.mode == mode;
@@ -4280,12 +5049,11 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
                     gradient_rect(ui.painter(), r, Color32::from_rgb(204, 191, 249), Color32::from_rgb(170, 220, 211));
                     ui.painter().rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 230)), StrokeKind::Inside);
-                    ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(8), Color32::from_rgb(209, 106, 29));
-                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "P+", semibold(22.0), Color32::WHITE);
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "P", semibold(22.0), Color32::from_rgb(58, 48, 86));
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Projet Plus").font(semibold(21.0)).color(t.ink));
-                        ui.label(RichText::new(concat!("Version ", env!("CARGO_PKG_VERSION"), " · Aperçu natif Windows")).font(regular(10.0)).color(t.faint));
+                        ui.label(RichText::new("PGI Plus · Projet Plus").font(semibold(21.0)).color(t.ink));
+                        ui.label(RichText::new("Version 1.9 · édition bureau pastel de la suite PGI Plus").font(regular(10.0)).color(t.faint));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, t, Icon::Close, 16.0, false).clicked() {
@@ -4294,7 +5062,7 @@ impl App {
                     });
                 });
                 ui.add_space(12.0);
-                ui.label(RichText::new("Une application de gestion de projet simple et complète : plusieurs projets indépendants et leur portefeuille, tableau Kanban, planning Gantt avec antériorités, documents et modèles, bases de données avec formules, présentations, graphiques, veille RSS et passerelles vers Gestion Plus.").font(regular(11.0)).color(t.muted));
+                ui.label(RichText::new("Projet Plus est le module de gestion de projet de PGI Plus. La suite réunit Compta Plus, Gestion Plus, Risk Plus, RH Plus, Learning Plus et GED&ON Plus autour d'une seule base : les clients, devis et factures alimentent la comptabilité, les risques se rattachent aux projets, les contrats aux personnes, les formations aux équipes et tous les documents à la GED. Aucun compte n'est requis.").font(regular(11.0)).color(t.muted));
                 ui.add_space(10.0);
                 for (title, detail) in [
                     ("Aucun compte requis", "Votre espace s'ouvre directement, comme un document."),
@@ -4884,6 +5652,10 @@ impl App {
             return;
         }
         if key_esc {
+            if self.doc_preview.is_some() {
+                self.doc_preview = None;
+                return;
+            }
             if self.deck.presenting {
                 self.deck.presenting = false;
                 self.deck.black = false;
@@ -5071,7 +5843,11 @@ impl eframe::App for App {
                     ui.set_clip_rect(ui.clip_rect().intersect(content_inner));
                     let tabs_rect = Rect::from_min_size(content_inner.min, Vec2::new(content_inner.width(), 38.0));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(tabs_rect), |ui| {
-                        self.tabstrip(ui, &t);
+                        if self.view.is_suite() {
+                            self.suite_tabstrip(ui, &t);
+                        } else {
+                            self.tabstrip(ui, &t);
+                        }
                     });
                     let main_rect = Rect::from_min_max(
                         Pos2::new(content_inner.left(), tabs_rect.bottom() + 6.0),
@@ -5137,7 +5913,6 @@ pub enum MenuAction {
     NextDossier,
     PrevDossier,
     Help,
-    CheckUpdate,
     About,
     Appearance,
     Install,
@@ -5145,6 +5920,7 @@ pub enum MenuAction {
     Redo,
     Search,
     Fullscreen,
+    CheckUpdate,
     Quit,
 }
 
@@ -5208,6 +5984,275 @@ pub fn truncate(s: &str, max: usize) -> String {
         let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
         out.push('…');
         out
+    }
+}
+
+/// A pastel checkbox for one note. Unlike egui's default checkbox it matches
+/// the liquid-glass fiche and is large enough to hit comfortably.
+fn note_checkbox(ui: &mut Ui, t: &Theme, done: &mut bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(21.0), Sense::click());
+    let box_rect = rect.shrink(1.5);
+    let fill = if *done {
+        t.accent.color
+    } else if resp.hovered() {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 235)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 180)
+    };
+    ui.painter().rect_filled(box_rect, CornerRadius::same(6), fill);
+    ui.painter().rect_stroke(
+        box_rect,
+        CornerRadius::same(6),
+        Stroke::new(1.3, if *done { t.accent.deep } else { t.accent.color }),
+        StrokeKind::Inside,
+    );
+    if *done {
+        paint_icon(ui.painter(), box_rect.center(), 7.0, Icon::Check, Color32::WHITE);
+    }
+    if resp.clicked() {
+        *done = !*done;
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Notes of a fiche, one checkbox per note: checked means treated. The stored
+/// note string stays backward compatible (a plain note loads untreated), and
+/// every change is written straight back into the task draft, so the normal
+/// Enregistrer button persists the treated state with the rest of the sheet.
+fn task_notes_panel(ui: &mut Ui, t: &Theme, draft: &mut TaskDraft) {
+    let mut items = draft.task.note_items();
+    let mut changed = false;
+    let mut removed: Option<usize> = None;
+    let mut add = false;
+    let total = items.len();
+    let treated = items.iter().filter(|item| item.done).count();
+    let all_treated = total > 0 && treated == total;
+
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.label(RichText::new("Notes à traiter").font(semibold(14.0)).color(t.ink));
+            ui.label(
+                RichText::new("Une note cochée est une note traitée : elle reste dans la fiche, barrée. Cliquez sur son texte pour le modifier.")
+                    .font(regular(9.3))
+                    .color(t.faint),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let (fg, bg) = if all_treated {
+                (Color32::from_rgb(30, 122, 89), Color32::from_rgb(216, 242, 229))
+            } else if total == 0 {
+                (t.faint, Color32::from_rgba_unmultiplied(255, 255, 255, 140))
+            } else {
+                (t.accent.ink, t.accent.soft)
+            };
+            chip(ui, &format!("{treated}/{total} traitées"), fg, bg);
+        });
+    });
+    if total > 0 {
+        ui.add_space(5.0);
+        progress(
+            ui,
+            t,
+            treated as f32 / total as f32,
+            if all_treated { Color32::from_rgb(84, 186, 145) } else { t.accent.deep },
+            ui.available_width(),
+            6.0,
+        );
+    }
+    ui.add_space(8.0);
+
+    if all_treated {
+        Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(198, 238, 218, 120))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    paint_icon(
+                        ui.painter(),
+                        Pos2::new(ui.cursor().left() + 7.0, ui.cursor().top() + 8.0),
+                        6.0,
+                        Icon::Check,
+                        Color32::from_rgb(38, 128, 92),
+                    );
+                    ui.add_space(18.0);
+                    ui.label(
+                        RichText::new("Toutes les notes de cette fiche sont traitées.")
+                            .font(semibold(10.3))
+                            .color(Color32::from_rgb(36, 112, 82)),
+                    );
+                });
+            });
+        ui.add_space(6.0);
+    }
+
+    if total == 0 {
+        Frame::new()
+            .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 130))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(12, 12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Aucune note pour cette fiche.").font(semibold(10.5)).color(t.ink));
+                ui.label(
+                    RichText::new("Ajoutez votre première note : elle devient une case à cocher.")
+                        .font(regular(9.4))
+                        .color(t.faint),
+                );
+            });
+        ui.add_space(6.0);
+    }
+
+    for (idx, item) in items.iter_mut().enumerate() {
+        let done = item.done;
+        Frame::new()
+            .fill(if done {
+                Color32::from_rgba_unmultiplied(250, 249, 255, 135)
+            } else {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 210)
+            })
+            .stroke(Stroke::new(
+                1.0,
+                Color32::from_rgba_unmultiplied(t.accent.color.r(), t.accent.color.g(), t.accent.color.b(), 40),
+            ))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let mut checked = done;
+                    if note_checkbox(ui, t, &mut checked).clicked() {
+                        item.done = checked;
+                        changed = true;
+                    }
+                    let trailing_w = if done { 100.0 } else { 34.0 };
+                    let text_w = (ui.available_width() - trailing_w).max(100.0);
+                    if draft.note_editing == Some(idx) {
+                        let resp = ui
+                            .allocate_ui_with_layout(
+                                Vec2::new(text_w, 24.0),
+                                Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        TextEdit::singleline(&mut item.text)
+                                            .id(Id::new(("task_note_edit", idx)))
+                                            .font(regular(10.6))
+                                            .margin(Vec2::new(5.0, 3.0))
+                                            .desired_width(f32::INFINITY),
+                                    )
+                                },
+                            )
+                            .inner;
+                        if draft.note_focus {
+                            resp.request_focus();
+                            draft.note_focus = false;
+                        }
+                        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if escape || enter || (resp.lost_focus() && !escape) {
+                            draft.note_editing = None;
+                        }
+                        if resp.changed() {
+                            changed = true;
+                        }
+                    } else {
+                        let text = if item.text.trim().is_empty() { "Note vide" } else { item.text.as_str() };
+                        let mut rich = RichText::new(text).font(regular(10.6)).color(if done { t.faint } else { t.ink });
+                        if done {
+                            rich = rich.strikethrough();
+                        }
+                        let label = ui
+                            .allocate_ui_with_layout(
+                                Vec2::new(text_w, 22.0),
+                                Layout::left_to_right(Align::Center),
+                                |ui| ui.add(egui::Label::new(rich).sense(Sense::click()).truncate()),
+                            )
+                            .inner;
+                        if label.on_hover_text("Cliquez pour modifier cette note").clicked() {
+                            draft.note_editing = Some(idx);
+                            draft.note_focus = true;
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(ui, t, Icon::Trash, 8.0, false)
+                            .on_hover_text("Supprimer cette note")
+                            .clicked()
+                        {
+                            removed = Some(idx);
+                        }
+                        if done {
+                            ui.label(
+                                RichText::new("Traitée")
+                                    .font(regular(8.2))
+                                    .color(Color32::from_rgb(42, 132, 98)),
+                            );
+                        }
+                    });
+                });
+            });
+        ui.add_space(4.0);
+    }
+    if let Some(idx) = removed {
+        items.remove(idx);
+        changed = true;
+        draft.note_editing = None;
+    }
+    if changed {
+        draft.task.set_note_items(&items);
+    }
+
+    ui.add_space(4.0);
+    let input_id = Id::new("task_note_add");
+    if draft.note_add_focus {
+        ui.memory_mut(|m| m.request_focus(input_id));
+        draft.note_add_focus = false;
+    }
+    Frame::new()
+        .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 160))
+        .stroke(Stroke::new(
+            1.0,
+            Color32::from_rgba_unmultiplied(t.accent.color.r(), t.accent.color.g(), t.accent.color.b(), 35),
+        ))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(9, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                paint_icon(
+                    ui.painter(),
+                    Pos2::new(ui.cursor().left() + 8.0, ui.cursor().top() + 10.0),
+                    7.0,
+                    Icon::Plus,
+                    t.accent.ink,
+                );
+                ui.add_space(20.0);
+                let input_w = (ui.available_width() - 84.0).max(100.0);
+                let resp = ui.add_sized(
+                    [input_w, 24.0],
+                    TextEdit::singleline(&mut draft.note_input)
+                        .id(input_id)
+                        .hint_text("Écrire une note à traiter…")
+                        .font(regular(10.3))
+                        .margin(Vec2::new(5.0, 3.0)),
+                );
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    add = true;
+                }
+                if small_primary(ui, t, "Ajouter").clicked() {
+                    add = true;
+                }
+            });
+        });
+    if add {
+        let text = draft.note_input.trim().to_string();
+        if !text.is_empty() {
+            items.push(NoteItem::new(text));
+            draft.task.set_note_items(&items);
+            draft.note_input.clear();
+            draft.note_editing = None;
+            draft.note_add_focus = true;
+        }
     }
 }
 
@@ -5579,8 +6624,8 @@ fn main() -> eframe::Result<()> {
     let mut feed_test: Option<String> = None;
     let mut pdf_test: Option<String> = None;
     let mut pdf_import: Option<PathBuf> = None;
-    let mut install_now = false;
-    let mut uninstall_now = false;
+    let mut setup_action: Option<install::Action> = None;
+    let mut layout_dir: Option<PathBuf> = None;
     let mut quiet = false;
     let mut i = 1;
     while i < args.len() {
@@ -5599,15 +6644,6 @@ fn main() -> eframe::Result<()> {
         } else if args[i] == "--modal" && i + 1 < args.len() {
             initial_modal = Some(args[i + 1].clone());
             i += 2;
-        } else if args[i] == "--install" || args[i] == "/install" {
-            install_now = true;
-            i += 1;
-        } else if args[i] == "--uninstall" || args[i] == "/uninstall" {
-            uninstall_now = true;
-            i += 1;
-        } else if args[i] == "--quiet" || args[i] == "/quiet" {
-            quiet = true;
-            i += 1;
         } else if args[i] == "--headless" || args[i] == "--serve" {
             headless = true;
             i += 1;
@@ -5630,38 +6666,112 @@ fn main() -> eframe::Result<()> {
                 "watch" => View::Watch,
                 "crm" => View::Crm,
                 "billing" => View::Billing,
+                "suite" | "pgi" => View::Suite,
+                "compta" => View::Compta,
+                "risk" => View::Risk,
+                "rh" => View::Rh,
+                "learning" => View::Learning,
+                "ged" => View::Ged,
+                "links" | "connexions" => View::Links,
                 _ => View::Dashboard,
             };
             i += 2;
+        // Burn's command line (`FUN_004178e6`, 0x4178e6): a switch may start
+        // with `/` or `-`, matching is case-insensitive, and the last action
+        // switch wins. `/package` and `/update` are install, `/modify` opens the
+        // Manage page, `/repair` repairs, `/uninstall` uninstalls and `/layout
+        // [dossier]` writes a local copy; install is the default action, so the
+        // parser has no `install` literal. `/quiet`/`/q`/`/silent`/`/s` and
+        // `/passive` only reduce the UI. The app's `--` spellings are accepted.
+        } else if install::switch_name(&args[i]).map_or(false, install::is_layout_switch) {
+            let folder = args
+                .get(i + 1)
+                .filter(|next| !next.starts_with('-') && !next.starts_with('/'));
+            layout_dir = Some(folder.map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")));
+            i += if folder.is_some() { 2 } else { 1 };
+        } else if let Some(name) = install::switch_name(&args[i]) {
+            if let Some(action) = install::Action::from_switch(name) {
+                setup_action = Some(action);
+            } else if install::is_display_reducing_switch(name) {
+                quiet = true;
+            } else if install::is_restart_switch(name) {
+                // Accepted for parity; the rebuild never restarts Windows.
+            }
+            i += 1;
         } else {
             i += 1;
         }
     }
 
-    if install_now {
-        match install::install() {
-            Ok(path) => println!("Projet Plus installé : {}", path.display()),
-            Err(e) => {
-                if !quiet {
-                    show_startup_error(&format!("Installation impossible : {e}"));
-                }
-                eprintln!("Installation impossible : {e}");
+    // `/layout [dossier]` (action 2): the single-file equivalent of Burn's
+    // package layout, « prépare une copie locale » (thm.wxl HelpText).
+    if let Some(folder) = layout_dir {
+        match install::layout(&folder) {
+            Ok(path) => println!("Copie locale prête : {}", path.display()),
+            Err(error) => {
+                eprintln!("La copie locale a échoué : {error}");
+                std::process::exit(1);
             }
         }
         return Ok(());
     }
 
-    if uninstall_now {
-        match install::uninstall() {
-            Ok(()) => println!("Projet Plus retiré de ce poste. Vos projets sont conservés."),
-            Err(e) => {
-                if !quiet {
-                    show_startup_error(&format!("Désinstallation impossible : {e}"));
+    let mut setup_failed = false;
+    if let Some(action) = setup_action {
+        match action {
+            install::Action::Install => match install::install() {
+                Ok(path) => println!("Projet Plus installé : {}", path.display()),
+                Err(e) => {
+                    if !quiet {
+                        show_startup_error(&format!("{} : {e}", install::FAILURE_INSTALL_HEADER));
+                    }
+                    eprintln!("{} : {e}", install::FAILURE_INSTALL_HEADER);
+                    setup_failed = true;
                 }
-                eprintln!("Désinstallation impossible : {e}");
+            },
+            // Action 6: the Manage page. Unlike install/repair/uninstall this
+            // is a UI state, so the app opens on « Gérer Projet Plus ».
+            install::Action::Modify => {
+                initial_modal = Some("install".to_string());
             }
+            install::Action::Repair => match install::repair() {
+                Ok(report) => println!(
+                    "{} — {}",
+                    install::SUCCESS_REPAIR_HEADER,
+                    if report.shortcut_restored {
+                        "raccourci restauré, entrée Applications vérifiée."
+                    } else {
+                        "raccourci et entrée Applications vérifiés."
+                    }
+                ),
+                Err(e) => {
+                    if !quiet {
+                        show_startup_error(&format!("{} : {e}", install::FAILURE_REPAIR_HEADER));
+                    }
+                    eprintln!("{} : {e}", install::FAILURE_REPAIR_HEADER);
+                    setup_failed = true;
+                }
+            },
+            install::Action::Uninstall => match install::uninstall() {
+                Ok(()) => println!("Projet Plus retiré de ce poste. Vos projets sont conservés."),
+                Err(e) => {
+                    if !quiet {
+                        show_startup_error(&format!("{} : {e}", install::FAILURE_UNINSTALL_HEADER));
+                    }
+                    eprintln!("{} : {e}", install::FAILURE_UNINSTALL_HEADER);
+                    setup_failed = true;
+                }
+            },
         }
-        return Ok(());
+        // Burn reports a failed apply through its process exit code; the CLI
+        // must not claim success when the install or repair was refused.
+        if setup_failed {
+            std::process::exit(1);
+        }
+        // `/modify` opens the Manage page; every other action is complete here.
+        if action != install::Action::Modify {
+            return Ok(());
+        }
     }
 
     if let Some(url) = feed_test {
@@ -5719,7 +6829,7 @@ fn main() -> eframe::Result<()> {
 
     if headless {
         if !NETWORK_SHARING_AVAILABLE {
-            eprintln!("Le partage réseau est indisponible dans cet aperçu.");
+            eprintln!("Le partage réseau est indisponible dans cette édition.");
             return Ok(());
         }
         sync::run_headless(server_port, server_data);

@@ -10,7 +10,7 @@ pub const QUESTIONS_JSON: &str = include_str!("../data/questions.json");
 pub const SCALES_JSON: &str = include_str!("../data/scales.json");
 pub const LISTS_JSON: &str = include_str!("../data/workbook_lists.json");
 pub const LEGAL_JSON: &str = include_str!("../data/duerp_legal.json");
-const SEED_JSON: &str = include_str!("../data/demo_workspace.json");
+pub const SEED_JSON: &str = include_str!("../data/demo_workspace.json");
 
 // ------------------------------------------------------------------ scales
 
@@ -1110,7 +1110,9 @@ pub fn load_workspace(questions: &[Question], action_slots: usize) -> (Workspace
             }
         }
     }
-    (demo_workspace(questions, action_slots), Some(workspace_path().display().to_string()))
+    let root = json::parse(SEED_JSON).expect("seed workspace");
+    let ws = workspace_from_json(&root, questions, action_slots);
+    (ws, Some(workspace_path().display().to_string()))
 }
 
 pub fn workspace_path() -> std::path::PathBuf {
@@ -1216,6 +1218,32 @@ pub const ACTION_MODES: [&str; 9] = [
 
 pub fn action_mode_label(mode: u32) -> &'static str {
     ACTION_MODES.get(mode as usize).copied().unwrap_or("Invalid")
+}
+
+/// `UninstallString` and `QuietUninstallString`, read at `0x411c6d`.
+///
+/// Burn formats `UninstallString` as `"\"%ls\" %ls"`; the suffix is `/modify`
+/// only when `DisableModify` was parsed as `button` (internal mode 2), and
+/// `" /uninstall"` otherwise. That suffix already starts with a space, so the
+/// non-button form really contains two spaces between the quoted path and
+/// `/uninstall` in the original's output. The quiet form is the fixed
+/// `"\"%ls\" /uninstall /quiet"`. `modify_path` is the `"\"%ls\" /modify"`
+/// value written for modes 0 and 1 when `DisableModify` is not `yes`.
+pub fn uninstall_string(exe: &str, disable_modify_mode: u32) -> String {
+    let suffix = if disable_modify_mode == 2 {
+        "/modify"
+    } else {
+        " /uninstall"
+    };
+    format!("\"{exe}\" {suffix}")
+}
+
+pub fn quiet_uninstall_string(exe: &str) -> String {
+    format!("\"{exe}\" /uninstall /quiet")
+}
+
+pub fn modify_path(exe: &str) -> String {
+    format!("\"{exe}\" /modify")
 }
 
 /// Literal values read in the reference installer.
@@ -1776,7 +1804,9 @@ pub fn default_duerp() -> Duerp {
 }
 
 pub fn demo_workspace(questions: &[Question], action_slots: usize) -> Workspace {
-    // The bundled sample is generated from the public desktop demo.
+    // The seed file carries the four demonstration dossiers, three SMART
+    // objectives and the bakery DUERP example. It is the same sample content
+    // as the previous edition, kept so the person sees every screen populated.
     let root = json::parse(SEED_JSON).expect("seed workspace");
     let mut ws = workspace_from_json(&root, questions, action_slots);
     if ws.dossiers.is_empty() {

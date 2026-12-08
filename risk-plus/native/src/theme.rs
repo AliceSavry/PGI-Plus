@@ -1,9 +1,11 @@
-//! Gestion Plus design system: navy chrome, white rail, orange accent, flat cards.
+//! Liquid-glass design system on a pastel gradient: frosted cards with a
+//! bright rim, a soft coloured shadow and a translucent white body.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin,
-    Rect, Shadow, Stroke, Style, TextStyle, Vec2,
+    Rect, Shadow, Stroke, StrokeKind, Style, TextStyle, Ui, UiBuilder, Vec2,
 };
+use eframe::egui::epaint::{Mesh, RectShape};
 use std::sync::Arc;
 
 use crate::model::Tone;
@@ -16,8 +18,18 @@ pub const fn rgb(hex: u32) -> Color32 {
     )
 }
 
+/// A translucent colour premultiplied in gamma space. egui's own
+/// `from_rgba_unmultiplied` premultiplies in linear space, which blows pale
+/// whites out to solid white on a gamma-space framebuffer; this keeps a 35 %
+/// white veil at 35 %.
 pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(r, g, b, a)
+    let a32 = a as u32;
+    Color32::from_rgba_premultiplied(
+        ((r as u32 * a32) / 255) as u8,
+        ((g as u32 * a32) / 255) as u8,
+        ((b as u32 * a32) / 255) as u8,
+        a,
+    )
 }
 
 // Gestion Plus palette (sibling project app/ui.py), cross-checked with the
@@ -48,13 +60,14 @@ pub fn orange_dark() -> Color32 {
     rgb(0xC2620D)
 }
 pub fn topbar_chip() -> Color32 {
-    rgb(0x1E3550)
+    // Translucent chip on the frosted top bar.
+    rgba(255, 255, 255, 110)
 }
 pub fn topbar_text() -> Color32 {
-    rgb(0xE8EEF5)
+    ink()
 }
 pub fn topbar_muted() -> Color32 {
-    rgb(0x9FB0C4)
+    muted()
 }
 pub fn peach() -> Color32 {
     rgb(0xF5821F)
@@ -102,7 +115,15 @@ pub fn glass(a: u8) -> Color32 {
     rgba(255, 255, 255, a)
 }
 pub fn shadow_color() -> Color32 {
-    rgba(20, 38, 61, 26)
+    rgba(96, 84, 150, 30)
+}
+/// The rim of a glass surface: bright white, slightly cool.
+pub fn glass_rim() -> Color32 {
+    rgba(255, 255, 255, 232)
+}
+/// A faint ink hairline so a white rim still separates two glass surfaces.
+pub fn glass_edge() -> Color32 {
+    rgba(108, 96, 160, 34)
 }
 
 pub fn tone_colors(tone: Tone) -> (Color32, Color32) {
@@ -134,11 +155,24 @@ pub fn install(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::light();
     visuals.override_text_color = Some(ink());
     visuals.panel_fill = Color32::TRANSPARENT;
-    visuals.window_fill = glass(250);
-    visuals.window_stroke = Stroke::new(1.0, border());
-    visuals.window_corner_radius = CornerRadius::same(12);
+    visuals.window_fill = rgba(255, 255, 255, 216);
+    visuals.window_stroke = Stroke::new(1.0, glass_rim());
+    visuals.window_corner_radius = CornerRadius::same(16);
+    visuals.window_shadow = Shadow {
+        offset: [0, 16],
+        blur: 40,
+        spread: 2,
+        color: rgba(88, 74, 140, 48),
+    };
+    visuals.popup_shadow = Shadow {
+        offset: [0, 12],
+        blur: 30,
+        spread: 1,
+        color: rgba(88, 74, 140, 42),
+    };
+    visuals.menu_corner_radius = CornerRadius::same(14);
     visuals.extreme_bg_color = rgb(0xF8FAFC);
-    visuals.faint_bg_color = rgb(0xEDF2F7);
+    visuals.faint_bg_color = rgba(255, 255, 255, 156);
     visuals.selection.bg_fill = rgb(0xFBE0C6);
     visuals.selection.stroke = Stroke::new(1.0, peach());
     visuals.text_cursor.stroke = Stroke::new(1.6, primary());
@@ -151,15 +185,15 @@ pub fn install(ctx: &egui::Context) {
         &mut visuals.widgets.active,
         &mut visuals.widgets.open,
     ] {
-        w.corner_radius = CornerRadius::same(8);
+        w.corner_radius = CornerRadius::same(9);
     }
-    visuals.widgets.noninteractive.bg_fill = rgba(255, 255, 255, 150);
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border_soft());
-    visuals.widgets.inactive.bg_fill = rgba(255, 255, 255, 245);
-    visuals.widgets.inactive.weak_bg_fill = rgba(255, 255, 255, 130);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, border());
+    visuals.widgets.noninteractive.bg_fill = rgba(255, 255, 255, 120);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, rgba(255, 255, 255, 170));
+    visuals.widgets.inactive.bg_fill = rgba(255, 255, 255, 186);
+    visuals.widgets.inactive.weak_bg_fill = rgba(255, 255, 255, 120);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, rgba(255, 255, 255, 210));
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, ink());
-    visuals.widgets.hovered.bg_fill = rgb(0xFFF8F1);
+    visuals.widgets.hovered.bg_fill = rgba(255, 255, 255, 226);
     visuals.widgets.hovered.weak_bg_fill = primary_soft();
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.2, rgba(245, 130, 31, 180));
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, ink());
@@ -167,8 +201,8 @@ pub fn install(ctx: &egui::Context) {
     visuals.widgets.active.weak_bg_fill = primary_soft();
     visuals.widgets.active.bg_stroke = Stroke::new(1.2, primary());
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, primary_dark());
-    visuals.widgets.open.bg_fill = glass(250);
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, border());
+    visuals.widgets.open.bg_fill = rgba(255, 255, 255, 208);
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0, glass_rim());
     style.visuals = visuals;
     ctx.set_style(style);
 
@@ -192,38 +226,10 @@ fn install_fonts(_ctx: &egui::Context) {
     // carries the Windows UI font and the fallback fonts.
 }
 
-/// Flat paper surface, as in Gestion Plus: a very light top-to-bottom tint,
-/// a warm highlight behind the header and a cool one near the lower left.
-pub fn paint_background(painter: &egui::Painter, rect: Rect) {
-    let top = rgb(0xF7F9FC);
-    let bottom = rgb(0xEEF3F8);
-    let steps = 48;
-    for i in 0..steps {
-        let t0 = i as f32 / steps as f32;
-        let t1 = (i + 1) as f32 / steps as f32;
-        let color = lerp_color(top, bottom, t0);
-        let y0 = rect.top() + rect.height() * t0;
-        let y1 = rect.top() + rect.height() * t1 + 1.0;
-        painter.rect_filled(
-            Rect::from_min_max(egui::pos2(rect.left(), y0), egui::pos2(rect.right(), y1)),
-            0,
-            color,
-        );
-    }
-    // One faint warm pool in the upper right, kept well below card contrast.
-    for i in 0..6 {
-        let t = i as f32 / 5.0;
-        let r = 520.0 * (0.45 + 0.55 * t);
-        let a = (10.0 * (1.0 - t * 0.75) / 6.0) as u8 + 1;
-        painter.circle_filled(
-            rect.right_top() + Vec2::new(-90.0, 40.0),
-            r,
-            Color32::from_rgba_unmultiplied(245, 130, 31, a),
-        );
-    }
-}
+// ---------------------------------------------------------------------------
+// Background: a smooth pastel gradient with a few very soft colour pools.
 
-pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+fn mix_rgb(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     Color32::from_rgb(
         (a.r() as f32 + (b.r() as f32 - a.r() as f32) * t) as u8,
@@ -232,27 +238,374 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     )
 }
 
-/// White card frame used across the app: light border, soft shadow, compact radius.
-pub fn glass_frame(inner: i8, radius: u8, alpha: u8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(glass(alpha.max(246)))
-        .stroke(Stroke::new(1.0, border()))
-        .corner_radius(CornerRadius::same(radius.min(13)))
-        .inner_margin(Margin::same(inner))
-        .shadow(Shadow {
-            offset: [0, 2],
-            blur: 8,
-            spread: 0,
-            color: shadow_color(),
-        })
+/// One opaque pastel gradient: a soft four-corner base plus five wide colour
+/// pools (rose, lavender, mint, sky, peach) mixed in vertex space. Building it
+/// as a single mesh keeps the whole background smooth and fully opaque.
+pub fn paint_background(painter: &egui::Painter, rect: Rect) {
+    let tl = rgb(0xEFDDFF);
+    let tr = rgb(0xD8E9FF);
+    let bl = rgb(0xD8F6E7);
+    let br = rgb(0xFFE1CD);
+
+    // Centres are normalised so the pools scale with the window.
+    let pools: [(f32, f32, f32, f32, Color32, f32); 5] = [
+        (0.86, 0.08, 0.42, 0.40, rgb(0xFFC2DA), 0.52),
+        (0.05, 0.56, 0.40, 0.46, rgb(0xCCB8FF), 0.46),
+        (0.55, 1.02, 0.46, 0.32, rgb(0xBCEFD4), 0.40),
+        (0.20, 0.00, 0.36, 0.26, rgb(0xBFDDFF), 0.46),
+        (1.02, 0.80, 0.32, 0.36, rgb(0xFFD3AB), 0.40),
+    ];
+
+    const COLS: usize = 56;
+    const ROWS: usize = 36;
+    let mut mesh = Mesh::default();
+    for iy in 0..=ROWS {
+        for ix in 0..=COLS {
+            let u = ix as f32 / COLS as f32;
+            let v = iy as f32 / ROWS as f32;
+            let top = mix_rgb(tl, tr, u);
+            let bottom = mix_rgb(bl, br, u);
+            let mut color = mix_rgb(top, bottom, v);
+            for &(cu, cv, crx, cry, tint, strength) in pools.iter() {
+                let dx = (u - cu) / crx;
+                let dy = (v - cv) / cry;
+                let d2 = dx * dx + dy * dy;
+                let w = strength * (-1.7 * d2).exp();
+                color = mix_rgb(color, tint, w.clamp(0.0, 0.62));
+            }
+            // A little extra light along the top edge.
+            color = mix_rgb(color, rgb(0xFFFFFF), 0.16 * (1.0 - v).powi(2));
+            mesh.colored_vertex(
+                egui::pos2(rect.left() + rect.width() * u, rect.top() + rect.height() * v),
+                color,
+            );
+        }
+    }
+    for iy in 0..ROWS {
+        for ix in 0..COLS {
+            let i = (iy * (COLS + 1) + ix) as u32;
+            mesh.add_triangle(i, i + 1, i + (COLS as u32) + 2);
+            mesh.add_triangle(i, i + (COLS as u32) + 2, i + (COLS as u32) + 1);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
-pub fn glass_frame_flat(inner: i8, radius: u8, alpha: u8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(glass(alpha.max(232)))
-        .stroke(Stroke::new(1.0, border_soft()))
-        .corner_radius(CornerRadius::same(radius.min(12)))
-        .inner_margin(Margin::same(inner))
+pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    mix_rgb(a, b, t)
+}
+
+// ---------------------------------------------------------------------------
+// Glass surfaces.
+
+/// Fill height of the frosted body. The supplied `alpha` (120..=255) is kept as
+/// a relative "density": larger cards stay more readable than inner chips.
+fn glass_body_alpha(strength: u8, flat: bool) -> u8 {
+    let s = strength as f32 / 255.0;
+    if flat {
+        ((0.26 + 0.18 * s) * 255.0) as u8
+    } else {
+        ((0.36 + 0.20 * s) * 255.0) as u8
+    }
+}
+
+fn arc(center: egui::Pos2, r: f32, from: f32, to: f32, steps: usize) -> Vec<egui::Pos2> {    (0..=steps)
+        .map(|i| {
+            let t = from + (to - from) * i as f32 / steps as f32;
+            center + Vec2::new(t.cos() * r, t.sin() * r)
+        })
+        .collect()
+}
+
+/// Build one glass surface: layered shadows, a translucent white body, a soft
+/// top sheen and a bright rim that follows the rounded corners. The shapes are
+/// inserted behind the frame content (see `GlassFrame::show`).
+fn glass_surface_shapes(rect: Rect, radius: u8, strength: u8, flat: bool) -> Vec<egui::Shape> {
+    let mut shapes: Vec<egui::Shape> = Vec::new();
+    if rect.width() < 2.0 || rect.height() < 2.0 {
+        return shapes;
+    }
+    let radius = radius as f32;
+    let cr = CornerRadius::same(radius as u8);
+
+    if !flat {
+        let far = Shadow {
+            offset: [0, 4],
+            blur: 7,
+            spread: 0,
+            color: rgba(100, 85, 160, 14),
+        };
+        shapes.push(egui::Shape::from(far.as_shape(rect, cr)));
+    }
+
+    let body = glass_body_alpha(strength, flat);
+    shapes.push(egui::Shape::Rect(RectShape::new(
+        rect,
+        cr,
+        rgba(255, 255, 255, body),
+        Stroke::NONE,
+        StrokeKind::Inside,
+    )));
+
+    // Cool outer hairline, then the bright inner rim.
+    shapes.push(egui::Shape::Rect(RectShape::new(
+        rect,
+        cr,
+        Color32::TRANSPARENT,
+        Stroke::new(0.8, glass_edge()),
+        StrokeKind::Inside,
+    )));
+    shapes.push(egui::Shape::Rect(RectShape::new(
+        rect.shrink(0.45),
+        CornerRadius::same((radius - 0.45).max(0.0) as u8),
+        Color32::TRANSPARENT,
+        Stroke::new(1.0, if flat { rgba(255, 255, 255, 190) } else { glass_rim() }),
+        StrokeKind::Inside,
+    )));
+
+    if !flat {
+        // Specular rim: the top edge and its two corner arcs catch the light.
+        let rim = Stroke::new(1.15, rgba(255, 255, 255, 242));
+        let y = rect.top() + 1.15;
+        shapes.push(egui::Shape::line_segment(
+            [egui::pos2(rect.left() + radius, y), egui::pos2(rect.right() - radius, y)],
+            rim,
+        ));
+        shapes.push(egui::Shape::line(
+            arc(
+                egui::pos2(rect.left() + radius, rect.top() + radius),
+                radius - 0.5,
+                std::f32::consts::PI,
+                1.5 * std::f32::consts::PI,
+                9,
+            ),
+            rim,
+        ));
+        shapes.push(egui::Shape::line(
+            arc(
+                egui::pos2(rect.right() - radius, rect.top() + radius),
+                radius - 0.5,
+                1.5 * std::f32::consts::PI,
+                std::f32::consts::TAU,
+                9,
+            ),
+            rim,
+        ));
+        // A cooler bottom rim gives the pane a little thickness.
+        let low = Stroke::new(1.0, rgba(138, 122, 196, 38));
+        shapes.push(egui::Shape::line_segment(
+            [
+                egui::pos2(rect.left() + radius, rect.bottom() - 1.0),
+                egui::pos2(rect.right() - radius, rect.bottom() - 1.0),
+            ],
+            low,
+        ));
+        shapes.push(egui::Shape::line(
+            arc(
+                egui::pos2(rect.left() + radius, rect.bottom() - radius),
+                radius - 0.6,
+                0.5 * std::f32::consts::PI,
+                std::f32::consts::PI,
+                7,
+            ),
+            low,
+        ));
+        shapes.push(egui::Shape::line(
+            arc(
+                egui::pos2(rect.right() - radius, rect.bottom() - radius),
+                radius - 0.6,
+                0.0,
+                0.5 * std::f32::consts::PI,
+                7,
+            ),
+            low,
+        ));
+    }
+
+    shapes
+}
+
+/// The soft white gloss over the top of a card. Kept as its own painter shape
+/// (rather than inside the card's `Shape::Vec`) so the gradient stays smooth.
+fn card_sheen_mesh(rect: Rect, radius: f32) -> Option<Mesh> {
+    let top = rect.top() + 1.0;
+    let bottom = rect.top() + (rect.height() * 0.62).min(rect.height());
+    if bottom <= top + 2.0 {
+        return None;
+    }
+    const ROWS: usize = 18;
+    let mut mesh = Mesh::default();
+    for i in 0..=ROWS {
+        let v = i as f32 / ROWS as f32;
+        let y = top + (bottom - top) * v;
+        let mut inset = 1.0;
+        if y < rect.top() + radius {
+            let dy = rect.top() + radius - y;
+            inset = radius - (radius * radius - dy * dy).max(0.0).sqrt() + 1.0;
+        }
+        let a = ((1.0 - v).powf(1.4) * 26.0) as u8;
+        let color = rgba(255, 255, 255, a);
+        mesh.colored_vertex(egui::pos2(rect.left() + inset, y), color);
+        mesh.colored_vertex(egui::pos2(rect.right() - inset, y), color);
+    }
+    for i in 0..ROWS {
+        let a = (i * 2) as u32;
+        mesh.add_triangle(a, a + 1, a + 3);
+        mesh.add_triangle(a, a + 3, a + 2);
+    }
+    Some(mesh)
+}
+
+/// The app's card type. It behaves like `egui::Frame` for layout, but paints
+/// a liquid-glass surface behind the content instead of a flat fill.
+#[derive(Clone, Copy, Debug)]
+pub struct GlassFrame {
+    inner: i8,
+    radius: u8,
+    strength: u8,
+    flat: bool,
+}
+
+impl GlassFrame {
+    pub fn inner_margin(mut self, inner: i8) -> Self {
+        self.inner = inner;
+        self
+    }
+
+    pub fn corner_radius(mut self, radius: u8) -> Self {
+        self.radius = radius;
+        self
+    }
+
+    /// Show the glass surface around `add`; identical shape to `Frame::show`.
+    pub fn show<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+        let margin = self.inner as f32 + 1.0;
+        let bounds = ui.available_rect_before_wrap();
+        let max_content = Rect::from_min_max(
+            egui::pos2(bounds.left() + margin, bounds.top() + margin),
+            egui::pos2(
+                (bounds.right() - margin).max(bounds.left() + margin),
+                (bounds.bottom() - margin).max(bounds.top() + margin),
+            ),
+        );
+        let shape_idx = ui.painter().add(egui::Shape::Noop);
+        let sheen_idx = ui.painter().add(egui::Shape::Noop);
+        let mut content_ui = ui.new_child(UiBuilder::new().max_rect(max_content));
+        let ret = add(&mut content_ui);
+        let content_rect = content_ui.min_rect();
+        let widget_rect = Rect::from_min_max(
+            egui::pos2(content_rect.left() - margin, content_rect.top() - margin),
+            egui::pos2(content_rect.right() + margin, content_rect.bottom() + margin),
+        );
+        let shapes = glass_surface_shapes(widget_rect, self.radius, self.strength, self.flat);
+        ui.painter().set(shape_idx, egui::Shape::Vec(shapes));
+        if !self.flat {
+            if let Some(mesh) = card_sheen_mesh(widget_rect, self.radius as f32) {
+                ui.painter().set(sheen_idx, egui::Shape::mesh(mesh));
+            }
+        }
+        let response = ui.allocate_rect(widget_rect, egui::Sense::hover());
+        egui::InnerResponse::new(ret, response)
+    }
+}
+
+impl From<GlassFrame> for egui::Frame {
+    fn from(g: GlassFrame) -> Self {
+        // Windows and popups are painted by egui itself, so they get a strong
+        // frosted fill, a bright rim and a deep coloured shadow.
+        let s = g.strength as f32 / 255.0;
+        egui::Frame::new()
+            .fill(rgba(255, 255, 255, ((0.60 + 0.24 * s) * 255.0) as u8))
+            .stroke(Stroke::new(1.0, glass_rim()))
+            .corner_radius(CornerRadius::same(g.radius.max(14)))
+            .inner_margin(Margin::same(g.inner))
+            .shadow(Shadow {
+                offset: [0, 12],
+                blur: 28,
+                spread: 1,
+                color: rgba(88, 74, 140, 36),
+            })
+    }
+}
+
+/// White card frame used across the app: translucent glass body, bright rim,
+/// soft coloured shadow, compact radius.
+pub fn glass_frame(inner: i8, radius: u8, alpha: u8) -> GlassFrame {
+    GlassFrame {
+        inner,
+        radius,
+        strength: alpha,
+        flat: false,
+    }
+}
+
+pub fn glass_frame_flat(inner: i8, radius: u8, alpha: u8) -> GlassFrame {
+    GlassFrame {
+        inner,
+        radius,
+        strength: alpha,
+        flat: true,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Chrome: frosted top bar and navigation rail.
+
+/// A translucent vertical gradient. `top`/`bottom` are white with alpha.
+fn vertical_wash(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+pub fn paint_topbar(painter: &egui::Painter, rect: Rect) {
+    vertical_wash(
+        painter,
+        rect,
+        rgba(255, 255, 255, 196),
+        rgba(255, 255, 255, 128),
+    );
+    // Bottom: a white hairline, then the signature orange thread.
+    painter.rect_filled(
+        Rect::from_min_max(
+            egui::pos2(rect.left(), rect.bottom() - 3.0),
+            egui::pos2(rect.right(), rect.bottom() - 2.0),
+        ),
+        0,
+        rgba(255, 255, 255, 240),
+    );
+    painter.rect_filled(
+        Rect::from_min_max(
+            egui::pos2(rect.left(), rect.bottom() - 2.0),
+            rect.right_bottom(),
+        ),
+        0,
+        rgba(245, 130, 31, 232),
+    );
+}
+
+pub fn paint_sidebar(painter: &egui::Painter, rect: Rect) {
+    vertical_wash(
+        painter,
+        rect,
+        rgba(255, 255, 255, 124),
+        rgba(255, 255, 255, 84),
+    );
+    painter.vline(
+        rect.right() - 0.5,
+        rect.y_range(),
+        Stroke::new(1.0, rgba(255, 255, 255, 210)),
+    );
+    painter.vline(
+        rect.right() - 1.5,
+        rect.y_range(),
+        Stroke::new(0.8, rgba(118, 106, 170, 26)),
+    );
 }
 
 pub fn text(painter: &egui::Painter, pos: egui::Pos2, s: &str, size: f32, color: Color32, bold_align: Align2) {

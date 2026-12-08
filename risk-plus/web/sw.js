@@ -18,6 +18,7 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  if (event.data === "PGI_UPDATE_ID" && event.ports[0]) event.ports[0].postMessage(CACHE);
   if (event.data === "APPLY_UPDATE") event.waitUntil(self.skipWaiting());
 });
 

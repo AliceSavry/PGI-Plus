@@ -1,5 +1,5 @@
 use eframe::egui;
-use std::process::Command;
+use std::{fs, path::PathBuf, process::Command};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -70,16 +70,19 @@ pub struct UpdateCheck {
     channel: Channel,
     current: Version,
     last_offered: Version,
+    receipt_path: PathBuf,
     offered: Option<Version>,
     manual: bool,
     message: Option<&'static str>,
 }
 
 impl UpdateCheck {
-    pub fn new(channel: Channel) -> Self {
+    pub fn new(channel: Channel, receipt_path: PathBuf) -> Self {
         let current = version(env!("CARGO_PKG_VERSION")).expect("package version");
+        let last_offered = fs::read_to_string(&receipt_path).ok()
+            .and_then(|text| version(text.trim())).unwrap_or(current).max(current);
         Self { next: Instant::now() + Duration::from_secs(2), pending: None,
-            channel, current, last_offered: current, offered: None, manual: false, message: None }
+            channel, current, last_offered, receipt_path, offered: None, manual: false, message: None }
     }
 
     pub fn request_manual(&mut self) {
@@ -115,7 +118,14 @@ impl UpdateCheck {
                     let threshold = if requested { self.current } else { self.last_offered };
                     match result {
                         CheckResult::Available(Some(value)) if value > threshold => {
-                            self.last_offered = self.last_offered.max(value);
+                            if value > self.last_offered {
+                                self.last_offered = value;
+                                let (major, minor, patch) = value;
+                                if let Some(dir) = self.receipt_path.parent() {
+                                    let _ = fs::create_dir_all(dir)
+                                        .and_then(|()| fs::write(&self.receipt_path, format!("{major}.{minor}.{patch}")));
+                                }
+                            }
                             self.offered = Some(value);
                         }
                         CheckResult::Available(_) if requested => self.message = Some("L’application est à jour."),

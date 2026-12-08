@@ -98,6 +98,6 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
     let runner = RUNNER.with(Clone::clone);
     runner.start(canvas, eframe::WebOptions::default(), Box::new(|cc| {
         CONTEXT.with(|context| *context.borrow_mut() = Some(cc.egui_ctx.clone()));
-        Ok(Box::new(RiskApp::new(cc, None, None, None, None)))
+        Ok(Box::new(RiskApp::new(cc, None, None, None, None, None, None)))
     })).await
 }

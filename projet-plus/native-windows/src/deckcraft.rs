@@ -1026,7 +1026,7 @@ fn transition_label(id: &str) -> &'static str {
     }
 }
 
-fn layout_label(id: &str) -> &'static str {
+pub(crate) fn layout_label(id: &str) -> &'static str {
     LAYOUTS.iter().find(|(k, _)| *k == id).map(|(_, l)| *l).unwrap_or("Titre et contenu")
 }
 

@@ -398,6 +398,22 @@ fn installer_reference(ui: &mut Ui, workspace_bytes: u64) {
                     data::INSTALLER_ENGINE_VERSION
                 ),
             ),
+            (
+                "0x411c6d",
+                format!(
+                    "Désinstallation : {} · {} (mode bouton) ; le suffixe /uninstall apporte son propre espace, d'où deux espaces.",
+                    data::uninstall_string("Risk Plus.exe", 0),
+                    data::uninstall_string("Risk Plus.exe", 2)
+                ),
+            ),
+            (
+                "0x411c6d",
+                format!(
+                    "Silencieuse : {} · modification : {}.",
+                    data::quiet_uninstall_string("Risk Plus.exe"),
+                    data::modify_path("Risk Plus.exe")
+                ),
+            ),
         ] {
             ui.horizontal_wrapped(|ui| {
                 pill(ui, addr, Tone::Neutral);

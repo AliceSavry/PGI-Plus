@@ -274,6 +274,15 @@ impl App {
                                 chip(ui, &self.ws.reference, t.muted, Color32::from_rgba_unmultiplied(255, 255, 255, 120));
                             }
                             chip(ui, &format!("{} % réalisé", self.ws.progress()), t.accent.ink, t.accent.soft);
+                            // The project module also states its own PGI connections,
+                            // so it never looks like a stand-alone tool.
+                            let (links, missing, _) = self.pgi_module_status(crate::pgi::SuiteModule::Projet);
+                            chip(
+                                ui,
+                                &if missing > 0 { format!("PGI Plus · {links} liens · {missing} à relier") } else { format!("PGI Plus · {links} liens") },
+                                t.muted,
+                                Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+                            );
                         });
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -783,6 +792,19 @@ impl App {
                                         }
                                         paint_icon(ui.painter(), Pos2::new(card_rect.left() + 40.0, card_rect.bottom() - 16.0), 6.0, Icon::Calendar, t.faint);
                                         ui.painter().text(Pos2::new(card_rect.left() + 49.0, card_rect.bottom() - 16.0), Align2::LEFT_CENTER, fmt_short(&task.end), regular(8.5), t.muted);
+                                        // Treated notes at a glance: green when every note is ticked.
+                                        let (notes_done, notes_total) = task.note_stats();
+                                        if notes_total > 0 {
+                                            let note_color = if notes_done == notes_total { Color32::from_rgb(38, 140, 100) } else { t.faint };
+                                            paint_icon(ui.painter(), Pos2::new(card_rect.right() - 52.0, card_rect.bottom() - 16.0), 6.0, Icon::Check, note_color);
+                                            ui.painter().text(
+                                                Pos2::new(card_rect.right() - 43.0, card_rect.bottom() - 16.0),
+                                                Align2::LEFT_CENTER,
+                                                format!("{notes_done}/{notes_total}"),
+                                                regular(8.5),
+                                                note_color,
+                                            );
+                                        }
                                         paint_icon(ui.painter(), Pos2::new(card_rect.right() - 14.0, card_rect.bottom() - 16.0), 7.0, Icon::Drag, t.faint);
                                         if resp.drag_started() {
                                             drag_started = Some(task.id.clone());

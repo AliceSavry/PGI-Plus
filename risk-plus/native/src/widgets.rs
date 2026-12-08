@@ -75,13 +75,13 @@ pub fn paint_glass(
 ) {
     let p = ui.painter();
     if fill.a() > 0 {
-        // Two soft shadow layers; the style is flat and business-like, not glossy.
+        // Two soft shadow layers; the style is glass, not glossy.
         for i in 0..2 {
             let grow = 1.0 + i as f32 * 3.0;
             p.rect_filled(
                 rect.translate(Vec2::new(0.0, 2.0 + shadow_offset)).expand(grow),
                 CornerRadius::same((radius.nw as f32 + grow) as u8),
-                rgba(20, 38, 61, (8 - i * 4).max(2) as u8),
+                rgba(90, 76, 142, (12 - i * 5).max(2) as u8),
             );
         }
         p.rect_filled(rect, radius, fill);
@@ -161,6 +161,7 @@ pub fn page_pastel(page: Page) -> (Color32, Color32) {
         Page::Guide => (rgb(0xF1F4F7), rgb(0x5E6B7A)),
         Page::Dossiers => (rgb(0xEDF2F7), rgb(0x294563)),
         Page::Documents => (rose_soft(), rgb(0xA8436C)),
+        Page::Ecosystem => (primary_soft(), orange_dark()),
         Page::Assistant => (violet_soft(), rgb(0x5A49D6)),
     }
 }
@@ -170,12 +171,12 @@ pub fn nav_item(ui: &mut Ui, page: Page, active: bool, badge: Option<String>) ->
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 31.0), Sense::click());
     if active {
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(7), primary_soft());
+            .rect_filled(rect, CornerRadius::same(7), rgba(255, 238, 218, 205));
         let bar = Rect::from_min_size(rect.left_top() + Vec2::new(0.0, 4.0), Vec2::new(3.0, rect.height() - 8.0));
         ui.painter().rect_filled(bar, CornerRadius::same(2), primary());
     } else if resp.hovered() {
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(7), rgb(0xF4F7FA));
+            .rect_filled(rect, CornerRadius::same(7), rgba(255, 255, 255, 130));
     }
     let icon_rect = Rect::from_min_size(rect.min + Vec2::new(8.0, 5.0), Vec2::splat(21.0));
     let (bg, fg) = page_pastel(page);
@@ -206,7 +207,7 @@ pub fn nav_item(ui: &mut Ui, page: Page, active: bool, badge: Option<String>) ->
         ui.painter().rect_filled(
             badge_rect,
             CornerRadius::same(8),
-            if active { Color32::WHITE } else { rgb(0xEDF2F7) },
+            if active { Color32::WHITE } else { rgba(255, 255, 255, 160) },
         );
         ui.painter().text(badge_rect.center(), Align2::CENTER_CENTER, b, font, muted());
     }

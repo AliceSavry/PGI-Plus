@@ -1,4 +1,4 @@
-name: Fabriquer Projet Plus 1.4 pour Mac et Chromebook
+name: Fabriquer Projet Plus pour Mac et Chromebook
 
 on:
   workflow_dispatch:

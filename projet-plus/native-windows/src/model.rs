@@ -249,6 +249,93 @@ impl Task {
     }
 }
 
+/// One tickable note on a task card. The original card's Notes tab is a single
+/// text area, stored as one `notes` string (TaskModal.tsx:778-791). The
+/// rebuild keeps that field and writes one line per note:
+///
+/// ```text
+/// - [ ] a note still to treat
+/// - [x] a note already treated
+/// ```
+///
+/// A line without a marker is an old note and loads as "not treated", so
+/// projects saved before this extension keep every word and need no migration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteItem {
+    pub text: String,
+    pub done: bool,
+}
+
+impl NoteItem {
+    pub fn new(text: impl Into<String>) -> NoteItem {
+        NoteItem { text: text.into(), done: false }
+    }
+}
+
+/// Splits an optional bullet and the `[ ]` / `[x]` marker from one line.
+/// Returns the treated state and the note text that follows the marker.
+/// Drops the single separating space after a checklist marker, keeping every
+/// space the person typed after it.
+fn after_marker_space(rest: &str) -> &str {
+    rest.strip_prefix(' ').unwrap_or(rest)
+}
+
+fn split_note_marker(line: &str) -> Option<(bool, &str)> {
+    let rest = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line);
+    if let Some(rest) = rest.strip_prefix("[x]").or_else(|| rest.strip_prefix("[X]")) {
+        Some((true, after_marker_space(rest)))
+    } else {
+        rest.strip_prefix("[ ]").map(|rest| (false, after_marker_space(rest)))
+    }
+}
+
+/// Reads the stored note text as tickable items. Blank lines are separators
+/// and disappear; a checklist line with no text is kept as an empty item so an
+/// item being edited does not vanish from under the cursor. The text after the
+/// marker is kept verbatim (trailing spaces included) so typing is not
+/// disturbed by the round trip through the stored string.
+pub fn parse_note_items(notes: &str) -> Vec<NoteItem> {
+    let mut items = Vec::new();
+    for raw in notes.lines() {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if line.trim().is_empty() {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        let (done, text) = match split_note_marker(trimmed) {
+            Some((done, text)) => (done, text.to_string()),
+            None => (false, trimmed.to_string()),
+        };
+        items.push(NoteItem { text, done });
+    }
+    items
+}
+
+/// Writes tickable items back into the single stored note string.
+pub fn format_note_items(items: &[NoteItem]) -> String {
+    items
+        .iter()
+        .map(|item| format!("- [{}] {}", if item.done { "x" } else { " " }, item.text))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+impl Task {
+    pub fn note_items(&self) -> Vec<NoteItem> {
+        parse_note_items(&self.notes)
+    }
+
+    pub fn set_note_items(&mut self, items: &[NoteItem]) {
+        self.notes = format_note_items(items);
+    }
+
+    /// (treated, total) for the task's notes.
+    pub fn note_stats(&self) -> (usize, usize) {
+        let items = self.note_items();
+        (items.iter().filter(|item| item.done).count(), items.len())
+    }
+}
+
 // --- Gestion Plus : clients, produits et devis --------------------------------
 //
 // The work interface at /espace (CrmView.tsx, workspace-data.ts:93-134 and
@@ -667,6 +754,10 @@ pub struct GestionDb {
     /// Last invoice sequence used. Kept separately from the invoice list so a
     /// deleted number is never handed out again.
     pub invoice_seq: u32,
+    /// Shared PGI Plus data (risks, expenses, courses, enrollments, contracts).
+    /// It lives beside the commercial records because the ecosystem needs one
+    /// common database, and it travels in the same `projects.ppplus` file.
+    pub suite: crate::pgi::PgiData,
 }
 
 impl GestionDb {
@@ -677,6 +768,7 @@ impl GestionDb {
             quotes: seed_crm_quotes(),
             invoices: seed_crm_invoices(),
             invoice_seq: 1,
+            suite: crate::pgi::PgiData::seed(),
         }
     }
     pub fn client(&self, id: &str) -> Option<&CrmClient> {
@@ -1269,6 +1361,43 @@ impl Workspace {
                 .or_else(|| if a.id == "table" { self.gridbooks.first() } else { None })
                 .map(|g| g.title.clone())
                 .unwrap_or_else(|| "Classeur Gridcraft".into()),
+        }
+    }
+    /// Makes a document the selected one in its own module. Used by the
+    /// fiche's document window when the person chooses « Ouvrir dans … ».
+    /// Returns false, changing nothing, when the document no longer exists.
+    pub fn select_document(&mut self, kind: AttachKind, id: &str) -> bool {
+        match kind {
+            AttachKind::Page => {
+                if self.pages.iter().any(|p| p.id == id) {
+                    self.selected_page_id = id.to_string();
+                    true
+                } else {
+                    false
+                }
+            }
+            AttachKind::Deck => {
+                if self.decks.iter().any(|d| d.id == id) {
+                    self.selected_deck_id = id.to_string();
+                    true
+                } else {
+                    false
+                }
+            }
+            AttachKind::Grid => {
+                let target = if self.gridbooks.iter().any(|g| g.id == id) {
+                    id.to_string()
+                } else if id == "table" {
+                    match self.gridbooks.first() {
+                        Some(g) => g.id.clone(),
+                        None => return false,
+                    }
+                } else {
+                    return false;
+                };
+                self.selected_grid_id = target;
+                true
+            }
         }
     }
     pub fn total_budget(&self) -> i64 {
@@ -2659,10 +2788,10 @@ pub fn default_data_dir() -> PathBuf {
 
 // --- persistence (a small, robust tab-separated format) -----------------------
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r")
 }
-fn unesc(s: &str) -> String {
+pub(crate) fn unesc(s: &str) -> String {
     let mut out = String::new();
     let mut chars = s.chars();
     while let Some(c) = chars.next() {
@@ -2793,11 +2922,21 @@ pub struct LegacyCrm {
     pub quotes: Vec<CrmQuote>,
     pub invoices: Vec<CrmInvoice>,
     pub invoice_seq: u32,
+    /// PGI Plus records found beside the commercial ones.
+    pub suite: crate::pgi::PgiData,
+    /// True when the file carries an explicit `SUITE` marker, so an empty suite
+    /// is not resurrected on load.
+    pub suite_present: bool,
 }
 
 impl LegacyCrm {
     pub fn is_empty(&self) -> bool {
-        self.clients.is_empty() && self.products.is_empty() && self.quotes.is_empty() && self.invoices.is_empty()
+        self.clients.is_empty()
+            && self.products.is_empty()
+            && self.quotes.is_empty()
+            && self.invoices.is_empty()
+            && self.suite.is_empty()
+            && !self.suite_present
     }
 }
 
@@ -2806,6 +2945,14 @@ pub fn deserialize_workspace(data: &str) -> Option<Workspace> {
 }
 
 fn push_crm_line(f: &[&str], crm: &mut LegacyCrm) -> bool {
+    if f.first().copied() == Some("SUITE") {
+        crm.suite_present = true;
+        return true;
+    }
+    if crm.suite.push_line(f) {
+        crm.suite_present = true;
+        return true;
+    }
     match f.first().copied() {
         Some("INVSEQ") if f.len() >= 2 => crm.invoice_seq = f[1].parse().unwrap_or(0),
         Some("CLIENT") if f.len() >= 9 => crm.clients.push(CrmClient {
@@ -3336,6 +3483,10 @@ pub fn serialize_gestion_records(gestion: &GestionDb) -> String {
             esc(&inv.notes)
         ));
     }
+    // PGI Plus block. The marker is always written, even with no record, so an
+    // intentionally empty suite stays empty when the portfolio is reopened.
+    s.push_str("SUITE\t1\n");
+    s.push_str(&gestion.suite.serialize());
     s
 }
 
@@ -3344,6 +3495,9 @@ pub fn serialize_gestion_records(gestion: &GestionDb) -> String {
 /// name and quote number, so the five seed clients do not become fifteen.
 fn merge_legacy_gestion(projects: &mut [Workspace], legacy: Vec<(usize, LegacyCrm)>) -> GestionDb {
     let mut db = GestionDb::default();
+    for (_, old) in &legacy {
+        db.suite.absorb(&old.suite);
+    }
     let mut client_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); projects.len()];
     let mut product_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); projects.len()];
     let mut quote_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); projects.len()];
@@ -3466,17 +3620,29 @@ pub fn deserialize_projects(data: &str) -> Option<(Vec<Workspace>, usize, Gestio
     if projects.is_empty() {
         return None;
     }
-    let mut db = if !shared.is_empty() {
+    let mut db = if !shared.clients.is_empty()
+        || !shared.products.is_empty()
+        || !shared.quotes.is_empty()
+        || !shared.invoices.is_empty()
+    {
         GestionDb {
             clients: shared.clients,
             products: shared.products,
             quotes: shared.quotes,
             invoices: shared.invoices,
             invoice_seq: shared.invoice_seq,
+            suite: crate::pgi::PgiData::default(),
         }
     } else {
         merge_legacy_gestion(&mut projects, legacy)
     };
+    if shared.suite_present {
+        db.suite = shared.suite;
+    } else if db.suite.is_empty() {
+        // A portfolio written before the suite existed gets the example
+        // records; a file with an explicit empty SUITE block keeps it empty.
+        db.suite = crate::pgi::PgiData::seed();
+    }
     let _ = saw_gestion;
     for (i, w) in projects.iter_mut().enumerate() {
         if w.accent.trim().is_empty() {
@@ -3620,6 +3786,11 @@ pub fn load_projects_from(app: &Path) -> (Vec<Workspace>, usize, Appearance, Ins
     if projects.is_empty() {
         projects.push(seed_workspace());
     }
+    // A single-project file written before PGI Plus existed has no suite block:
+    // give the example portfolio its ecosystem records once.
+    if gestion.suite.is_empty() && projects.iter().any(|w| w.id == "prj-main") {
+        gestion.suite = crate::pgi::PgiData::seed();
+    }
     for (idx, w) in projects.iter_mut().enumerate() {
         if w.accent.trim().is_empty() {
             w.accent = project_accent(idx);
@@ -3627,9 +3798,14 @@ pub fn load_projects_from(app: &Path) -> (Vec<Workspace>, usize, Appearance, Ins
     }
     if gestion.clients.is_empty() && gestion.products.is_empty() && gestion.quotes.is_empty() && gestion.invoices.is_empty() {
         // A brand-new portfolio from the seed gets the example directory; a
-        // migrated empty portfolio stays empty.
+        // migrated empty portfolio stays empty. Suite records loaded from the
+        // file are kept even when the commercial seed is restored.
         if projects.iter().any(|w| w.id == "prj-main") {
+            let suite = gestion.suite.clone();
             gestion = GestionDb::seed();
+            if !suite.is_empty() {
+                gestion.suite = suite;
+            }
             reconcile_gestion(&mut projects, &mut gestion);
         }
     }
@@ -4593,5 +4769,89 @@ mod tests {
             assert_ne!(a.text(), "#ERREUR");
             assert_ne!(b.text(), "#ERREUR");
         }
+    }
+
+    #[test]
+    fn notes_are_tickable_and_survive_save() {
+        let mut ws = seed_workspace();
+        let task = ws.tasks.iter_mut().find(|t| t.id == "t4").unwrap();
+        task.notes = "Périmètre validé avec l'équipe.\n\n- [x] Tokens de couleur\n- [ ] Documenter les états\n[ ] Relire la palette".into();
+        let items = task.note_items();
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[0].text, "Périmètre validé avec l'équipe.");
+        assert!(!items[0].done, "an old free-text note starts untreated");
+        assert!(items[1].done);
+        assert_eq!(task.note_stats(), (1, 4));
+        task.set_note_items(&items);
+        assert!(task.notes.contains("- [x] Tokens de couleur"));
+        assert!(task.notes.contains("- [ ] Documenter les états"));
+
+        let saved = serialize_workspace(&ws);
+        let back = deserialize_workspace(&saved).expect("workspace reloads");
+        let back_task = back.task("t4").expect("t4 is kept");
+        assert_eq!(back_task.note_stats(), (1, 4));
+        assert_eq!(back_task.note_items()[2].text, "Documenter les états");
+        assert!(back_task.note_items()[1].done);
+    }
+
+    #[test]
+    fn note_items_toggle_and_keep_an_empty_item() {
+        let mut task = Task::new(Status::Todo);
+        assert!(task.note_items().is_empty());
+
+        let mut items = vec![NoteItem::new("Appeler le client"), NoteItem::new("Envoyer le devis")];
+        items[0].done = true;
+        task.set_note_items(&items);
+        assert_eq!(task.notes, "- [x] Appeler le client\n- [ ] Envoyer le devis");
+        assert_eq!(task.note_stats(), (1, 2));
+
+        items[0].done = false;
+        items[1].done = true;
+        task.set_note_items(&items);
+        assert_eq!(task.note_stats(), (1, 2));
+        assert!(task.note_items()[1].done);
+
+        // A row being edited to empty must not disappear before it is deleted.
+        task.notes = "- [ ] ".into();
+        assert_eq!(task.note_items().len(), 1);
+        assert_eq!(task.note_items()[0].text, "");
+        assert_eq!(task.note_stats(), (0, 1));
+
+        // Spaces typed at the end of a note survive the save round trip, so
+        // the editor does not swallow the separator between two words.
+        task.notes = "- [ ] Bonjour le monde ".into();
+        assert_eq!(task.note_items()[0].text, "Bonjour le monde ");
+        task.set_note_items(&task.note_items());
+        assert_eq!(task.notes, "- [ ] Bonjour le monde ");
+        task.notes = "- [x] Fait ".into();
+        assert!(task.note_items()[0].done);
+        assert_eq!(task.note_items()[0].text, "Fait ");
+    }
+
+    #[test]
+    fn fiche_documents_resolve_and_open_in_their_module() {
+        let mut ws = seed_workspace();
+        let t4 = ws.task("t4").cloned().expect("seed fiche");
+        assert_eq!(t4.attachments.len(), 2);
+        assert_eq!(ws.attachment_title(&t4.attachments[0]), "Roadmap 2026");
+        assert_eq!(ws.attachment_title(&t4.attachments[1]), "Lancement Projet Plus");
+        let t6 = ws.task("t6").cloned().expect("seed fiche");
+        assert_eq!(ws.attachment_title(&t6.attachments[0]), "Budget projet");
+
+        // Clicking « Ouvrir dans … » selects the document where it lives.
+        assert!(ws.select_document(AttachKind::Page, "p2"));
+        assert_eq!(ws.selected_page_id, "p2");
+        assert!(ws.select_document(AttachKind::Deck, "d-main"));
+        assert_eq!(ws.selected_deck_id, "d-main");
+        assert!(ws.select_document(AttachKind::Grid, "g-budget"));
+        assert_eq!(ws.selected_grid_id, "g-budget");
+        // The old single-workbook id still opens the first workbook.
+        assert!(ws.select_document(AttachKind::Grid, "table"));
+        assert_eq!(ws.selected_grid_id, "g-budget");
+
+        // A deleted document must not steal the selection.
+        assert!(!ws.select_document(AttachKind::Page, "p-gone"));
+        assert_eq!(ws.selected_page_id, "p2");
+        assert_eq!(ws.attachment_title(&Attachment { kind: AttachKind::Page, id: "p-gone".into() }), "Document supprimé");
     }
 }

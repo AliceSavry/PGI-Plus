@@ -17,7 +17,6 @@ use std::io::Read;
 use std::path::Path;
 
 pub const MAX_PDF_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_OBJECTS: usize = 20_000;
 pub const MAX_PAGES: usize = 2_000;
 
@@ -566,7 +565,7 @@ fn decode_stream(dict: &[u8], raw: &[u8], warnings: &mut Vec<String>) -> Option<
             }),
             "ASCIIHexDecode" | "AHx" => ascii_hex_decode(&data),
             "ASCII85Decode" | "A85" => ascii85_decode(&data),
-            "RunLengthDecode" | "RL" => run_length_decode(&data),
+            "RunLengthDecode" | "RL" => Some(run_length_decode(&data)),
             other => {
                 warnings.push(format!("Filtre PDF non pris en charge : {other}. Le texte de certaines pages peut manquer."));
                 return None;
@@ -579,13 +578,19 @@ fn decode_stream(dict: &[u8], raw: &[u8], warnings: &mut Vec<String>) -> Option<
 
 fn flate_decode(data: &[u8]) -> Option<Vec<u8>> {
     use flate2::read::{DeflateDecoder, ZlibDecoder};
-    fn read_stream(reader: impl Read) -> Option<Vec<u8>> {
-        let mut out = Vec::new();
-        reader.take((MAX_STREAM_BYTES + 1) as u64).read_to_end(&mut out).ok()?;
-        (out.len() <= MAX_STREAM_BYTES).then_some(out)
+    let mut z = ZlibDecoder::new(data);
+    let mut out = Vec::new();
+    if z.read_to_end(&mut out).is_ok() {
+        return Some(out);
     }
     // A few producers write raw DEFLATE despite the name.
-    read_stream(ZlibDecoder::new(data)).or_else(|| read_stream(DeflateDecoder::new(data)))
+    let mut out = Vec::new();
+    let mut d = DeflateDecoder::new(data);
+    if d.read_to_end(&mut out).is_ok() {
+        Some(out)
+    } else {
+        None
+    }
 }
 
 fn ascii_hex_decode(data: &[u8]) -> Option<Vec<u8>> {
@@ -659,11 +664,10 @@ fn ascii85_decode(data: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn run_length_decode(data: &[u8]) -> Option<Vec<u8>> {
+fn run_length_decode(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < data.len() {
-        if out.len() > MAX_STREAM_BYTES - 128 { return None; }
         let n = data[i] as i32;
         i += 1;
         if n == 128 {
@@ -680,7 +684,7 @@ fn run_length_decode(data: &[u8]) -> Option<Vec<u8>> {
             i += 1;
         }
     }
-    Some(out)
+    out
 }
 
 // ------------------------------------------------------------------- page tree

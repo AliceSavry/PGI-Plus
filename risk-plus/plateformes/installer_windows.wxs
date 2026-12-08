@@ -21,6 +21,7 @@
       <Component Id="Program" Guid="{1BF9F8E3-D408-43AA-93DB-F8D0E8AB913A}" Win64="yes">
         <File Id="RiskPlusExe" Name="RiskPlus.exe" Source="$(var.RiskExe)" />
         <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveParentFolder" Directory="PGI" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\PGIPlus\RiskPlus32" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>

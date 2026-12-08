@@ -1,3 +1,5 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const RELEASES_URL = 'https://api.github.com/repos/AliceSavry/PGI-Plus/releases?per_page=30';
 const DOWNLOADS_URL = 'https://alicesavry.github.io/PGI-Plus/#projet-plus';
 const INSTALLERS = [
@@ -75,8 +77,24 @@ function createUpdateCheck({ app, dialog, net, shell }) {
       return;
     }
 
-    if (available === lastOffered && !showResult) return;
-    lastOffered = available;
+    const receipt = app.getPath?.('userData');
+    const shown = receipt && path.join(receipt, 'derniere-version-signalee.txt');
+    if (!lastOffered && shown) {
+      try { lastOffered = (await fs.readFile(shown, 'utf8')).trim(); }
+      catch { /* No previous notification marker. */ }
+    }
+    const previous = parseVersion(lastOffered);
+    const newerThanShown = !previous || isNewer(parseVersion(available), previous);
+    if (!newerThanShown && !showResult) return;
+    if (newerThanShown) {
+      lastOffered = available;
+      if (shown) {
+        try {
+          await fs.mkdir(receipt, { recursive: true });
+          await fs.writeFile(shown, available, 'ascii');
+        } catch { /* The same open process still remembers the alert. */ }
+      }
+    }
     const { response } = await dialog.showMessageBox(window, {
       type: 'info',
       title: 'Mise à jour de Projet Plus',

@@ -14,7 +14,7 @@ $french=Join-Path $work 'setup-fr.wxl'
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 & "$Wix/light.exe" -nologo -out $msi "$work/app.wixobj"
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-& "$Wix/candle.exe" -nologo -ext WixBalExtension "-dWindowsMsi=$msi" "-dSetupIcon=$icon" "-dSetupFrench=$french" -dProductVersion=3.2.0.0 -out "$work/setup.wixobj" $wxs
+& "$Wix/candle.exe" -nologo -ext WixBalExtension "-dWindowsMsi=$msi" "-dSetupIcon=$icon" "-dSetupFrench=$french" "-dProductVersion=3.2.0.0" -out "$work/setup.wixobj" $wxs
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 & "$Wix/light.exe" -nologo -ext WixBalExtension -out $installer "$work/setup.wixobj"
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}

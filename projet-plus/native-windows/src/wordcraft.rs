@@ -178,7 +178,7 @@ fn draw_galley(ui: &mut Ui, job: LayoutJob, width: f32, align: Align, fallback: 
     ui.painter().galley(Pos2::new(x, rect.top()), galley, fallback);
 }
 
-fn draw_document(ui: &mut Ui, t: &Theme, body: &str, width: f32, scale: f32, watermark: bool) {
+pub(crate) fn draw_document(ui: &mut Ui, t: &Theme, body: &str, width: f32, scale: f32, watermark: bool) {
     if watermark {
         let galley = ui.fonts(|f| {
             let mut job = LayoutJob::default();

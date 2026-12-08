@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Handler;
@@ -33,10 +34,13 @@ final class ReleaseReminder {
     private boolean checking;
     private boolean manual;
     private long nextCheck;
+    private static final String LAST_OFFERED = "derniere-version-signalee";
+    private final SharedPreferences notifications;
     private int offered = -1;
 
     ReleaseReminder(Activity activity) {
         this.activity = activity;
+        this.notifications = activity.getSharedPreferences("mises-a-jour", Activity.MODE_PRIVATE);
     }
 
     void start() {
@@ -82,7 +86,7 @@ final class ReleaseReminder {
             return;
         }
         if (offered < 0) {
-            offered = current;
+            offered = Math.max(current, notifications.getInt(LAST_OFFERED, current));
         }
         int next = versionCode(available);
         if (current < 0) return;
@@ -94,7 +98,10 @@ final class ReleaseReminder {
             return;
         }
         if (!userRequested && next <= offered) return;
-        offered = Math.max(offered, next);
+        if (next > offered) {
+            offered = next;
+            notifications.edit().putInt(LAST_OFFERED, next).apply();
+        }
         new AlertDialog.Builder(activity)
             .setTitle("Mise à jour de Projet Plus")
             .setMessage("Projet Plus " + available + " est disponible.")
