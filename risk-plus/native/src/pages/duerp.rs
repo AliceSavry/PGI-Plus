@@ -28,13 +28,9 @@ impl RiskApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if button(ui, "Exporter le DUERP", Btn::Glass).clicked() {
                     let html = model::duerp_html(&st, &self.reference.legal, &summary);
-                    let mut target = std::path::PathBuf::from(&self.save_path);
-                    target.pop();
-                    target.push("documents");
-                    let _ = std::fs::create_dir_all(&target);
-                    let path = target.join(format!("duerp-{}.html", model::doc_slug(&crate::date::today_fr())));
-                    match std::fs::write(&path, html) {
-                        Ok(()) => self.toast(format!("DUERP exporté : {}", path.display())),
+                    let name = format!("duerp-{}.html", model::doc_slug(&crate::date::today_fr()));
+                    match self.write_export(&name, &html) {
+                        Ok(path) => self.toast(format!("DUERP exporté : {path}")),
                         Err(e) => self.toast(format!("Écriture impossible : {e}")),
                     }
                 }

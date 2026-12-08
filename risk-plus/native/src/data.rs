@@ -1083,6 +1083,21 @@ pub fn workspace_from_json(root: &J, questions: &[Question], action_slots: usize
     ws
 }
 
+pub const MAX_BACKUP_SIZE: u64 = 16 * 1024 * 1024;
+
+pub fn parse_backup(text: &str, questions: &[Question]) -> Result<Workspace, String> {
+    if text.len() as u64 > MAX_BACKUP_SIZE {
+        return Err("La sauvegarde dépasse 16 Mo.".into());
+    }
+    let root = json::parse(text.trim_start_matches('\u{feff}')).map_err(|_| "La sauvegarde JSON est illisible.")?;
+    if root.arr("dossiers").is_empty() || root.arr("dossiers").iter().any(|dossier| {
+        dossier.s("id").is_empty() || dossier.get("state").is_null()
+    }) {
+        return Err("Ce fichier ne contient aucun dossier Risk Plus valide.".into());
+    }
+    Ok(workspace_from_json(&root, questions, crate::model::ACTION_SLOT_LIMIT))
+}
+
 pub fn load_workspace(questions: &[Question], action_slots: usize) -> (Workspace, Option<String>) {
     let primary = workspace_path();
     let fallback = workspace_fallback_path();
@@ -1101,16 +1116,11 @@ pub fn load_workspace(questions: &[Question], action_slots: usize) -> (Workspace
 }
 
 pub fn workspace_path() -> std::path::PathBuf {
-    // Next to the executable first (portable use), then %LOCALAPPDATA%.
+    #[cfg(target_os = "windows")]
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let candidate = dir.join("risk_plus_workspace.json");
-            let writable = dir
-                .metadata()
-                .map(|m| !m.permissions().readonly())
-                .unwrap_or(false);
-            if writable {
-                return candidate;
+            if dir.join("risk_plus_workspace.json").is_file() {
+                return dir.join("risk_plus_workspace.json");
             }
         }
     }
@@ -1118,8 +1128,20 @@ pub fn workspace_path() -> std::path::PathBuf {
 }
 
 pub fn workspace_fallback_path() -> std::path::PathBuf {
-    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
-    std::path::PathBuf::from(base).join("RiskPlusNatif").join("risk_plus_workspace.json")
+    use std::path::PathBuf;
+    #[cfg(target_os = "windows")]
+    let folder = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".")).join("RiskPlusNatif");
+    #[cfg(target_os = "macos")]
+    let folder = std::env::var_os("HOME").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".")).join("Library/Application Support/Risk Plus");
+    #[cfg(all(not(target_arch = "wasm32"), not(any(target_os = "windows", target_os = "macos"))))]
+    let folder = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| {
+        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join(".local/share")
+    }).join("risk-plus");
+    #[cfg(target_arch = "wasm32")]
+    let folder = PathBuf::from(".");
+    folder.join("risk_plus_workspace.json")
 }
 
 pub fn save_workspace(ws: &Workspace) -> Result<std::path::PathBuf, String> {
@@ -1808,7 +1830,7 @@ pub fn new_dossier(name: &str, kind: &str, questions: &[Question], action_slots:
 }
 
 pub fn js_random_id() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use web_time::{SystemTime, UNIX_EPOCH};
     let n = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())

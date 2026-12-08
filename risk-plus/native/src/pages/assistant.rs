@@ -45,6 +45,13 @@ manquantes, preuves de conformité à compléter. Liste les points à corriger p
 ];
 
 impl RiskApp {
+    #[cfg(target_arch = "wasm32")]
+    pub fn page_assistant(&mut self, ui: &mut Ui) {
+        self.page_header(ui, "Assistant IA", "Disponible dans les éditions Windows, Mac et Chromebook.", Page::Assistant);
+        ui.hyperlink_to("Télécharger Risk Plus sur ordinateur", "https://alicesavry.github.io/PGI-Plus/#risk-plus");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn page_assistant(&mut self, ui: &mut Ui) {
         self.page_header(
             ui,

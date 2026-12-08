@@ -6,7 +6,7 @@ use eframe::egui::{
     TextStyle, Ui, Vec2,
 };
 use std::path::PathBuf;
-use std::time::Instant;
+use web_time::Instant;
 
 use crate::ai;
 use crate::data;
@@ -39,6 +39,7 @@ pub enum ConfirmAction {
     DeleteDuerpRisk(i64),
     DeleteDossier(String),
     ResetDiagnostic,
+    RestoreWorkspace,
 }
 
 pub struct ObjectiveForm {
@@ -112,7 +113,10 @@ pub struct RiskApp {
     pub gateway_calls: Vec<mcp::CallRecord>,
     pub gateway_test: Option<(bool, String)>,
     pub gateway_error: String,
+    #[cfg(not(target_arch = "wasm32"))]
     updates: crate::updates::UpdateCheck,
+    restore_path: Option<String>,
+    pending_restore: Option<Workspace>,
 }
 
 impl RiskApp {
@@ -125,7 +129,14 @@ impl RiskApp {
     ) -> Self {
         theme::install(&cc.egui_ctx);
         let reference = data::load_reference();
-        let (ws, path) = data::load_workspace(&reference.questions, model::ACTION_SLOT_LIMIT);
+        #[cfg(not(target_arch = "wasm32"))]
+        let (ws, path) = if screenshot.is_some() {
+            (data::demo_workspace(&reference.questions, model::ACTION_SLOT_LIMIT), None)
+        } else {
+            data::load_workspace(&reference.questions, model::ACTION_SLOT_LIMIT)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let (ws, path) = crate::browser::load(&reference.questions);
         let save_path = path.unwrap_or_else(|| "risk_plus_workspace.json".into());
         let workspace_bytes = std::fs::metadata(&save_path)
             .map(|m| m.len())
@@ -181,10 +192,15 @@ impl RiskApp {
             gateway_calls: Vec::new(),
             gateway_test: None,
             gateway_error: String::new(),
+            restore_path: None,
+            pending_restore: None,
+            #[cfg(not(target_arch = "wasm32"))]
             updates: crate::updates::UpdateCheck::new(crate::updates::Channel {
-                product: "Risk Plus", prefix: "risk-plus-natif-v",
-                asset: "RiskPlus-Natif-Windows.exe",
-                download: "https://alicesavry.github.io/PGI-Plus/#risk-plus-natif",
+                product: "Risk Plus", prefix: "risk-plus-v",
+                asset: if cfg!(windows) { "RiskPlus-Windows-Setup.exe" } else if cfg!(target_os = "macos") {
+                    "RiskPlus-macOS.dmg"
+                } else if cfg!(target_arch = "aarch64") { "RiskPlus-Chromebook-arm64.deb" } else { "RiskPlus-Chromebook-amd64.deb" },
+                download: "https://alicesavry.github.io/PGI-Plus/#risk-plus",
             }),
         };
         if let Some(tab) = start_tab {
@@ -237,6 +253,7 @@ impl RiskApp {
                 _ => {}
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if app.ai.config.auto_start && app.screenshot.is_none() {
             app.start_gateway();
         }
@@ -261,19 +278,110 @@ impl RiskApp {
         if self.screenshot.is_some() {
             return;
         }
-        match data::save_workspace(&self.ws) {
-            Ok(path) => {
-                self.save_path = path.display().to_string();
-                self.workspace_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let result = self.persist_workspace(&self.ws);
+        match result {
+            Ok((path, bytes)) => {
+                self.save_path = path;
+                self.workspace_bytes = bytes;
                 self.saved_at = Instant::now();
                 self.dirty = false;
             }
-            Err(e) => {
-                self.toast = Some(Toast {
-                    message: format!("Sauvegarde impossible : {e}"),
-                    at: Instant::now(),
+            Err(error) => {
+                self.saved_at = Instant::now();
+                self.toast(format!("Sauvegarde impossible : {error}"));
+            }
+        }
+    }
+
+    fn persist_workspace(&self, workspace: &Workspace) -> Result<(String, u64), String> {
+        #[cfg(target_arch = "wasm32")]
+        return crate::browser::save(workspace).map(|size| ("Sur cet appareil".into(), size));
+        #[cfg(not(target_arch = "wasm32"))]
+        return data::save_workspace(workspace).map(|path| {
+            let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            (path.display().to_string(), bytes)
+        });
+    }
+
+    pub fn save_copy(&mut self) {
+        let text = crate::json::write(&data::workspace_to_json(&self.ws), true);
+        match self.write_export("risk-plus-sauvegarde.json", &text) {
+            Ok(path) => self.toast(format!("Copie enregistrée : {path}")),
+            Err(error) => self.toast(format!("Export impossible : {error}")),
+        }
+    }
+
+    pub fn ask_restore(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        crate::browser::choose_file();
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.restore_path = Some(String::new()); }
+    }
+
+    pub fn offer_restore(&mut self, text: &str) {
+        match data::parse_backup(text, &self.reference.questions) {
+            Ok(workspace) => {
+                self.pending_restore = Some(workspace);
+                self.confirm = Some(Confirm {
+                    title: "Rouvrir cette sauvegarde ?".into(),
+                    message: "La copie remplacera les dossiers actuellement ouverts sur cet appareil.".into(),
+                    action: ConfirmAction::RestoreWorkspace,
                 });
             }
+            Err(error) => self.toast(error),
+        }
+    }
+
+    fn restore_workspace(&mut self) {
+        let Some(workspace) = self.pending_restore.take() else { return };
+        match self.persist_workspace(&workspace) {
+            Ok((path, size)) => {
+                self.ws = workspace;
+                self.save_path = path;
+                self.workspace_bytes = size;
+                self.saved_at = Instant::now();
+                self.dirty = false;
+                let id = self.ws.active.clone();
+                self.select_dossier(&id);
+                self.page = Page::Dashboard;
+                self.toast("Sauvegarde rouverte.");
+            }
+            Err(error) => self.toast(format!("Impossible d’enregistrer la copie : {error}")),
+        }
+    }
+
+    pub fn write_export(&self, name: &str, data: &str) -> Result<String, String> {
+        #[cfg(target_arch = "wasm32")]
+        return crate::browser::download(name, data).map(|_| name.into());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let target = PathBuf::from(&self.save_path).with_file_name("documents");
+            let path = target.join(name);
+            std::fs::create_dir_all(&target).and_then(|_| std::fs::write(&path, data))
+                .map(|_| path.display().to_string()).map_err(|error| error.to_string())
+        }
+    }
+
+    fn restore_dialog(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.restore_path.as_mut() else { return };
+        let mut open = true;
+        let mut selected = None;
+        egui::Window::new("Ouvrir une sauvegarde JSON").collapsible(false).open(&mut open).show(ctx, |ui| {
+            ui.label("Indiquez le chemin du fichier JSON sur cet appareil.");
+            ui.text_edit_singleline(path);
+            if ui.button("Ouvrir").clicked() { selected = Some(path.trim().trim_matches('"').to_owned()); }
+        });
+        if let Some(path) = selected {
+            self.restore_path = None;
+            let file = std::fs::File::open(path);
+            let mut text = String::new();
+            use std::io::Read;
+            match file.and_then(|f| f.take(data::MAX_BACKUP_SIZE + 1).read_to_string(&mut text)) {
+                Ok(_) => self.offer_restore(&text),
+                Err(error) => self.toast(format!("Sauvegarde illisible : {error}")),
+            }
+        } else if !open {
+            self.restore_path = None;
         }
     }
 
@@ -577,17 +685,13 @@ impl RiskApp {
     pub fn export_quality_report(&mut self) {
         let st = self.state().clone();
         let html = model::export_quality_html(&st, &self.reference.questions, &self.reference.statuses);
-        let mut target = std::path::PathBuf::from(&self.save_path);
-        target.pop();
-        target.push("documents");
-        let _ = std::fs::create_dir_all(&target);
-        let path = target.join(format!(
+        let name = format!(
             "synthese-qualite-{}-{}.html",
             model::doc_slug(if st.meta.entreprise.is_empty() { "diagnostic" } else { &st.meta.entreprise }),
             model::doc_slug(&crate::date::today_fr())
-        ));
-        match std::fs::write(&path, html) {
-            Ok(()) => self.toast(format!("Synthèse exportée : {}", path.display())),
+        );
+        match self.write_export(&name, &html) {
+            Ok(path) => self.toast(format!("Synthèse exportée : {path}")),
             Err(e) => self.toast(format!("Écriture impossible : {e}")),
         }
     }
@@ -603,6 +707,8 @@ impl RiskApp {
         if self.screenshot.is_some() {
             ctx.request_repaint();
         }
+        #[cfg(target_arch = "wasm32")]
+        crate::browser::dispatch(self);
         self.poll_ai(ctx);
         self.sync_gateway();
         // Keyboard shortcuts.
@@ -634,6 +740,7 @@ impl RiskApp {
         self.central(ctx);
         self.search_panel(ctx);
         self.dialogs(ctx);
+        self.restore_dialog(ctx);
         self.toast_overlay(ctx);
 
         // Debounced autosave.
@@ -822,6 +929,9 @@ impl RiskApp {
                             self.page = Page::Guide;
                         }
                         if top_icon_button(ui, "↻", "Vérifier la mise à jour").clicked() {
+                            #[cfg(target_arch = "wasm32")]
+                            crate::browser::check_update();
+                            #[cfg(not(target_arch = "wasm32"))]
                             self.updates.check_now(ctx);
                         }
                         ui.add_space(2.0);
@@ -882,6 +992,10 @@ impl RiskApp {
                 );
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button("Enregistrer une copie").clicked() { self.save_copy(); }
+                        if ui.small_button("Ouvrir une copie").clicked() { self.ask_restore(); }
+                    });
                     ui.add_space(14.0);
                     ui.label(
                         RichText::new("NAVIGATION")
@@ -1295,6 +1409,7 @@ impl RiskApp {
                         }
                     }
                 }
+                ConfirmAction::RestoreWorkspace => self.restore_workspace(),
                 ConfirmAction::ResetDiagnostic => {
                     let questions = self.reference.questions.clone();
                     let slots = model::ACTION_SLOT_LIMIT;
@@ -1915,6 +2030,7 @@ impl eframe::App for RiskApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.update_app(ctx, frame);
         if self.screenshot.is_none() {
+            #[cfg(not(target_arch = "wasm32"))]
             self.updates.render(ctx);
         }
     }

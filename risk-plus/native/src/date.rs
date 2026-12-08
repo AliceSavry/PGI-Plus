@@ -1,7 +1,7 @@
 //! Civil-date helpers (no chrono dependency): French date parsing, ISO dates,
 //! day arithmetic and "today" from the system clock.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use web_time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {

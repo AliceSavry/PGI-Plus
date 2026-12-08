@@ -1,0 +1,68 @@
+name: Fabriquer Risk Plus 3.2 pour Mac et Chromebook
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: risk-plus-desktop
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: Mac Intel et Apple Silicon
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.0 --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo +1.100.0 test --locked --manifest-path risk-plus/native/Cargo.toml --bin risk-plus
+      - run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo +1.100.0 build --locked --release --bin risk-plus --target "$target" --manifest-path risk-plus/native/Cargo.toml
+          done
+          bash risk-plus/plateformes/package_macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: risk-plus-macos
+          path: publication/RiskPlus-macOS.dmg
+          if-no-files-found: error
+
+  chromebook:
+    name: Chromebook ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev xvfb xauth
+          rustup toolchain install 1.100.0 --profile minimal
+      - run: cargo +1.100.0 test --locked --manifest-path risk-plus/native/Cargo.toml --bin risk-plus
+      - run: |
+          set -euo pipefail
+          cargo +1.100.0 build --locked --release --manifest-path risk-plus/native/Cargo.toml --bin risk-plus
+          timeout 40s xvfb-run -a target/release/risk-plus --screenshot "$RUNNER_TEMP/risk-plus.png" --page kanban
+          test -s "$RUNNER_TEMP/risk-plus.png"
+          bash risk-plus/plateformes/package_linux.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: risk-plus-chromebook-${{ matrix.arch }}
+          path: publication/*.deb
+          if-no-files-found: error

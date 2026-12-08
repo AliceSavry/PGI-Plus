@@ -9,7 +9,10 @@ mod model;
 mod pages;
 mod selftest;
 mod theme;
+#[cfg(not(target_arch = "wasm32"))]
 mod updates;
+#[cfg(target_arch = "wasm32")]
+mod browser;
 mod widgets;
 
 use app::RiskApp;
@@ -40,6 +43,7 @@ fn load_icon() -> Option<eframe::egui::IconData> {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
     let mut screenshot: Option<PathBuf> = None;
     let mut start_page = None;
@@ -85,7 +89,7 @@ fn main() -> eframe::Result<()> {
 
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([1440.0, 900.0])
-        .with_min_inner_size([1240.0, 760.0])
+        .with_min_inner_size([860.0, 600.0])
         .with_title("Risk Plus 3.2 — Diagnostic qualité, risques, DUERP et ChatGPT");
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));

@@ -53,21 +53,17 @@ impl RiskApp {
                         &self.reference.questions,
                         &self.reference.statuses,
                     );
-                    let mut target = std::path::PathBuf::from(&self.save_path);
-                    target.pop();
-                    target.push("documents");
-                    let _ = std::fs::create_dir_all(&target);
                     let slug = model::doc_slug(&format!(
                         "{}-{}-{}",
                         if kind == DocKind::Rapport { "rapport-etonnement" } else { "note-opportunite" },
                         if st.meta.entreprise.is_empty() { "diagnostic" } else { &st.meta.entreprise },
                         crate::date::today_fr()
                     ));
-                    let path = target.join(format!("{slug}.html"));
-                    match std::fs::write(&path, &html) {
-                        Ok(()) => {
-                            doc.generated_html = path.display().to_string();
-                            self.toast(format!("Document généré : {}", path.display()));
+                    let name = format!("{slug}.html");
+                    match self.write_export(&name, &html) {
+                        Ok(path) => {
+                            doc.generated_html = path.clone();
+                            self.toast(format!("Document généré : {path}"));
                         }
                         Err(e) => self.toast(format!("Écriture impossible : {e}")),
                     }

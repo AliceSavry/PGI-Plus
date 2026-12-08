@@ -1,5 +1,5 @@
 {
-  "source": "C:\\Users\\folgo\\Downloads\\Diagnostic_Risque_Qualite_3.4.xlsx",
+  "source": "Diagnostic_Risque_Qualite_3.4.xlsx",
   "sha256": "9cbfac55058254a01f0764f4393c42828b8e7c13f539b5e7d32e2fe225814bd9",
   "method": "Lists read from the OOXML dataValidation and cell values (no native code); addresses are Sheet!Range.",
   "question_statuses": {
