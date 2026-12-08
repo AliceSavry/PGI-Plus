@@ -46,7 +46,9 @@ pub fn snapshot() -> Array { platform_fs::snapshot() }
 #[wasm_bindgen]
 pub fn request_save() {
     RUNNER.with(|runner| {
-        if let Some(mut app) = runner.app_mut::<App>() { app.save(); }
+        if let Some(mut app) = runner.app_mut::<App>() {
+            if app.dirty { app.save(); }
+        }
     });
     persist();
 }

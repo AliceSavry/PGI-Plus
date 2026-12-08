@@ -282,7 +282,7 @@ fn scan_depot(depot: &Path) -> Vec<GedonDoc> {
 /// préfixe de lecteur. Le dépôt est la seule racine autorisée.
 fn join_relative(depot: &Path, raw: &str) -> Option<PathBuf> {
     let normalized = raw.trim().replace('\\', "/");
-    if normalized.is_empty() {
+    if normalized.is_empty() || normalized.contains(':') {
         return None;
     }
     let rel = Path::new(&normalized);
@@ -295,7 +295,14 @@ fn join_relative(depot: &Path, raw: &str) -> Option<PathBuf> {
     {
         return None;
     }
-    Some(depot.join(rel))
+    let candidate = depot.join(rel);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let root = depot.canonicalize().ok()?;
+        let file = candidate.canonicalize().ok()?;
+        if !file.starts_with(root) { return None; }
+    }
+    Some(candidate)
 }
 
 /// Crée un dépôt GED&ON d'exemple, entièrement fictif, pour que le parcours

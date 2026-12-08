@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
     private static final int EXPORT = 2;
     private ValueCallback<Uri[]> pendingImport;
     private byte[] pendingExport;
-    private final ReleaseReminder releaseReminder = new ReleaseReminder(this);
+    private ReleaseReminder releaseReminder;
 
     @Override
     protected void onResume() {
@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        releaseReminder = new ReleaseReminder(this);
         WebView web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);

@@ -2372,6 +2372,9 @@ fn ql(d: &mut Dossier, entry: &str, ordre: u32, compte: &str, tiers: &str, lib: 
 }
 
 impl eframe::App for App {
+    #[cfg(target_arch = "wasm32")]
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame += 1;
         self.handle_shortcuts(ctx);
