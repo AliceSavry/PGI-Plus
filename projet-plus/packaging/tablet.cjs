@@ -25,18 +25,19 @@ async function build() {
     scope: './',
     display: 'standalone',
     background_color: '#f6f1fa',
-    theme_color: '#2e2b50',
+    theme_color: '#14263d',
     icons: [192, 512].map((size) => ({
       src: `icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png',
     })),
   };
   await fs.writeFile(path.join(output, 'manifest.webmanifest'), JSON.stringify(manifest, null, 2));
+  await fs.copyFile(path.resolve(workspace, '../../risk-plus/web/pwa-updates.js'), path.join(output, 'pwa-updates.js'));
   const entries = await fs.readdir(output, { recursive: true, withFileTypes: true });
   const files = entries.filter((entry) => entry.isFile() && entry.name !== 'sw.js')
     .map((entry) => path.relative(output, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/'));
   const source = `
 const PREFIX = 'pgi-plus-projet-plus-tablette-';
-const CACHE = PREFIX + ${JSON.stringify(`${version}-copies`)};
+const CACHE = PREFIX + ${JSON.stringify(version)};
 const scope = self.registration.scope;
 const FILES = new Set(${JSON.stringify(files.sort())}.map(path => new URL(path, scope).href));
 const INDEX = new URL('espace/index.html', scope).href;
@@ -47,6 +48,9 @@ self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
     .filter(key => key.startsWith(PREFIX) && key !== CACHE)
     .map(key => caches.delete(key)))).then(() => self.clients.claim()));
+});
+self.addEventListener('message', event => {
+  if (event.data === 'APPLY_UPDATE') event.waitUntil(self.skipWaiting());
 });
 self.addEventListener('fetch', event => {
   const {request} = event;

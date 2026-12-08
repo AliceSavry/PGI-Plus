@@ -239,11 +239,11 @@ export function AppChrome({
     aide: [
       { label: "Aide et raccourcis", icon: "info", shortcut: "?", onClick: onHelp },
       {
-        label: "Vérifier les mises à jour…",
+        label: "Vérifier la mise à jour",
         icon: "refresh",
         onClick: () => {
           if (!window.projetPlus) {
-            window.open("https://alicesavry.github.io/PGI-Plus/#projet-plus", "_blank", "noopener");
+            window.dispatchEvent(new Event("pgi-check-update"));
             return;
           }
           void window.projetPlus.checkForUpdates().catch(() => {

@@ -7,14 +7,14 @@
 
 .ws-app {
   --pp-white: #ffffff;
-  --pp-paper: rgba(255, 255, 255, 0.54);
-  --pp-paper-2: #f7f4fc;
-  --pp-paper-3: #eee9f8;
+  --pp-paper: #ffffff;
+  --pp-paper-2: #f2f5f9;
+  --pp-paper-3: #edf2f7;
   --pp-line: rgba(109, 92, 152, 0.16);
   --pp-line-soft: rgba(109, 92, 152, 0.1);
   --pp-line-strong: rgba(109, 92, 152, 0.28);
-  --pp-ink: #302d4c;
-  --pp-ink-strong: #232039;
+  --pp-ink: #1d2b3a;
+  --pp-ink-strong: #14263d;
   --pp-muted: #6f6a8c;
   --pp-faint: #948fa9;
   --pp-disabled: #b5b0c8;
@@ -34,8 +34,8 @@
   --pp-r-md: 13px;
   --pp-r-lg: 18px;
   --pp-r-xl: 22px;
-  --pp-brand: #2e2b50;
-  --pp-brand-soft: #3b3766;
+  --pp-brand: #14263d;
+  --pp-brand-soft: #1d3552;
   --pp-brand-line: rgba(255, 255, 255, 0.16);
   --pp-glass: rgba(255, 255, 255, 0.58);
   --pp-glass-strong: rgba(255, 255, 255, 0.8);
@@ -46,27 +46,7 @@
   position: relative;
   isolation: isolate;
   color: var(--pp-ink);
-  background:
-    radial-gradient(900px 640px at 8% -6%, rgba(255, 206, 184, 0.96), transparent 62%),
-    radial-gradient(820px 620px at 102% -4%, rgba(186, 216, 255, 0.96), transparent 60%),
-    radial-gradient(760px 700px at 94% 104%, rgba(178, 240, 213, 0.92), transparent 62%),
-    radial-gradient(760px 680px at -2% 102%, rgba(219, 191, 255, 0.96), transparent 60%),
-    linear-gradient(135deg, #fdf7f4 0%, #f8f4ff 46%, #f2f9ff 100%);
-  background-attachment: fixed;
-}
-.ws-app::before {
-  content: "";
-  position: fixed;
-  inset: -14%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(closest-side at 20% 16%, rgba(255, 183, 152, 0.9), transparent),
-    radial-gradient(closest-side at 78% 6%, rgba(158, 196, 255, 0.9), transparent),
-    radial-gradient(closest-side at 94% 72%, rgba(147, 233, 199, 0.85), transparent),
-    radial-gradient(closest-side at 4% 84%, rgba(196, 164, 255, 0.9), transparent);
-  filter: blur(46px) saturate(118%);
-  opacity: 0.9;
+  background: var(--pp-paper-2);
 }
 .ws-app ::selection {
   background: #f8d9c9;
@@ -92,17 +72,14 @@
    ============================================================ */
 
 .pp-titlebar {
-  background:
-    radial-gradient(520px 100px at 14% -40%, rgba(255, 255, 255, 0.32), transparent 70%),
-    radial-gradient(420px 120px at 78% -60%, rgba(255, 205, 188, 0.24), transparent 70%),
-    linear-gradient(112deg, rgba(45, 42, 80, 0.98), rgba(56, 51, 94, 0.96) 48%, rgba(63, 58, 110, 0.98));
+  background: linear-gradient(105deg, var(--pp-brand), var(--pp-brand-soft));
   border-bottom: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: 0 14px 38px -24px rgba(35, 28, 72, 0.9),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
   backdrop-filter: blur(22px) saturate(150%);
 }
 .pp-brand-logo {
-  background: linear-gradient(145deg, #ffb08c 0%, #f59a8f 46%, #e984a9 100%);
+  background: #d16a1d;
   border: 1px solid rgba(255, 255, 255, 0.55);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7),
     inset 0 -8px 16px rgba(166, 72, 86, 0.18),
@@ -239,8 +216,8 @@
    ============================================================ */
 
 .ws-sidebar {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(244, 236, 255, 0.42) 58%, rgba(236, 245, 255, 0.4));
-  border-right: 1px solid rgba(255, 255, 255, 0.76);
+  background: #ffffff;
+  border-right: 1px solid #dce3eb;
   box-shadow: inset -1px 0 0 rgba(109, 92, 152, 0.08);
   backdrop-filter: blur(28px) saturate(170%);
 }
@@ -254,7 +231,7 @@
   background: rgba(255, 255, 255, 0.62);
 }
 .ws-workspace-mark {
-  background: linear-gradient(145deg, #ffb391, #ef93a4);
+  background: #d16a1d;
   color: #fff;
   border-radius: 8px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6),

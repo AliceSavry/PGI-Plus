@@ -1,1 +1,0 @@
-(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["object"==typeof document?document.currentScript:void 0,54247,e=>{"use strict";e.i(38352);var t=e.i(7579);e.s(["TabletInstall",0,function(){return(0,t.useEffect)(()=>{let e="/PGI-Plus/projet-plus/tablette";e&&"serviceWorker"in navigator&&navigator.serviceWorker.register(`${e}/sw.js`).catch(()=>void 0)},[]),null}])}]);
