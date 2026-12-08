@@ -16,8 +16,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Projet Plus</string>
   <key>CFBundleIconFile</key><string>ProjetPlus.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.4.0</string>
-  <key>CFBundleVersion</key><string>140</string>
+  <key>CFBundleShortVersionString</key><string>1.4.1</string>
+  <key>CFBundleVersion</key><string>141</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -33,5 +33,5 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications publication/disque/Applications
-hdiutil create -fs HFS+ -volname 'Projet Plus 1.4' -srcfolder publication/disque -format UDZO publication/ProjetPlus-macOS.dmg
+hdiutil create -fs HFS+ -volname 'Projet Plus 1.4.1' -srcfolder publication/disque -format UDZO publication/ProjetPlus-macOS.dmg
 hdiutil verify publication/ProjetPlus-macOS.dmg

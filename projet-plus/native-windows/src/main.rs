@@ -15,6 +15,9 @@ mod pdf_view;
 mod rss;
 mod sync;
 mod billing;
+mod backup_json;
+#[cfg(not(target_arch = "wasm32"))]
+mod desktop_files;
 mod deckcraft;
 mod theme;
 mod views;
@@ -1550,9 +1553,13 @@ impl App {
                 #[cfg(target_arch = "wasm32")]
                 browser::choose_file(false);
                 #[cfg(not(target_arch = "wasm32"))]
-                {
-                    self.import_path.clear();
-                    self.modal = ModalKind::Import;
+                match desktop_files::choose_backup() {
+                    Ok(Some(path)) => self.import_local_file(&path),
+                    Ok(None) => {}
+                    Err(_) => {
+                        self.import_path.clear();
+                        self.modal = ModalKind::Import;
+                    }
                 }
             }
             MenuAction::PdfImport => self.open_pdf_import(),
@@ -2295,7 +2302,7 @@ impl App {
                 v.push(MenuItem::Separator);
                 v.push(MenuItem::entry("Nouveau graphique", MenuAction::View(crate::View::Charts), None, Icon::Chart));
                 v.push(MenuItem::entry("Nouvelle formule", NewFormula, None, Icon::Table));
-                v.push(MenuItem::entry("Importer un fichier…", Import, None, Icon::Upload));
+                v.push(MenuItem::entry("Ouvrir une sauvegarde…", Import, None, Icon::Upload));
                 v.push(MenuItem::entry("Importer un PDF (PDFCraft)…", PdfImport, None, Icon::Pdf));
             }
             _ => {
@@ -4407,10 +4414,10 @@ impl App {
                     });
                 });
                 ui.add_space(10.0);
-                ui.label(RichText::new("Indiquez le chemin complet d'une copie exportée depuis Projet Plus (.ppplus), d'un portefeuille complet (tous-les-projets.ppplus), d'un fichier texte ou d'une présentation. Ce qui est importé s'ajoute aux autres projets : le projet ouvert reste intact.").font(regular(10.5)).color(t.muted));
+                ui.label(RichText::new("Indiquez le chemin complet d'une sauvegarde Projet Plus (.json ou .ppplus), d'un portefeuille complet (tous-les-projets.ppplus), d'un fichier texte ou d'une présentation. Ce qui est importé s'ajoute aux autres projets : le projet ouvert reste intact.").font(regular(10.5)).color(t.muted));
                 ui.add_space(8.0);
                 form_label(ui, t, "Chemin du fichier");
-                ui.add(TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY).hint_text("Projet.ppplus ou tous-les-projets.ppplus"));
+                ui.add(TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY).hint_text("Projet.json ou tous-les-projets.ppplus"));
                 ui.add_space(8.0);
                 ui.label(RichText::new("Pour un PDF, PDFCraft lit le texte page par page (onglet PDFCraft). Les autres formats texte sont repris tels quels ; les fichiers binaires ne sont pas convertis.").font(regular(9.0)).color(t.faint));
                 ui.add_space(10.0);
@@ -4433,16 +4440,25 @@ impl App {
             if path.is_empty() {
                 self.toast("Indiquez le chemin du fichier à importer.");
             } else {
-                if path.to_lowercase().ends_with(".pdf") {
-                    self.pdf_import_path(std::path::Path::new(&path));
-                    return;
-                }
-                match std::fs::read_to_string(&path) {
-                    Ok(text) => self.import_text(&path, &text),
-                    Err(e) => self.toast(format!("Fichier illisible : {e}")),
-                }
+                self.import_local_file(&path);
             }
         }
+    }
+
+    fn import_local_file(&mut self, path: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if path.to_lowercase().ends_with(".pdf") {
+                self.pdf_import_path(std::path::Path::new(path));
+                return;
+            }
+            match desktop_files::read_backup(std::path::Path::new(path)) {
+                Ok(text) => self.import_text(path, &text),
+                Err(error) => self.toast(format!("Fichier illisible : {error}")),
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = path;
     }
 
     fn import_text(&mut self, path: &str, text: &str) {
@@ -4456,8 +4472,24 @@ impl App {
             } else {
                 self.toast("Le fichier de portefeuille est illisible.");
             }
-        } else if text.contains("\"projectName\"") {
-            self.toast("Import JSON : utilisez la version d'export texte pour conserver toutes les données.");
+        } else if PathBuf::from(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            || text.trim_start().starts_with('{')
+        {
+            match backup_json::import_json(text) {
+                Ok(imported) => {
+                    let mut project = imported.project;
+                    project.project_name = self.unique_project_name(&project.project_name);
+                    project.accent = project_accent(self.projects.len());
+                    let name = project.project_name.clone();
+                    self.people.extend(imported.people);
+                    self.gestion.clients.extend(imported.gestion.clients);
+                    self.gestion.products.extend(imported.gestion.products);
+                    self.gestion.quotes.extend(imported.gestion.quotes);
+                    self.activate_new_project(project);
+                    self.toast(format!("Sauvegarde JSON « {name} » rouverte."));
+                }
+                Err(error) => self.toast(error),
+            }
         } else if let Some(ws) = deserialize_workspace(text) {
             let mut imported = ws;
             imported.accent = project_accent(self.projects.len());
