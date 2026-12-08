@@ -6,15 +6,15 @@ Gestion Plus est une application de gestion commerciale pour les clients, les de
 
 Les fichiers d’installation sont disponibles sur la [page de téléchargement](https://alicesavry.github.io/PGI-Plus/).
 
-- **Windows 64 bits**. Ouvrir `ComptaPlus-Windows-Setup.exe`.
-- **Mac Intel ou Apple Silicon**. Ouvrir `ComptaPlus-macOS.dmg`, puis `Installer Compta Plus.pkg` dans le disque monté.
-- **Chromebook 64 bits**. Activer l’environnement de développement Linux dans les paramètres de ChromeOS, puis ouvrir `ComptaPlus-Chromebook-Autonome.deb` dans l’application Fichiers.
+- **Windows 64 bits**. Ouvrir `GestionPlus-Windows-Setup.exe`.
+- **Mac Intel ou Apple Silicon**. Ouvrir `GestionPlus-macOS.dmg`, puis `Installer Gestion Plus.pkg` dans le disque monté.
+- **Chromebook 64 bits**. Activer l’environnement de développement Linux dans les paramètres de ChromeOS, puis ouvrir `GestionPlus-Chromebook-Autonome.deb` dans l’application Fichiers.
 
 Les installateurs Windows et macOS sont non signés. Les dossiers de facturation sont à importer séparément.
 
 ## Recevoir les nouvelles versions
 
-Gestion Plus affiche une alerte quand une nouvelle version est disponible et vous propose d’ouvrir la page de téléchargement. Si votre version installée ne dispose pas encore de cette alerte, installez une première fois la version proposée sur cette page.
+Gestion Plus, Projet Plus et Risk Plus affichent une alerte quand une nouvelle version est disponible. Dans Gestion Plus et Risk Plus, utilisez le bouton **Vérifier la mise à jour**. Dans Projet Plus, choisissez cette commande dans le menu **Aide**.
 
 Sur [GitHub](https://github.com/AliceSavry/PGI-Plus), connectez-vous et choisissez **Watch → Custom → Releases**. Après une notification, téléchargez et ouvrez l’installateur de votre appareil depuis la [dernière version](https://github.com/AliceSavry/PGI-Plus/releases/latest).
 
