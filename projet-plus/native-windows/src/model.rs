@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PROJECT_START: &str = "2026-11-02";
@@ -1385,12 +1386,18 @@ impl Workspace {
 }
 
 pub fn new_id(prefix: &str) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
     let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    #[cfg(target_arch = "wasm32")]
+    let n = (js_sys::Math::random() * 0xffffff as f64) as u128;
     format!("{prefix}-{:x}", n % 0xffffff)
 }
 
 pub fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+    #[cfg(target_arch = "wasm32")]
+    return js_sys::Date::now() as i64;
+    #[cfg(not(target_arch = "wasm32"))]
+    return SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
 }
 
 // --- dates (no external crate) -------------------------------------------------
@@ -1466,7 +1473,7 @@ pub fn weekday_fr(s: &str) -> &'static str {
 }
 
 pub fn today_str() -> String {
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let secs = now_ms() / 1000;
     date_str(secs.div_euclid(86400))
 }
 
@@ -2631,8 +2638,19 @@ impl Default for Install {
 }
 
 pub fn app_dir() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-    base.join("ProjetPlusLiquid")
+    #[cfg(target_arch = "wasm32")]
+    return PathBuf::from("ProjetPlus");
+    #[cfg(target_os = "windows")]
+    return std::env::var_os("APPDATA").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".")).join("ProjetPlusLiquid");
+    #[cfg(target_os = "macos")]
+    return std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+        .join("Library/Application Support/Projet Plus");
+    #[cfg(all(not(target_arch = "wasm32"), not(any(target_os = "windows", target_os = "macos"))))]
+    return std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| {
+        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+            .join(".local/share")
+    }).join("projet-plus");
 }
 
 pub fn default_data_dir() -> PathBuf {
@@ -3518,7 +3536,10 @@ pub fn reconcile_gestion(projects: &mut [Workspace], db: &mut GestionDb) {
 }
 
 pub fn load_projects() -> (Vec<Workspace>, usize, Appearance, Install, Vec<Person>, GestionDb) {
-    load_projects_from(&app_dir())
+    #[cfg(target_arch = "wasm32")]
+    return crate::browser::load_projects();
+    #[cfg(not(target_arch = "wasm32"))]
+    return load_projects_from(&app_dir());
 }
 
 /// The data folder configured in `settings.ppplus`, or the default one.
@@ -3616,6 +3637,12 @@ pub fn load_projects_from(app: &Path) -> (Vec<Workspace>, usize, Appearance, Ins
     (projects, active, a, i, p, gestion)
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn save_projects(projects: &[Workspace], active: usize, a: &Appearance, i: &Install, people: &[Person], gestion: &GestionDb) -> Result<(), String> {
+    crate::browser::save_projects(projects, active, a, i, people, gestion)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn save_projects(projects: &[Workspace], active: usize, a: &Appearance, i: &Install, people: &[Person], gestion: &GestionDb) -> Result<(), String> {
     let dir = if i.data_dir.trim().is_empty() { default_data_dir() } else { PathBuf::from(i.data_dir.trim()) };
     save_projects_to(&dir, &app_dir(), projects, active, a, i, people, gestion)

@@ -940,10 +940,8 @@ impl App {
     }
 
     fn deck_export(&mut self, deck: &Deck) {
-        let dir = std::path::Path::new("exports");
-        let _ = std::fs::create_dir_all(dir);
         let slug: String = deck.title.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-        let path = dir.join(format!("{}.md", slug.trim_matches('-')));
+        let name = format!("{}.md", slug.trim_matches('-'));
         let mut out = format!("# {}\n\n", deck.title);
         for (i, s) in deck.slides.iter().enumerate() {
             out.push_str(&format!("## {}. {}\n\n{}\n\n", i + 1, s.title, s.body));
@@ -951,10 +949,7 @@ impl App {
                 out.push_str(&format!("> Notes : {}\n\n", s.notes));
             }
         }
-        match std::fs::write(&path, out) {
-            Ok(_) => self.toast(&format!("Présentation exportée : {}.", path.display())),
-            Err(e) => self.toast(&format!("Export impossible : {e}")),
-        }
+        self.write_export(&name, &out);
     }
 
     // ----------------------------------------------------------- presentation

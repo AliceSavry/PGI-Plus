@@ -1,4 +1,4 @@
-name: Fabriquer Projet Plus
+name: Fabriquer Projet Plus 1.4 pour Mac et Chromebook
 
 on:
   workflow_dispatch:
@@ -7,141 +7,62 @@ permissions:
   contents: read
 
 concurrency:
-  group: projet-plus-${{ github.ref }}
+  group: projet-plus-desktop
   cancel-in-progress: false
 
 jobs:
-  interface:
-    if: github.ref == 'refs/heads/main'
-    name: Compiler l’interface locale
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: projet-plus/workspace
+  macos:
+    name: Mac Intel et Apple Silicon
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: projet-plus/workspace/package-lock.json
-      - run: npm ci
+      - run: rustup toolchain install 1.100.0 --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo +1.100.0 test --locked --manifest-path projet-plus/native-windows/Cargo.toml --bin projet_plus_liquid
       - run: |
-          export NEXT_PUBLIC_PROJET_PLUS_VERSION=$(node -p 'require("../package.json").version')
-          npm run build
-          grep -qrl --include='*.css' 'ws-body' out/_next/static/chunks
-        env:
-          NEXT_TELEMETRY_DISABLED: '1'
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo +1.100.0 build --locked --release --bin projet_plus_liquid --target "$target" --manifest-path projet-plus/native-windows/Cargo.toml
+          done
+          bash projet-plus/plateformes/package_macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: projet-plus-interface
-          path: projet-plus/workspace/out/
+          name: projet-plus-macos
+          path: publication/ProjetPlus-macOS.dmg
           if-no-files-found: error
 
-  build:
-    if: github.ref == 'refs/heads/main'
-    needs: interface
-    name: ${{ matrix.platform }}
+  chromebook:
+    name: Chromebook ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: windows
-            runner: windows-2022
-          - platform: mac
-            runner: macos-26
-          - platform: chromebook
-            runner: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: projet-plus
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: projet-plus/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - uses: actions/download-artifact@v4
-        with:
-          name: projet-plus-interface
-          path: projet-plus/workspace/out
-      - if: matrix.platform == 'windows'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - if: matrix.platform == 'windows'
-        name: Construire le MSI et son installateur autonome
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          npx --no-install electron-builder --win msi --x64 --publish never
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python packaging/windows.py
-      - if: matrix.platform == 'mac'
-        name: Construire et vérifier le disque pour Mac Intel et Apple Silicon
-        run: |
-          npx --no-install electron-builder --mac dmg --universal --publish never
-          apps=(dist/mac-universal/*.app)
-          test "${#apps[@]}" -eq 1
-          app="${apps[0]}"
-          test -d "$app"
-          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
-          lipo "$app/Contents/MacOS/$executable" -verify_arch x86_64 arm64
-          codesign --verify --deep --strict "$app"
-          hdiutil verify dist/ProjetPlus-macOS.dmg
-      - if: matrix.platform == 'chromebook'
-        name: Construire le paquet pour Chromebook Intel, AMD et ARM
-        run: |
-          npx --no-install electron-builder --linux --dir --x64 --arm64 --publish never
-          bash packaging/chromebook.sh
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev xvfb xauth
+          rustup toolchain install 1.100.0 --profile minimal
+      - run: cargo +1.100.0 test --locked --manifest-path projet-plus/native-windows/Cargo.toml --bin projet_plus_liquid
+      - run: |
+          set -euo pipefail
+          cargo +1.100.0 build --locked --release --manifest-path projet-plus/native-windows/Cargo.toml --bin projet_plus_liquid
+          timeout 40s xvfb-run -a target/release/projet_plus_liquid --screenshot "$RUNNER_TEMP/projet-plus.png" --view gantt
+          test -s "$RUNNER_TEMP/projet-plus.png"
+          bash projet-plus/plateformes/package_linux.sh "${{ matrix.arch }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: projet-plus-${{ matrix.platform }}
-          path: projet-plus/dist/ProjetPlus-*
+          name: projet-plus-chromebook-${{ matrix.arch }}
+          path: publication/*.deb
           if-no-files-found: error
-          compression-level: 0
-
-  draft:
-    name: Préparer les téléchargements
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: installateurs
-          pattern: '{projet-plus-windows,projet-plus-mac,projet-plus-chromebook}'
-          merge-multiple: true
-      - name: Rassembler les installateurs et créer un brouillon
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' projet-plus/package.json)
-          tag="projet-plus-v$version"
-          cd installateurs
-          assets=(ProjetPlus-Windows-Setup.exe ProjetPlus-Windows-x64.msi ProjetPlus-macOS.dmg ProjetPlus-Chromebook-Autonome.deb)
-          sha256sum "${assets[@]}" > ProjetPlus-SHA256SUMS.txt
-          cat > notes.md <<'END'
-          Projet Plus s’ouvre désormais dans sa propre fenêtre et fonctionne hors connexion.
-
-          - **Mac Intel et Apple Silicon**. À partir de macOS 13 Ventura. Ouvrez le DMG et glissez Projet Plus dans Applications.
-          - **Windows Intel ou AMD 64 bits**. Ouvrez l’installateur EXE. Le MSI est également disponible.
-          - **Chromebook 64 bits**. Activez Linux, installez le fichier DEB, puis ouvrez Projet Plus dans les applications Linux.
-
-          Pour récupérer un projet enregistré dans la version qui s’ouvrait dans le navigateur, utilisez **Fichier → Exporter une copie**, puis **Fichier → Ouvrir un projet** dans l’application de bureau.
-
-          Les installateurs Windows et Mac ne disposent pas d’une signature éditeur reconnue. [Guide d’installation](https://alicesavry.github.io/PGI-Plus/#aide)
-          END
-          gh release create "$tag" "${assets[@]}" ProjetPlus-SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
-            --title "Projet Plus $version — Application de bureau" --notes-file notes.md

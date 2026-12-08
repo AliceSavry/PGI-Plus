@@ -100,6 +100,12 @@ impl App {
         self.pdf.entries = files.into_iter().chain(dirs).take(500).collect();
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn open_pdf_import(&mut self) {
+        crate::browser::choose_file(true);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open_pdf_import(&mut self) {
         if self.pdf.browser_dir.as_os_str().is_empty() || !self.pdf.browser_dir.is_dir() {
             self.pdf.browser_dir = default_pdf_dir();
@@ -121,6 +127,10 @@ impl App {
                 return;
             }
         };
+        self.add_pdf(path, extracted);
+    }
+
+    pub(crate) fn add_pdf(&mut self, path: &Path, extracted: crate::pdf::ExtractedPdf) {
         self.snapshot();
         let path_string = path.to_string_lossy().to_string();
         let warnings = extracted.warnings.clone();

@@ -3,7 +3,8 @@ use eframe::egui::{
     Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, ViewportCommand,
 };
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 mod grid;
 mod grid_view;
@@ -18,10 +19,14 @@ mod deckcraft;
 mod theme;
 mod views;
 mod wordcraft;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "../../../risk-plus/native/src/json.rs"]
 mod json;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "../../../risk-plus/native/src/updates.rs"]
 mod updates;
+#[cfg(target_arch = "wasm32")]
+mod browser;
 
 use model::*;
 use theme::*;
@@ -31,7 +36,7 @@ const TAG_LIST: [&str; 6] = ["Produit", "Design", "Développement", "Recherche",
 const ICONS: [&str; 8] = ["●", "◆", "▲", "■", "★", "☾", "☀", "✿"];
 
 /// The original window title (`main.cjs:60`) and single-instance window name.
-const WINDOW_TITLE: &str = "Projet Plus — Aperçu natif";
+const WINDOW_TITLE: &str = "Projet Plus";
 // Keep the unauthenticated development transport out of the public preview.
 const NETWORK_SHARING_AVAILABLE: bool = false;
 
@@ -590,10 +595,18 @@ pub struct App {
     pub fullscreen_request: Option<bool>,
     pub is_fullscreen: bool,
     pub quit_request: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     updates: updates::UpdateCheck,
 }
 
 impl App {
+    fn check_updates(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        browser::check_update();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.updates.request_manual();
+    }
+
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot_path: Option<PathBuf>, initial_view: View, initial_modal: Option<String>, pdf_import: Option<PathBuf>) -> App {
         install_fonts(&cc.egui_ctx);
         let (projects, active_project, appearance, install, people, gestion) = if screenshot_path.is_some() {
@@ -690,10 +703,11 @@ impl App {
             server_notice: String::new(),
             confirm_reset: false,
             screenshot_path,
+            #[cfg(not(target_arch = "wasm32"))]
             updates: updates::UpdateCheck::new(updates::Channel {
-                product: "Projet Plus", prefix: "projet-plus-natif-v",
-                asset: "ProjetPlus-Natif-Windows.exe",
-                download: "https://alicesavry.github.io/PGI-Plus/#projet-plus-natif",
+                product: "Projet Plus", prefix: "projet-plus-multiplateforme-v",
+                asset: if cfg!(target_os = "macos") { "ProjetPlus-macOS.dmg" } else if cfg!(target_arch = "aarch64") { "ProjetPlus-Chromebook-arm64.deb" } else { "ProjetPlus-Chromebook-amd64.deb" },
+                download: "https://alicesavry.github.io/PGI-Plus/#projet-plus",
             }),
             frame_count: 0,
             screenshot_requested: false,
@@ -1337,37 +1351,30 @@ impl App {
 
     pub fn export_all_projects(&mut self) {
         self.commit_active();
-        let base = if self.install.data_dir.trim().is_empty() { default_data_dir() } else { PathBuf::from(self.install.data_dir.trim()) };
-        let dir = base.join("exports");
-        let path = dir.join("tous-les-projets.ppplus");
-        let result = std::fs::create_dir_all(&dir)
-            .and_then(|_| std::fs::write(&path, serialize_projects(&self.projects, self.active_project, &self.gestion)));
-        match result {
-            Ok(()) => self.toast(format!("{} projets exportés : {}", self.projects.len(), path.display())),
-            Err(e) => self.toast(format!("Export impossible : {e}")),
-        }
+        let data = serialize_projects(&self.projects, self.active_project, &self.gestion);
+        self.write_export("tous-les-projets.ppplus", &data);
     }
 
     pub fn export_copy(&mut self) {
-        let base = if self.install.data_dir.trim().is_empty() { default_data_dir() } else { PathBuf::from(self.install.data_dir.trim()) };
-        let dir = base.join("exports");
-        let slug: String = self
-            .ws
-            .project_name
-            .to_lowercase()
-            .chars()
-            .map(|c| if c.is_alphanumeric() { c } else { '-' })
-            .collect::<String>()
-            .split('-')
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("-");
-        let slug = if slug.is_empty() { "projet".to_string() } else { slug };
-        let path = dir.join(format!("{slug}.projetplus.json"));
-        let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, export_json(&self.ws)));
+        let slug: String = self.ws.project_name.to_lowercase().chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
+        let data = serialize_projects(std::slice::from_ref(&self.ws), 0, &self.gestion);
+        self.write_export(&format!("{}.ppplus", slug.trim_matches('-')), &data);
+    }
+
+    fn write_export(&mut self, name: &str, data: &str) {
+        #[cfg(target_arch = "wasm32")]
+        let result = browser::download(name, data).map(|_| name.to_string());
+        #[cfg(not(target_arch = "wasm32"))]
+        let result = {
+            let path = self.data_dir_path().join("exports").join(name);
+            std::fs::create_dir_all(path.parent().unwrap())
+                .and_then(|_| std::fs::write(&path, data))
+                .map(|_| path.display().to_string()).map_err(|e| e.to_string())
+        };
         match result {
-            Ok(()) => self.toast(format!("Copie exportée : {}", path.display())),
-            Err(e) => self.toast(format!("Export impossible : {e}")),
+            Ok(path) => self.toast(format!("Copie exportée : {path}")),
+            Err(error) => self.toast(format!("Export impossible : {error}")),
         }
     }
 
@@ -1540,8 +1547,13 @@ impl App {
             MenuAction::Export => self.export_copy(),
             MenuAction::ExportAll => self.export_all_projects(),
             MenuAction::Import => {
-                self.import_path.clear();
-                self.modal = ModalKind::Import;
+                #[cfg(target_arch = "wasm32")]
+                browser::choose_file(false);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.import_path.clear();
+                    self.modal = ModalKind::Import;
+                }
             }
             MenuAction::PdfImport => self.open_pdf_import(),
             MenuAction::Reset => self.modal = ModalKind::ConfirmReset,
@@ -1574,7 +1586,7 @@ impl App {
                     self.switch_project(idx);
                 }
             }
-            MenuAction::CheckUpdate => self.updates.request_manual(),
+            MenuAction::CheckUpdate => self.check_updates(),
             MenuAction::Help => self.modal = ModalKind::Help,
             MenuAction::About => self.modal = ModalKind::About,
             MenuAction::Appearance => {
@@ -1646,9 +1658,14 @@ impl App {
                 if !url.trim().is_empty() {
                     let (tx, rx) = std::sync::mpsc::channel();
                     self.watch_rx = Some(rx);
+                    #[cfg(not(target_arch = "wasm32"))]
                     std::thread::spawn(move || {
                         let result = rss::fetch(&url);
                         let _ = tx.send((id, result));
+                    });
+                    #[cfg(target_arch = "wasm32")]
+                    wasm_bindgen_futures::spawn_local(async move {
+                        let _ = tx.send((id, browser::read_feed(&url).await));
                     });
                 }
             }
@@ -1930,7 +1947,7 @@ impl App {
                 avatar_click = aresp.clicked();
                 ui.add_space(6.0);
                 if ui.button("↻").on_hover_text("Vérifier la mise à jour").clicked() {
-                    self.updates.check_now(ui.ctx());
+                    self.check_updates();
                 }
                 let (_, hresp) = icon_button_resp(ui, t, Icon::Help, 16.0, false);
                 help_click = hresp.clicked();
@@ -4377,10 +4394,10 @@ impl App {
                     });
                 });
                 ui.add_space(10.0);
-                ui.label(RichText::new("Indiquez le chemin complet d'une copie exportée depuis Projet Plus (.projetplus.json), d'un portefeuille complet (tous-les-projets.ppplus), d'un fichier texte ou d'une présentation. Ce qui est importé s'ajoute aux autres projets : le projet ouvert reste intact.").font(regular(10.5)).color(t.muted));
+                ui.label(RichText::new("Indiquez le chemin complet d'une copie exportée depuis Projet Plus (.ppplus), d'un portefeuille complet (tous-les-projets.ppplus), d'un fichier texte ou d'une présentation. Ce qui est importé s'ajoute aux autres projets : le projet ouvert reste intact.").font(regular(10.5)).color(t.muted));
                 ui.add_space(8.0);
                 form_label(ui, t, "Chemin du fichier");
-                ui.add(TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY).hint_text("C:\\Users\\…\\mon-projet.projetplus.json ou tous-les-projets.ppplus"));
+                ui.add(TextEdit::singleline(&mut self.import_path).desired_width(f32::INFINITY).hint_text("Projet.ppplus ou tous-les-projets.ppplus"));
                 ui.add_space(8.0);
                 ui.label(RichText::new("Pour un PDF, PDFCraft lit le texte page par page (onglet PDFCraft). Les autres formats texte sont repris tels quels ; les fichiers binaires ne sont pas convertis.").font(regular(9.0)).color(t.faint));
                 ui.add_space(10.0);
@@ -4408,51 +4425,53 @@ impl App {
                     return;
                 }
                 match std::fs::read_to_string(&path) {
-                    Ok(text) => {
-                        if text.starts_with("PPLUSM1") || text.starts_with("PPLUSM2") {
-                            if let Some((portfolio, _, db)) = deserialize_projects(&text) {
-                                let count = portfolio.len();
-                                let added = self.import_portfolio(portfolio);
-                                self.absorb_gestion(db);
-                                self.modal = ModalKind::None;
-                                self.toast(format!("{added} projet(s) importé(s) sur {count} depuis le portefeuille."));
-                            } else {
-                                self.toast("Le fichier de portefeuille est illisible.");
-                            }
-                        } else if text.contains("\"projectName\"") {
-                            self.toast("Import JSON : utilisez la version d'export texte pour conserver toutes les données.");
-                        } else if let Some(ws) = deserialize_workspace(&text) {
-                            let mut imported = ws;
-                            imported.accent = project_accent(self.projects.len());
-                            imported.project_name = self.unique_project_name(&imported.project_name);
-                            let name = imported.project_name.clone();
-                            self.modal = ModalKind::None;
-                            self.activate_new_project(imported);
-                            self.toast(format!("Projet « {name} » importé et ajouté à vos projets."));
-                        } else {
-                            self.snapshot();
-                            let title = PathBuf::from(&path)
-                                .file_stem()
-                                .map(|s| s.to_string_lossy().to_string())
-                                .unwrap_or_else(|| "Document importé".into());
-                            let page = Page {
-                                id: new_id("p"),
-                                title: title.clone(),
-                                emoji: "📄".into(),
-                                updated_at: now_ms(),
-                                body: format!("# {title}\n{}", text.chars().take(20000).collect::<String>()),
-                            };
-                            self.ws.selected_page_id = page.id.clone();
-                            self.ws.pages.insert(0, page);
-                            self.go(View::Docs);
-                            self.modal = ModalKind::None;
-                            self.mark_changed();
-                            self.toast("Fichier importé comme document.");
-                        }
-                    }
+                    Ok(text) => self.import_text(&path, &text),
                     Err(e) => self.toast(format!("Fichier illisible : {e}")),
                 }
             }
+        }
+    }
+
+    fn import_text(&mut self, path: &str, text: &str) {
+        if text.starts_with("PPLUSM1") || text.starts_with("PPLUSM2") {
+            if let Some((portfolio, _, db)) = deserialize_projects(text) {
+                let count = portfolio.len();
+                let added = self.import_portfolio(portfolio);
+                self.absorb_gestion(db);
+                self.modal = ModalKind::None;
+                self.toast(format!("{added} projet(s) importé(s) sur {count} depuis le portefeuille."));
+            } else {
+                self.toast("Le fichier de portefeuille est illisible.");
+            }
+        } else if text.contains("\"projectName\"") {
+            self.toast("Import JSON : utilisez la version d'export texte pour conserver toutes les données.");
+        } else if let Some(ws) = deserialize_workspace(text) {
+            let mut imported = ws;
+            imported.accent = project_accent(self.projects.len());
+            imported.project_name = self.unique_project_name(&imported.project_name);
+            let name = imported.project_name.clone();
+            self.modal = ModalKind::None;
+            self.activate_new_project(imported);
+            self.toast(format!("Projet « {name} » importé et ajouté à vos projets."));
+        } else {
+            self.snapshot();
+            let title = PathBuf::from(&path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Document importé".into());
+            let page = Page {
+                id: new_id("p"),
+                title: title.clone(),
+                emoji: "📄".into(),
+                updated_at: now_ms(),
+                body: format!("# {title}\n{}", text.chars().take(20000).collect::<String>()),
+            };
+            self.ws.selected_page_id = page.id.clone();
+            self.ws.pages.insert(0, page);
+            self.go(View::Docs);
+            self.modal = ModalKind::None;
+            self.mark_changed();
+            self.toast("Fichier importé comme document.");
         }
     }
 
@@ -4928,7 +4947,9 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.keyboard(ctx);
         if self.screenshot_path.is_none() {
-            self.poll_watch(ctx);
+            #[cfg(target_arch = "wasm32")]
+        browser::dispatch(self, ctx);
+        self.poll_watch(ctx);
             self.poll_sync();
         }
         if self.server.is_some() || self.sync_busy || !self.watch_pending.is_empty() {
@@ -4977,16 +4998,11 @@ impl eframe::App for App {
                 );
 
                 // titlebar
-                ui.painter().rect_filled(title_rect, CornerRadius::same(9), Color32::from_rgb(20, 38, 61));
+                glass_panel(ui.painter(), title_rect, &t, 18, false);
                 let title_inner = title_rect.shrink2(Vec2::new(14.0, 8.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(title_inner), |ui| {
                     ui.set_clip_rect(ui.clip_rect().intersect(title_inner));
-                    let mut chrome = self.theme();
-                    chrome.ink = Color32::WHITE;
-                    chrome.muted = Color32::from_rgb(237, 244, 251);
-                    chrome.faint = Color32::from_rgb(215, 227, 241);
-                    chrome.accent.ink = Color32::from_rgb(255, 220, 187);
-                    self.titlebar(ui, &chrome);
+                    self.titlebar(ui, &t);
                 });
 
                 // sidebar
@@ -4995,7 +5011,7 @@ impl eframe::App for App {
                         Pos2::new(full.left() + pad, body_top),
                         Pos2::new(full.left() + pad + side_w, body_bottom),
                     );
-                    ui.painter().rect_filled(side_rect, CornerRadius::same(9), Color32::WHITE);
+                    glass_panel(ui.painter(), side_rect, &t, 18, false);
                     let inner = side_rect.shrink2(Vec2::new(13.0, 13.0));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                         ui.set_clip_rect(ui.clip_rect().intersect(inner));
@@ -5039,6 +5055,7 @@ impl eframe::App for App {
                 self.toast_ui(ctx, &t);
             });
         self.handle_screenshot(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         if self.screenshot_path.is_none() {
             self.updates.render(ctx);
         }
@@ -5505,6 +5522,7 @@ fn show_startup_error(text: &str) {
     eprintln!("{WINDOW_TITLE}: {text}");
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let mut screenshot_path = None;

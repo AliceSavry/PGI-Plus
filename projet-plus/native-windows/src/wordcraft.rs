@@ -1066,18 +1066,13 @@ impl App {
     }
 
     fn export_doc(&mut self, page: &crate::model::Page) {
-        let dir = std::path::Path::new("exports");
-        let _ = std::fs::create_dir_all(dir);
         let slug: String = page
             .title
             .chars()
             .map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
             .collect();
-        let path = dir.join(format!("{}.md", slug.trim_matches('-')));
-        match std::fs::write(&path, &page.body) {
-            Ok(_) => self.toast(&format!("Document exporté : {}.", path.display())),
-            Err(e) => self.toast(&format!("Export impossible : {e}")),
-        }
+        let name = format!("{}.md", slug.trim_matches('-'));
+        self.write_export(&name, &page.body);
     }
 
     fn selection_wrapped(&self, page: &crate::model::Page, marker: &str) -> bool {
