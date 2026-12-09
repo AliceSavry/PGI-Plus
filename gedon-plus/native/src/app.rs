@@ -829,6 +829,10 @@ impl App {
         if dropped.is_empty() {
             return;
         }
+        if self.screen != Screen::Deposit {
+            self.set_screen(Screen::Deposit);
+        }
+        let pending = self.deposit.files.len();
         for file in dropped {
             if let Some(path) = file.path {
                 self.add_deposit_file(path);
@@ -841,8 +845,7 @@ impl App {
                 }
             }
         }
-        if !self.deposit.files.is_empty() {
-            self.set_screen(Screen::Deposit);
+        if self.deposit.files.len() > pending {
             self.toast(
                 "Fichier ajouté au dépôt",
                 "Vérifiez le classement avant de publier la pièce.",

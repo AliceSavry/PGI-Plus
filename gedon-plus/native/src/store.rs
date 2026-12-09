@@ -8,6 +8,10 @@ use std::sync::OnceLock;
 use uuid::Uuid;
 
 pub const SCHEMA_VERSION: u32 = 1;
+#[cfg(target_arch = "wasm32")]
+pub const MAX_DOCUMENT_MIB: u64 = 32;
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_DOCUMENT_MIB: u64 = 512;
 
 pub struct Store {
     pub base: PathBuf,
@@ -110,9 +114,8 @@ impl Store {
         if !metadata.is_file() {
             return Err("La sélection n’est pas un fichier.".into());
         }
-        let max_bytes: u64 = 512 * 1024 * 1024;
-        if metadata.len() > max_bytes {
-            return Err("Fichier refusé : la limite de 512 Mo est dépassée.".into());
+        if metadata.len() > MAX_DOCUMENT_MIB * 1024 * 1024 {
+            return Err(format!("Fichier refusé : la limite de {MAX_DOCUMENT_MIB} Mo est dépassée."));
         }
         let original_name = source
             .file_name()

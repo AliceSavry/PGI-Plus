@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::*;
 
 const ROOT: &str = "/gedon";
 const STATE: &str = "etat-gedon.json";
-const MAX_DOCUMENT: usize = 32 * 1024 * 1024;
+const MAX_DOCUMENT: usize = crate::store::MAX_DOCUMENT_MIB as usize * 1024 * 1024;
 const MAX_BACKUP: usize = 64 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 256 * 1024 * 1024;
 

@@ -4890,7 +4890,7 @@ fn steps_strip(ui: &mut egui::Ui, p: &Palette, files: &[DepositFile]) {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(ui_text(
-                "Glisser-déposer · 512 Mo max · contrôle SHA-256",
+                &format!("Glisser-déposer · {} Mo max · contrôle SHA-256", crate::store::MAX_DOCUMENT_MIB),
                 9.2,
                 p.faint,
             ));

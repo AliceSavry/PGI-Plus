@@ -555,10 +555,10 @@ impl App {
     pub fn apply_picked_file(&mut self, purpose: &PickerPurpose, path: PathBuf) {
         match purpose {
             PickerPurpose::Deposit => {
-                self.add_deposit_file(path);
                 if self.screen != Screen::Deposit {
                     self.set_screen(Screen::Deposit);
                 }
+                self.add_deposit_file(path);
             }
             PickerPurpose::NewVersion(doc_id) => {
                 self.add_new_version(doc_id.clone(), path);
