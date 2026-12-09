@@ -2022,6 +2022,7 @@ impl App {
                     });
                     ui.vertical(|ui| {
                         ui.add_space(15.0);
+                        #[cfg(not(target_arch = "wasm32"))]
                         ui.checkbox(&mut draft.source_reference, "Référencer sur place (sans copie durable)");
                     });
                 });

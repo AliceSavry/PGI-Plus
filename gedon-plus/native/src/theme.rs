@@ -176,12 +176,6 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool, high_contrast: bool, reduce_
                     .or_default()
                     .insert(0, family_name.to_string());
             }
-            if family_name == FONT_BOLD {
-                fonts.families.insert(
-                    FontFamily::Name(Arc::from(FONT_BOLD)),
-                    vec![FONT_BOLD.to_string(), FONT_UI.to_string()],
-                );
-            }
         }
     }
     // Geometric symbols and arrows are not in the text face. Load the system
@@ -199,15 +193,14 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool, high_contrast: bool, reduce_
                 family.push("gedon-symbol".to_string());
             }
         }
-        if let Some(family) = fonts
-            .families
-            .get_mut(&FontFamily::Name(Arc::from(FONT_BOLD)))
-        {
-            family.push("gedon-symbol".to_string());
-        }
     }
     // Keep the default family as the last resort for glyphs that the system UI
     // font does not contain.
+    let mut bold_fonts = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    if fonts.font_data.contains_key(FONT_BOLD) {
+        bold_fonts.insert(0, FONT_BOLD.to_string());
+    }
+    fonts.families.insert(FontFamily::Name(Arc::from(FONT_BOLD)), bold_fonts);
     ctx.set_fonts(fonts);
 
     let mut style = (*ctx.style()).clone();

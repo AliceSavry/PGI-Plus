@@ -11,6 +11,7 @@ const MAX_EXPANDED: u64 = 256 * 1024 * 1024;
 
 thread_local! {
     static RUNNER: eframe::WebRunner = eframe::WebRunner::new();
+    static CONTEXT: RefCell<Option<eframe::egui::Context>> = const { RefCell::new(None) };
     static PICKER: RefCell<Option<PickerPurpose>> = const { RefCell::new(None) };
 }
 
@@ -28,6 +29,7 @@ extern "C" {
 pub async fn start(canvas: web_sys::HtmlCanvasElement, entries: Array) -> Result<(), JsValue> {
     fs::load_at(entries, Path::new(ROOT))?;
     RUNNER.with(Clone::clone).start(canvas, eframe::WebOptions::default(), Box::new(|cc| {
+        CONTEXT.with_borrow_mut(|ctx| *ctx = Some(cc.egui_ctx.clone()));
         Ok(Box::new(App::new(cc, None, Screen::Home, None)))
     })).await
 }
@@ -69,9 +71,11 @@ pub fn import_document(name: &str, data: Vec<u8>) -> Result<(), JsValue> {
     RUNNER.with(|runner| {
         let mut app = runner.app_mut::<App>().ok_or("Le bureau GED&ON est encore en cours d’ouverture.")?;
         app.apply_picked_file(&purpose, path);
-        app.toast("Document sélectionné", "Vérifiez le classement avant de publier la pièce.", true);
         Ok::<(), &str>(())
     })?;
+    CONTEXT.with_borrow(|ctx| {
+        if let Some(ctx) = ctx { ctx.request_repaint(); }
+    });
     persist();
     Ok(())
 }

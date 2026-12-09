@@ -187,7 +187,7 @@ mod web {
         Ok(())
     }
 
-    pub fn read_dir(path: impl AsRef<Path>) -> io::Result<impl Iterator<Item = io::Result<Entry>>> {
+    pub fn read_dir(path: impl AsRef<Path>) -> io::Result<std::vec::IntoIter<io::Result<Entry>>> {
         let path = normalize(path.as_ref());
         if !path.file_is_dir() { return Err(missing()); }
         let entries = FILES.with_borrow(|files| files.iter()
