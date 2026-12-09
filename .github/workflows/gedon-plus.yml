@@ -2,18 +2,30 @@ name: Fabriquer GED&ON Plus pour Mac et Chromebook
 
 on:
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: Machine de compilation macOS
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15-intel
+      mac_only:
+        description: Compiler uniquement le disque Mac
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: gedon-plus-desktop
+  group: gedon-plus-desktop-${{ inputs.mac_runner }}
   cancel-in-progress: true
 
 jobs:
   macos:
     name: Mac Intel et Apple Silicon
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac_runner }}
     timeout-minutes: 30
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
@@ -37,6 +49,7 @@ jobs:
           if-no-files-found: error
 
   chromebook:
+    if: ${{ !inputs.mac_only }}
     name: Chromebook ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     strategy:
