@@ -85,7 +85,7 @@ pub fn download_bytes(name: &str, data: &[u8]) {
 }
 
 fn backup_name(path: &Path) -> bool {
-    path == Path::new(STATE) || path.starts_with("bibliotheque")
+    path == Path::new(STATE) || path != Path::new("bibliotheque") && path.starts_with("bibliotheque")
         && path.components().all(|segment| matches!(segment, Component::Normal(name) if name != ".staging"))
 }
 
@@ -122,7 +122,8 @@ pub fn parse_backup(bytes: Vec<u8>) -> Result<Array, JsValue> {
         let entry = zip.by_index(index).map_err(|error| error.to_string())?;
         let name = entry.name().to_owned();
         let path = Path::new(&name);
-        if name.contains(['\\', ':']) || !path.components().all(|c| matches!(c, Component::Normal(_)))
+        if name.contains(['\\', ':']) || name.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || !path.components().all(|c| matches!(c, Component::Normal(_)))
             || !backup_name(path) || !entry.is_file() || !files.insert(path.to_owned()) {
             return Err("La copie contient un fichier inattendu.".into());
         }
@@ -144,5 +145,8 @@ pub fn parse_backup(bytes: Vec<u8>) -> Result<Array, JsValue> {
         output.push(&row);
     }
     if !state { return Err("Aucun dossier GED&ON dans cette copie.".into()); }
+    if files.iter().any(|path| path.ancestors().skip(1).any(|parent| files.contains(parent))) {
+        return Err("La copie utilise le même nom pour un fichier et un dossier.".into());
+    }
     Ok(output)
 }

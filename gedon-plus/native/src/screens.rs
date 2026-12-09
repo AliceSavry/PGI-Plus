@@ -2691,6 +2691,13 @@ impl App {
         });
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn settings_storage(&mut self, ui: &mut egui::Ui) {
+        ui.label(bold("Bibliothèque sur cet appareil", 13.0, self.palette.text));
+        ui.label(ui_text("Cette édition conserve la bibliothèque dans le navigateur ou l’application Android.", 11.5, self.palette.muted));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn settings_storage(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
         ui.label(bold("Racine de la bibliothèque", 13.0, p.text));
@@ -3000,6 +3007,13 @@ impl App {
             });
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn settings_backup(&mut self, ui: &mut egui::Ui) {
+        ui.label(bold("Sauvegarde et restauration", 13.0, self.palette.text));
+        ui.label(ui_text("Utilisez Enregistrer une copie et Ouvrir une sauvegarde dans la barre supérieure pour gérer les copies ZIP de la bibliothèque.", 11.5, self.palette.muted));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn settings_backup(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
         ui.horizontal(|ui| {
