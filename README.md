@@ -4,6 +4,7 @@
 - [Projet Plus](https://alicesavry.github.io/PGI-Plus/#projet-plus) pour planifier les projets et suivre les tâches.
 - [Risk Plus](https://alicesavry.github.io/PGI-Plus/#risk-plus) pour diagnostiquer la qualité, suivre les risques et préparer le DUERP.
 - [Compta Plus](https://alicesavry.github.io/PGI-Plus/#compta-plus) pour la comptabilité générale et analytique.
+- [GED&ON Plus](https://alicesavry.github.io/PGI-Plus/#gedon-plus) pour classer les documents et gérer leurs versions.
 
 ## Installation
 
@@ -13,11 +14,11 @@ La page présente les installateurs Windows, Mac, Chromebook et Android, ainsi q
 
 ## Recevoir les nouvelles versions
 
-Projet Plus, Risk Plus et Compta Plus affichent une alerte automatique une seule fois par nouvelle version et proposent **Vérifier la mise à jour**. La page de téléchargement indique la version, la date et l’heure de publication de chaque logiciel.
+Projet Plus, Risk Plus, Compta Plus et GED&ON Plus affichent une alerte automatique une seule fois par nouvelle version et proposent **Vérifier la mise à jour**. La page de téléchargement indique la version, la date et l’heure de publication de chaque logiciel.
 
 ## Publication
 
-Les workflows Projet Plus, Risk Plus et Compta Plus construisent leurs installateurs Mac et Chromebook. Les installateurs sont distribués avec les sommes SHA-256 dans les [publications GitHub](https://github.com/AliceSavry/PGI-Plus/releases). GitHub Pages publie [la page d’accueil](index.html) depuis la racine de `main`.
+Les workflows Projet Plus, Risk Plus, Compta Plus et GED&ON Plus construisent leurs installateurs Mac et Chromebook. Les installateurs sont distribués avec les sommes SHA-256 dans les [publications GitHub](https://github.com/AliceSavry/PGI-Plus/releases). GitHub Pages publie [la page d’accueil](index.html) depuis la racine de `main`.
 
 ## Code source
 
