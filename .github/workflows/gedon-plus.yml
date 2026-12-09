@@ -1,0 +1,68 @@
+name: Fabriquer GED&ON Plus pour Mac et Chromebook
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gedon-plus-desktop
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: Mac Intel et Apple Silicon
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.0 --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo +1.100.0 test --locked --manifest-path gedon-plus/native/Cargo.toml --bin gedon-plus
+      - run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo +1.100.0 build --locked --release --bin gedon-plus --target "$target" --manifest-path gedon-plus/native/Cargo.toml
+          done
+          bash gedon-plus/plateformes/package_macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gedon-plus-macos
+          path: publication/GedonPlus-macOS.dmg
+          if-no-files-found: error
+
+  chromebook:
+    name: Chromebook ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev xvfb xauth
+          rustup toolchain install 1.100.0 --profile minimal
+      - run: cargo +1.100.0 test --locked --manifest-path gedon-plus/native/Cargo.toml --bin gedon-plus
+      - run: |
+          set -euo pipefail
+          cargo +1.100.0 build --locked --release --manifest-path gedon-plus/native/Cargo.toml --bin gedon-plus
+          timeout 40s xvfb-run -a target/release/gedon-plus --screenshot "$RUNNER_TEMP/gedon-plus.png" --screen library
+          test -s "$RUNNER_TEMP/gedon-plus.png"
+          bash gedon-plus/plateformes/package_linux.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gedon-plus-chromebook-${{ matrix.arch }}
+          path: publication/*.deb
+          if-no-files-found: error
