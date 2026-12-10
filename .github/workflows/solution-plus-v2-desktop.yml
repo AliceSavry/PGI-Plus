@@ -1,0 +1,78 @@
+name: Solution Plus V2 · Installateurs bureau
+on:
+  workflow_dispatch:
+  push:
+    branches: [solution-plus-v2]
+    paths:
+      - ".github/workflows/solution-plus-v2-desktop.yml"
+      - "packaging/solution-plus-v2/**"
+      - "solution_plus.py"
+      - "epure/**"
+      - "application/**"
+      - "scripts/installer-ressources.py"
+concurrency:
+  group: solution-plus-v2-desktop
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Vérifier et intégrer les ressources officielles
+        run: python3 scripts/installer-ressources.py
+      - name: Compiler et vérifier les paquets
+        run: |
+          python3 packaging/solution-plus-v2/construire-installateurs.py --source . --sortie "$RUNNER_TEMP/Installateurs"
+          cd "$RUNNER_TEMP/Installateurs"
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solution-plus-v2-desktop
+          path: |
+            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-macOS.dmg
+            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Linux-Chromebook.tar.gz
+            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Windows-WSL2.zip
+            ${{ runner.temp }}/Installateurs/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/solution-plus-v2'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: solution-plus-v2-desktop
+          path: dist
+      - uses: actions/checkout@v4
+        with:
+          path: sources
+      - name: Publier les installateurs et leurs empreintes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="solution-plus-v2.0.0"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "La version $tag existe déjà. Aucun fichier ne sera remplacé automatiquement."
+            exit 0
+          fi
+          cd dist
+          sha256sum -c SHA256SUMS
+          cp ../sources/installateurs/Android/Solution-Plus-V2-Android.apk .
+          (cd ../sources && git archive --prefix=Solution-Plus-V2/ --format=zip HEAD -- solution_plus.py application epure compta-plus/web risk-plus/web risk-plus/desktop projet-plus/tablette gedon-plus/web scripts lecteur-web packaging/solution-plus-v2 SOLUTION-PLUS.md) > Solution-Plus-V2-Lecteur-web.zip
+          sha256sum Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip >> SHA256SUMS
+          gh release create "$tag" \
+            Solution-Plus-V2-macOS.dmg Solution-Plus-V2-Linux-Chromebook.tar.gz \
+            Solution-Plus-V2-Windows-WSL2.zip Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip SHA256SUMS \
+            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.0 · Bureau" \
+            --notes "macOS : Python 3.10+ et application non notariée. Linux/Chromebook : Python 3.10+ (Chromebook : environnement Linux). Windows : WSL2 avec Ubuntu et Python 3.10+, pas d’EXE natif. Aucun dossier utilisateur ni aucune donnée de travail n’est inclus."
