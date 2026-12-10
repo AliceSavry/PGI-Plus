@@ -15,6 +15,7 @@ Les sources des applications autonomes avant la V2 sont conservées sous [Ancien
 
 ### Installateurs
 
+- Le paquet macOS ouvre sa propre fenêtre et ne requiert pas Safari ou Chrome. Les autres paquets de bureau utilisent leur navigateur local.
 - [Fichiers macOS, Linux/Chromebook et Windows](https://github.com/AliceSavry/PGI-Plus/releases/tag/solution-plus-v2.0.0). Windows utilise WSL2 et Ubuntu ; ce n’est pas un EXE natif. Chromebook utilise l’environnement Linux.
 - [Client Android](installateurs/Android/Solution-Plus-V2-Android.apk) : Android 8 ou plus et serveur Solution Plus joignable en HTTPS. Pas de mode hors ligne sur Android.
 - [Lecteur web](lecteur-web/README.md) : le dossier de données est choisi au lancement et reste local.

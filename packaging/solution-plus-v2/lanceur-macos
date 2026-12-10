@@ -8,5 +8,9 @@ for python in "$(command -v python3 || true)" /opt/homebrew/bin/python3 /usr/loc
     exec "$python" "$base/lancement.py" "$@"
   fi
 done
+if [[ -n "${SOLUTION_PLUS_NATIVE:-}" ]]; then
+  printf 'Python 3.10+ indisponible.\n' >&2
+  exit 1
+fi
 /usr/bin/osascript -e 'display alert "Python 3.10 ou plus récent est nécessaire" message "Installez Python depuis python.org puis rouvrez Solution Plus V2."' >/dev/null 2>&1 || true
 exit 1

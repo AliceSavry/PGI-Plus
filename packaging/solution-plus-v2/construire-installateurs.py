@@ -41,17 +41,24 @@ def build_dmg(payload, out):
     ex=contents/"MacOS"
     ex.mkdir(parents=True)
     shutil.copytree(payload,resources/"application-v2")
-    shutil.copy2(HERE/"lanceur-macos",ex/"solution-plus-v2")
-    (ex/"solution-plus-v2").chmod(0o755)
+    internal=resources/"lancer-serveur"
+    shutil.copy2(HERE/"lanceur-macos",internal)
+    internal.chmod(0o755)
+    windows=[]
+    for arch in ("arm64","x86_64"):
+        x=out/f"desktop-{arch}"
+        run("xcrun","swiftc","-swift-version","5","-O","-runtime-compatibility-version","none","-target",f"{arch}-apple-macos12.0",HERE/"SolutionPlusDesktop.swift","-o",x)
+        windows.append(x)
+    run("xcrun","lipo","-create",*windows,"-output",ex/"solution-plus-v2")
     info={
         "CFBundleName":APP,"CFBundleDisplayName":APP,"CFBundleIdentifier":"net.solutionplus.v2",
         "CFBundleVersion":VERSION,"CFBundleShortVersionString":VERSION,"CFBundleExecutable":"solution-plus-v2",
-        "CFBundlePackageType":"APPL","LSMinimumSystemVersion":"12.0","LSUIElement":True
+        "CFBundlePackageType":"APPL","LSMinimumSystemVersion":"12.0"
     }
     (contents/"Info.plist").write_bytes(plistlib.dumps(info))
     (staging/"Applications").symlink_to("/Applications",target_is_directory=True)
     (staging/"Lisez-moi.txt").write_text(
-        "Glissez Solution Plus V2 vers Applications. Python 3.10+ doit être installé.\n"
+        "Glissez Solution Plus V2 vers Applications. L’application s’ouvre dans sa propre fenêtre. Python 3.10+ doit être installé.\n"
         "Les données sont dans ~/Library/Application Support/Solution Plus V2.\n"
         "L’application et ce dossier sont distincts du bac à sable et des versions antérieures.\n"
         "Application signée localement, non notariée. Si macOS refuse l'ouverture, contacter l’éditeur.\n",

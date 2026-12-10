@@ -17,6 +17,8 @@ def app_home():
     return Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local/share"))/"solution-plus-v2"
 
 def open_local(url):
+    if os.environ.get("SOLUTION_PLUS_NATIVE"):
+        print(f"SOLUTION_PLUS_READY {url}",flush=True)
     if not os.environ.get("SOLUTION_PLUS_NO_OPEN"):
         webbrowser.open(url)
 
