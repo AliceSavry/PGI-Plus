@@ -14,6 +14,7 @@ import gedon_coffre
 import gedon_mail
 import gedon_reception
 import imputation_gedon
+from import_csv_compta import cle as cle_csv, ref_dans_exercice
 from acquisitions_compta import Acquisitions
 from comptabilite import propositions
 from banque import ImportBancaire
@@ -155,16 +156,28 @@ class ComptaTravail:
             current["comptes_a_revoir"] = len(adjustments)-current["comptes_ajustes"]
         return current
 
+    def refs_importees_csv(self, book):
+        debut=self.service.dossier.settings["exercise_start"]
+        fin=self.service.dossier.settings["exercise_end"]
+        refs={cle_csv(e) for e in self.drafts.values() if e.get("import_csv") and ref_dans_exercice(e,debut,fin)}
+        if book:
+            refs.update(cle_csv(dict(journal=r[2],reference=r[9])) for r in book.rows("ecritures")
+                        if len(r)>11 and r[10]=="validee" and r[11]=="import_csv" and debut<=r[6]<=fin)
+        return refs
+
     def _import_gestion(self, sources, deja, journalises, book, version):
         d = self.service.dossier
         start,end = d.settings["exercise_start"],d.settings["exercise_end"]
         comptes = book.table("comptes") if book else {}
         pretes, bloquees = [], []
+        csv=self.refs_importees_csv(book)
         for source,item in sources.items():
             if source in deja or source in journalises or not start<=item["date"]<=end:
                 continue
             row = {k:item[k] for k in ("source","date","journal","reference","type")}
             cause = item["blocage"]
+            if cle_csv(item) in csv:
+                cause = "Cette référence a déjà été importée depuis un CSV dans Compta."
             corrigeable = False
             if not cause and book:
                 try:
@@ -268,6 +281,7 @@ class ComptaTravail:
                 except ValueError as exc:
                     sequence.append({"exercice":exo,"erreur":str(exc)})
         native_sources = self.sources_livre(native)
+        csv=self.refs_importees_csv(book)
         utilisateurs,valideur=profils_utilisateurs(d.settings)
         return {"revision":self.revision,"ecritures":[self.acquisitions().afficher(self.actualiser_brouillon(draft,sources))
                 if draft.get("immobilisations") else self.actualiser_brouillon(draft,sources) for draft in self.drafts.values()],
@@ -278,7 +292,7 @@ class ComptaTravail:
                 "tiers":sorted(parties.items()),
                 "import_gestion":self._import_gestion(sources,imported,native_sources,book,version),
                 "propositions":[{k:p[k] for k in ("source","date","journal","reference")} for p in sources.values()
-                                if not p["blocage"] and start<=p["date"]<=end
+                                if not p["blocage"] and start<=p["date"]<=end and cle_csv(p) not in csv
                                 and p["source"] not in imported and p["source"] not in native_sources]}
 
     def comptes_source(self, source):
@@ -352,6 +366,9 @@ class ComptaTravail:
                 raise ValueError("Le journal d’une balance d’ouverture ne peut pas être remplacé.")
             label = texte(payload,"libelle")
             day = dt.date.fromisoformat(texte(payload,"date")).isoformat()
+            reference=texte(payload,"reference",required=False)
+            if current.get("import_csv") and (journal,day,reference)!=(current["journal"],current["date"],current["reference"]):
+                raise ValueError("Le journal, la date et la référence d’une écriture CSV sont conservés. Retirez le brouillon pour reprendre le fichier corrigé.")
             period = self.service.bilan()
             if not period["debut"] <= day <= period["fin"]:
                 raise ValueError("La date doit appartenir à l’exercice affiché.")
@@ -394,7 +411,7 @@ class ComptaTravail:
             if sum(l["debit"]-l["credit"] for l in lines):
                 raise ValueError("Le total du débit doit être égal au total du crédit.")
             self.drafts[key] = {**current,"id":key,"journal":journal,"date":day,"libelle":label,
-                                "reference":texte(payload,"reference",required=False),"lignes":lines}
+                                "reference":reference,"lignes":lines}
             gedon=payload.get("gedon_import")
             if gedon:
                 piece=gedon_coffre.chercher(self.store,self.key,gedon)
@@ -511,6 +528,11 @@ class ComptaTravail:
                 raise ValueError(item["blocage"] if item else "La pièce source est indisponible dans Gestion Plus.")
             if self.marquer_propositions([item])[0]["statut_compta"] in ("validee","copie"):
                 raise ValueError("Cette pièce est déjà enregistrée dans un journal comptable.")
+            _, book_state=self.store.lire(self.key,"compta")
+            files=dict((book_state or {}).get("dossiers",[]))
+            book=ouvrir_livre(files,"epure-"+self.key) if f"/compta/dossiers/epure-{self.key}/dossier.db" in files else None
+            if cle_csv(item) in self.refs_importees_csv(book):
+                raise ValueError("Cette référence a déjà été importée depuis un CSV dans Compta.")
             accounts = None
             if name=="modifier-comptes":
                 if payload.get("version_gestion")!=version_gestion(item):
@@ -639,6 +661,7 @@ class ComptaTravail:
         book=ouvrir_livre(files,"epure-"+self.key)
         posted = self.sources_livre(journaux_existants(state or {}))
         sources = self.propositions_gestion() if any(self.drafts[key].get("source") for key in ids) else {}
+        refs_csv=self.refs_importees_csv(book) if sources else set()
         reconciliation = ImportBancaire(self.store,self.key,self.service) if any(self.drafts[key].get("banque_ligne") for key in ids) else None
         numbers = []
         receptions=set()
@@ -657,7 +680,9 @@ class ComptaTravail:
                     if (reviewed is not None and reviewed!=draft["version_gestion"]
                             or reviewed is None and original["lignes"]!=draft["lignes"]):
                         raise ValueError("Les comptes de Gestion ont changé. Actualisez et contrôlez l’écriture.")
-                reference = draft["reference"] if source else texte(row,"reference")
+                if source and cle_csv(draft) in refs_csv:
+                    raise ValueError("Cette référence a déjà été importée depuis un CSV dans Compta.")
+                reference = draft["reference"] if source or draft.get("import_csv") else texte(row,"reference")
                 date_piece = dt.date.fromisoformat(texte(row,"date_piece")).isoformat()
                 operation = reconciliation.verifier_validation(draft,book) if draft.get("banque_ligne") else None
                 piece_recue=draft.get("reception_gedon")

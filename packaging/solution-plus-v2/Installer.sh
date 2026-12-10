@@ -10,7 +10,7 @@ python3 -c 'import sys; sys.exit(sys.version_info<(3,10))' || { echo 'Python 3.1
 share=${XDG_DATA_HOME:-"$HOME/.local/share"}
 bin="$HOME/.local/bin"
 parent="$share/solution-plus-installs"
-target="$parent/solution-plus-v2.0.0"
+target="$parent/solution-plus-v2.0.1"
 mkdir -p "$parent" "$bin" "$share/applications"
 if [ ! -e "$target" ]; then
   temp=$(mktemp -d "$parent/.installation.XXXXXX")

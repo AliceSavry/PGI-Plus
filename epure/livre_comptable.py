@@ -355,7 +355,7 @@ class Livre:
             raise ValueError("La date de validation est antérieure à la dernière validation.")
         source = draft.get("source","")
         reverse = draft.get("extourne","")
-        origin = "extourne" if reverse else "gestion_plus" if source else "saisie"
+        origin = "extourne" if reverse else "gestion_plus" if source else "import_csv" if draft.get("import_csv") else "saisie"
         doc_type = {"VE":"facture","AC":"achat","BQ":"reglement"}.get(journal,"autre") if source else "autre"
         label = draft["libelle"]
         content = f"{doc_id}|{number}|{journal}|{day}|{day}|{label}|{reference}"

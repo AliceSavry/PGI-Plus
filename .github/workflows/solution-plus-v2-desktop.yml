@@ -61,7 +61,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="solution-plus-v2.0.0"
+          tag="solution-plus-v2.0.1"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "La version $tag existe déjà. Aucun fichier ne sera remplacé automatiquement."
             exit 0
@@ -74,5 +74,5 @@ jobs:
           gh release create "$tag" \
             Solution-Plus-V2-macOS.dmg Solution-Plus-V2-Linux-Chromebook.tar.gz \
             Solution-Plus-V2-Windows-WSL2.zip Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip SHA256SUMS \
-            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.0 · Bureau" \
-            --notes "macOS : Python 3.10+ et application non notariée. Linux/Chromebook : Python 3.10+ (Chromebook : environnement Linux). Windows : WSL2 avec Ubuntu et Python 3.10+, pas d’EXE natif. Aucun dossier utilisateur ni aucune donnée de travail n’est inclus."
+            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.1 · Bureau" \
+            --notes "macOS : Python 3.10+ et application non notariée. Linux/Chromebook : Python 3.10+ (Chromebook : environnement Linux). Windows : WSL2 avec Ubuntu et Python 3.10+, pas d’EXE natif. Nouvelle icône macOS et correctifs issus de la recette d’un dossier de démonstration. Aucun dossier utilisateur ni aucune donnée de travail n’est inclus."

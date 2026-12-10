@@ -32,6 +32,18 @@ export function planification({esc,date,euro,action,link,table,title,metrics,ico
     ${empty?`<option value="">${esc(empty)}</option>`:""}${opts.map(([id,text])=>`<option value="${esc(id)}" ${String(id)===String(value)?"selected":""}>${esc(text)}</option>`).join("")}</select></label>`;
   const check=(name,label,on)=>`<label class="check"><input type="checkbox" name="${name}" ${on?"checked":""}>${label}</label>`;
   const textarea=(name,label,value)=>`<label class="plan-field">${label}<textarea name="${name}" rows="3">${esc(value||"")}</textarea></label>`;
+  const derogation=()=>check("force","Maintenir la réservation malgré un conflit",false)+
+    input("motif_conflit","Motif de la dérogation","text","",'maxlength="500" minlength="8"');
+  function bindDerogation() {
+    const {force,motif_conflit:motif}=document.querySelector("#action-form").elements;
+    const sync=()=>{
+      motif.closest("label").hidden=!force.checked;
+      motif.disabled=!force.checked;
+      motif.required=force.checked;
+    };
+    force.addEventListener("change",sync);
+    sync();
+  }
   const chosen=()=>[...selected];
   const bounds=()=>({
     day:[anchor,anchor],week:[monday(anchor),shift(monday(anchor),6)],
@@ -258,7 +270,7 @@ export function planification({esc,date,euro,action,link,table,title,metrics,ico
       <details class="plan-form-section"><summary>Rappel d’agenda</summary>${check("alarm_enabled","Activer le rappel",row.alarm_enabled)}
       <div class="plan-form-grid">${input("alarm_value","Valeur","number",row.alarm_value??15,'min="0" max="32767" step="1"')}
       ${select("alarm_type","Unité",data.alarms,row.alarm_type??1)}</div></details>
-      ${check("force","Enregistrer même en cas de conflit signalé",false)}`,
+      ${derogation()}`,
       async fields=>{
         const dates=[];
         let reservations;
@@ -281,6 +293,7 @@ export function planification({esc,date,euro,action,link,table,title,metrics,ico
         if(!location.hash.endsWith("/agenda")) location.hash="planif/agenda";
         else await refresh(result.message);
       },series?"Réserver":"Enregistrer");
+    bindDerogation();
     if(series) {
       const section=document.querySelector("#planif-custom-series"), rows=document.querySelector("#planif-custom-rows");
       section.ontoggle=()=>{
@@ -426,11 +439,12 @@ export function planification({esc,date,euro,action,link,table,title,metrics,ico
         select("client_id","Client",data.clients,"","Conserver")+
         select("item_id","Produit ou service",data.articles,"","Conserver")+
         select("colleague","Intervenant principal",data.people,"","Conserver")+
-        check("force","Enregistrer même en cas de conflit signalé",false),async fields=>{
-          const {force,...changes}=fields;
-          const result=await api("modifier",{operation:"bulk",ids:chosen(),changes:Object.fromEntries(Object.entries(changes).filter(([,v])=>v)),force:!!force});
+        derogation(),async fields=>{
+          const {force,motif_conflit,...changes}=fields;
+          const result=await api("modifier",{operation:"bulk",ids:chosen(),changes:Object.fromEntries(Object.entries(changes).filter(([,v])=>v)),force:!!force,motif_conflit});
           await refresh(result.message);
         });
+      bindDerogation();
       break;
     case "planif-done":
       { const r=await api("modifier",{operation:"bulk",ids:[key],changes:{status:"Réalisé"}});

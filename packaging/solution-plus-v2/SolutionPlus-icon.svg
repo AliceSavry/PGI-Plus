@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Solution Plus · Icône de l’application</title>
+  <defs>
+    <clipPath id="tile"><rect x="96" y="96" width="832" height="832" rx="194"/></clipPath>
+  </defs>
+  <rect x="101" y="114" width="822" height="829" rx="194" fill="#162e27" opacity=".26"/>
+  <rect x="96" y="96" width="832" height="832" rx="194" fill="#27483d"/>
+  <g clip-path="url(#tile)" stroke="#d4eadb" fill="none">
+    <circle cx="847" cy="210" r="249" fill="#355b4e" stroke="none"/>
+    <circle cx="847" cy="210" r="290" stroke-width="1.5" opacity=".14"/>
+    <circle cx="847" cy="210" r="345" stroke-width="52" opacity=".055"/>
+    <circle cx="847" cy="210" r="407" stroke-width="1.5" opacity=".12"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="191" stroke="#dfefe4" stroke-opacity=".42" stroke-width="3" fill="none"/>
+  <path d="M302 102h420c104 0 194 82 199 183" fill="none" stroke="#eff9ef" stroke-opacity=".32" stroke-width="4" stroke-linecap="round"/>
+  <g transform="translate(192 192) scale(10)">
+    <g fill="#142d24" opacity=".52" transform="translate(0 1)">
+      <rect x="8" y="9" width="48" height="13" rx="4"/>
+      <rect x="8" y="27" width="23" height="29" rx="4"/>
+      <rect x="36" y="27" width="20" height="19" rx="4"/>
+    </g>
+    <g fill="#e1f3e5">
+      <rect fill="#effaf2" x="8" y="9" width="48" height="13" rx="4"/>
+      <rect x="8" y="27" width="23" height="29" rx="4"/>
+      <rect x="36" y="27" width="20" height="19" rx="4"/>
+    </g>
+  </g>
+</svg>

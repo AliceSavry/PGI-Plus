@@ -6,6 +6,7 @@ import io
 import json
 import math
 import tempfile
+import unicodedata
 from uuid import uuid4
 from pathlib import Path
 
@@ -288,6 +289,26 @@ class Gestion:
         d.log("Condition de règlement enregistrée",name)
         return {"message":"Condition de règlement enregistrée."}
 
+    def homonymes_creation(self, payload):
+        """Proposer la fiche existante sans écrire ni interdire les vrais homonymes."""
+        if payload.get("partner_id") or payload.get("kind") not in ("customer","supplier"):
+            return []
+        code=str(payload.get("id","")).strip().upper()
+        if not code or self.dossier.partner(code):
+            # La création avec code déjà pris reste interdite dans modifier().
+            return []
+        def normalise_nom(value):
+            text=unicodedata.normalize("NFKD",str(value or "").casefold())
+            return " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
+        nom=normalise_nom(payload.get("name"))
+        if not nom:
+            return []
+        semblables=[{"id":p["id"],"name":p["name"]} for p in self.dossier.partners
+                    if p.get("kind")==payload["kind"] and normalise_nom(p.get("name"))==nom]
+        if payload.get("confirmer_homonymes")==[p["id"] for p in semblables]:
+            return []
+        return semblables
+
     def modifier(self, view, payload):
         d = self.dossier
         key = payload.get("id")
@@ -369,6 +390,12 @@ class Gestion:
             if payload.get("partner_id") and not current: raise FileNotFoundError("Tiers introuvable.")
             kind=payload.get("kind")
             if kind not in ("customer","supplier"): raise ValueError("Type de tiers inconnu.")
+            if not current:
+                code=str(payload.get("id","")).strip().upper()
+                collision=d.partner(code)
+                if collision:
+                    raise ValueError(f"Le code {code} est déjà utilisé par « {collision['name']} ». "
+                                     "Ouvrez cette fiche pour la modifier ou choisissez un autre code.")
             family=d.partner_family(payload.get("family_id")) if payload.get("family_id") else None
             if payload.get("family_id") and (not family or family.get("kind")!=kind):
                 raise ValueError("Cette famille ne correspond pas au type de tiers.")

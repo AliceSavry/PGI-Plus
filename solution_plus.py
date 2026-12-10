@@ -37,6 +37,7 @@ from risques import analyser, exporter_duerp
 import gedon_mail
 import gedon_mail_config
 import gedon_reception
+import import_csv_compta
 from compta_travail import ComptaTravail
 from pieces_ventes_compta import FacturesVenteCompta, source_brouillard, source_journal
 from lettrage import Lettrage
@@ -573,6 +574,9 @@ class Handler(webapp.WebHandler):
                     return self._json(200,tiers_interne.lire(self.server.store,key,params))
                 if operation=="reperes-comptes":
                     return self._json(200,compta.references_plan())
+                if operation=="modele-import.csv":
+                    return self._send(200,import_csv_compta.modele(),"text/csv; charset=utf-8",
+                                      {"Content-Disposition":'attachment; filename="Modele-import-brouillard.csv"'})
                 if operation=="export.csv":
                     return self._send(200,compta.export_drafts(),"text/csv; charset=utf-8",
                                       {"Content-Disposition":'attachment; filename="Brouillard-Solution-Plus.csv"'})
@@ -624,6 +628,9 @@ class Handler(webapp.WebHandler):
                     return self._json(200,compta.revision_comptable())
                 return self._json(200,compta.lire_etat(operation,params))
             if method == "POST":
+                if operation in ("apercu-csv","importer-csv"):
+                    return self._json(200,import_csv_compta.operation(compta,operation,
+                        self._read_json(max_body=import_csv_compta.MAX_REQUETE)))
                 if operation in ("enregistrer-immobilisation","archiver-immobilisation","restaurer-immobilisation"):
                     action=operation.removesuffix("-immobilisation")
                     return self._json(200,Immobilisations(self.server.store,key,service).modifier(
@@ -676,6 +683,10 @@ class Handler(webapp.WebHandler):
                 payload = self._read_json(max_body=limit)
                 if operation == "apercu-clients":
                     return self._json(200, gestion.apercu_clients(payload))
+                if operation=="tiers":
+                    homonymes=gestion.homonymes_creation(payload)
+                    if homonymes:
+                        return self._json(200,{"homonymes":homonymes})
                 auxiliary = None
                 previous_account = None
                 if operation=="tiers" and payload.get("subsidiary"):

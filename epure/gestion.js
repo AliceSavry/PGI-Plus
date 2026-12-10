@@ -591,7 +591,17 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
         if(!existing&&fields.kind==="supplier") payload.is_prospect=false;
         if(!fields.family_id&&p.family_id) payload.family="";
         payload.epure_inherited=inheritance(fields,refs.family_fields.tiers);
-        await api("tiers",payload);
+        let result=await api("tiers",payload);
+        if(result.homonymes) {
+          const libelles=result.homonymes.slice(0,5).map(x=>x.id+" · "+x.name).join("\n");
+          const autres=result.homonymes.length>5?"\n…":"";
+          if(!window.confirm("Une fiche du même type porte déjà ce nom :\n"+libelles+autres+
+            "\n\nCréer une fiche distincte ?")) {
+            throw Error("Fiche non créée. Modifiez le nom ou ouvrez la fiche existante.");
+          }
+          result=await api("tiers",{...payload,confirmer_homonymes:result.homonymes.map(x=>x.id)});
+          if(result.homonymes) throw Error("La liste des fiches a changé. Vérifiez le nom et réessayez.");
+        }
         await refresh(existing?"Fiche mise à jour.":"Fiche créée.");
       });
     if(!kind) formElement().elements.kind.onchange=()=>{
@@ -1055,10 +1065,21 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
     case "gp-valider": {
       const p=data.piece,d=p.document;
       const full=value=>value?value.split("-").reverse().join("/"):"—";
+      const exercice=espace?.analytique;
+      const hors=exercice?.debut&&exercice?.fin&&d.date&&
+        (d.date<exercice.debut||d.date>exercice.fin);
+      const avant=p.due_date&&d.date&&p.due_date<d.date;
+      const controle=hors||avant
+        ? `<div class="gestion-group" role="alert"><strong>Vérifiez les dates avant de valider</strong>
+           ${hors?`<p>La date de la pièce est hors de l’exercice courant (${esc(full(exercice.debut))} au ${esc(full(exercice.fin))}). Vérifiez l’exercice auquel elle doit être rattachée en comptabilité.</p>`:""}
+           ${avant?"<p>L’échéance précède la date de la pièce.</p>":""}</div>
+           <label class="check"><input type="checkbox" name="dates_verifiees" required> J’ai vérifié ces dates et je confirme la validation de cette pièce.</label>`
+        : "<p>Vérifiez les dates avant d’attribuer un numéro définitif.</p>";
       return form("Valider la pièce",metrics([["Type",d.type_label||"Pièce commerciale"],
         ["Client ou fournisseur",d.partner_name||"—"],["Référence",d.number||"Brouillon"],
         ["Date de la pièce",full(d.date)],["Échéance",full(p.due_date)],["Total TTC",amount(d.total_ttc)]])+
-        "<p>Vérifiez les dates avant d’attribuer un numéro définitif.</p>",async()=>{
+        controle,async fields=>{
+          if((hors||avant)&&!valOf(fields,"dates_verifiees")) throw Error("Confirmez que vous avez vérifié ces dates.");
           await gestion("documents/"+target(key)+"/validate",{}); await refresh("Pièce validée.");
         },"Confirmer la validation");
     }

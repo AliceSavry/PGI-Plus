@@ -4,7 +4,7 @@ import argparse, hashlib, os, plistlib, shutil, subprocess, sys, tarfile, zipfil
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parent
-VERSION="2.0.0"
+VERSION="2.0.1"
 APP="Solution Plus V2"
 TREE=("application","epure","compta-plus/web","risk-plus/web","projet-plus/tablette","gedon-plus/web")
 PATHS=["solution_plus.py","SOLUTION-PLUS.md"]
@@ -41,6 +41,7 @@ def build_dmg(payload, out):
     ex=contents/"MacOS"
     ex.mkdir(parents=True)
     shutil.copytree(payload,resources/"application-v2")
+    shutil.copy2(HERE/"SolutionPlus.icns",resources/"SolutionPlus.icns")
     internal=resources/"lancer-serveur"
     shutil.copy2(HERE/"lanceur-macos",internal)
     internal.chmod(0o755)
@@ -53,7 +54,8 @@ def build_dmg(payload, out):
     info={
         "CFBundleName":APP,"CFBundleDisplayName":APP,"CFBundleIdentifier":"net.solutionplus.v2",
         "CFBundleVersion":VERSION,"CFBundleShortVersionString":VERSION,"CFBundleExecutable":"solution-plus-v2",
-        "CFBundlePackageType":"APPL","LSMinimumSystemVersion":"12.0"
+        "CFBundlePackageType":"APPL","LSMinimumSystemVersion":"12.0",
+        "CFBundleIconFile":"SolutionPlus.icns"
     }
     (contents/"Info.plist").write_bytes(plistlib.dumps(info))
     (staging/"Applications").symlink_to("/Applications",target_is_directory=True)

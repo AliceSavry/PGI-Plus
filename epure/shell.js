@@ -436,7 +436,8 @@ function show() {
   nav();
   const extensions={projet:()=>projetExtra.render(donnees,espace),risk:()=>riskExtra.render(view,donnees),
     compta:()=>comptaExtra.render(view,donnees)};
-  const screen=!scope ? null : active==="gestion" ? commerce.render(view,donnees) :
+  // Les paramètres transverses n’ont pas le même modèle de données qu’un écran métier.
+  const screen=!scope || view==="parametres" ? null : active==="gestion" ? commerce.render(view,donnees) :
     extensions[active]?.() ?? metiers.render(active,view,donnees,espace,selected);
   if (!scope) content.innerHTML = home();
   else if (view==="parametres") content.innerHTML=parametres.render(donnees);

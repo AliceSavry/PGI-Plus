@@ -146,8 +146,18 @@ class Agenda:
             raise ValueError("Créneau introuvable. Actualisez l’agenda.")
         return native, previous
 
+    @staticmethod
+    def motif_derogation(payload):
+        if payload.get("force") is not True:
+            return ""
+        motif=texte(payload,"motif_conflit",required=False,maximum=500)
+        if len(motif)<8:
+            raise ValueError("Indiquez le motif de la dérogation au conflit (8 caractères minimum).")
+        return motif
+
     def save(self, payload):
         d = self.dossier
+        motif = self.motif_derogation(payload)
         key = texte(payload, "id")
         editing = bool(payload.get("revision"))
         if editing:
@@ -201,8 +211,11 @@ class Agenda:
             ok, msg, sid = d.save_planning_slot(values, native["id"] if native else None, force=payload.get("force") is True)
             if not ok:
                 raise ValueError(f"{day} · {msg}" if len(reservations)>1 else msg)
-            d.planning_slot(sid)["solution_title"] = title
-            saved.append(d.planning_slot(sid))
+            slot=d.planning_slot(sid)
+            slot["solution_title"] = title
+            if motif:
+                d.log("Dérogation planning",motif,sid)
+            saved.append(slot)
         if not native or legacy:
             first = saved[0]
             self.service.slots[key] = {"id":key,"type":"interne" if data.get("solution_internal") else "gestion",
@@ -213,6 +226,7 @@ class Agenda:
         d = self.dossier
         ids = self.ids(payload)
         operation = payload.get("operation")
+        motif = self.motif_derogation(payload) if operation=="bulk" else ""
         supplied = payload.get("changes") or {}
         if not isinstance(supplied,dict):
             raise ValueError("Vérifiez les modifications.")
@@ -235,7 +249,7 @@ class Agenda:
             elif operation == "bulk" and changes:
                 if not native:
                     row = self.legacy(legacy)
-                    self.save({**row, **changes, "items":[{"item_id":changes["item_id"]}] if changes.get("item_id") else [], "force":payload.get("force"),
+                    self.save({**row, **changes, "items":[{"item_id":changes["item_id"]}] if changes.get("item_id") else [], "force":payload.get("force"), "motif_conflit":motif,
                                "colleagues":[changes["colleague"]] if changes.get("colleague") else []})
                     continue
                 new = {**native, **changes}
@@ -253,6 +267,8 @@ class Agenda:
                 ok, msg, _ = d.save_planning_slot(new, native["id"], force=payload.get("force") is True)
                 if not ok:
                     raise ValueError(msg)
+                if motif:
+                    d.log("Dérogation planning",motif,native["id"])
             else:
                 raise ValueError("Choisissez une modification.")
         return {"message": f"{len(ids)} créneau(x) {'supprimé(s)' if operation=='delete' else 'mis à jour'}."}

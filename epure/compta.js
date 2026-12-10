@@ -69,7 +69,7 @@ export function extensionsCompta(ui) {
           ${batch?`<td><input type="checkbox" data-compta-selection value="${esc(e.id)}"
             aria-label="${esc("Sélectionner "+(e.reference||e.libelle))}" ${checked.has(e.id)?"checked":""}></td>`:""}
           ${cell(date(e.date))}${cell(e.journal)}<td>${action(esc(e.libelle),"cp-detail",e.id)}</td>${cell(e.reference)}
-          ${cell(e.extourne?"Contrepassation":e.source?"Gestion Plus":e.banque?"Banque · CSV":"Saisie manuelle")}</tr>`),"Aucune écriture au brouillard.").replace('<div class="scroll">', '<div class="scroll" tabindex="0" role="region" aria-label="Liste des écritures au brouillard">')}</div>
+          ${cell(e.extourne?"Contrepassation":e.source?"Gestion Plus":e.banque?"Banque · CSV":e.import_csv?"Import CSV":"Saisie manuelle")}</tr>`),"Aucune écriture au brouillard.").replace('<div class="scroll">', '<div class="scroll" tabindex="0" role="region" aria-label="Liste des écritures au brouillard">')}</div>
           <aside class="card details gestion-card" ${current?"":"hidden"}>${current?`<div class="card-head"><h2>${esc(current.libelle)}</h2>
           ${action("Fermer","cp-detail")}</div><div class="${reader?"cp-detail-piece-grid":"stack"}"><div>${table(["Compte / auxiliaire","Libellé","Débit","Crédit"],current.lignes.map(l=>{
             const aux=l.auxiliaire||l.tiers;
@@ -221,6 +221,7 @@ export function extensionsCompta(ui) {
         `<button type="button" class="button" data-action="cp-importer-gestion" ${count?"":"disabled"}>Importer les écritures de Gestion${count?` (${count})`:""}</button>`+
         action("Importer un document","cp-gedon-facture")+action("Nouvelle écriture","cp-ecriture","","primary"))+
         controlesBrouillard(data.drafts)+`<div class="row-actions">
+        ${action("Importer un CSV d’écritures…","cp-importer-csv")}
         ${link("Rapprochement bancaire","#compta/banque")}${link("Exporter le brouillard en CSV","api/compta/travail/export.csv")}</div>`;
     }
     const r=data.reading;
@@ -347,9 +348,11 @@ export function extensionsCompta(ui) {
     const memory=gedon.memorySpec(old,proposal);
     const viewer=renduPieces(esc,piecesEcriture(proposal?.piece?{pieces_gedon:[proposal.piece]}:old));
     form(ouverture?"Saisir la balance d’ouverture":old.id?"Modifier l’écriture":proposal?.reception?"Écriture avec pièce reçue":proposal?.justificatif?"Nouvelle écriture avec justificatif":proposal?"Vérifier la facture lue":"Nouvelle écriture",`<div class="${viewer?"cp-form-piece":"stack"}"><div>${proposal?.note||""}<div class="gestion-fields">
-      ${ouverture?'<p><strong>Journal</strong> · AN (À-nouveaux)</p><input type="hidden" name="journal" value="AN">':opts("journal","Journal",d.journaux,old.journal||"OD")}
-      ${input("date","Date",(proposal ? old.date||"" : old.date||day),"date",`required min="${esc(d.debut)}" max="${esc(d.fin)}" ${ouverture?"readonly":""}`)}
-      ${input("libelle_ecriture","Libellé",old.libelle,"text","required")}${input("reference","Référence",old.reference)}</div>
+      ${ouverture||old.import_csv?
+        `<p><strong>Journal</strong> · ${esc(old.journal||"AN")}</p><input type="hidden" name="journal" value="${esc(old.journal||"AN")}">`:
+        opts("journal","Journal",d.journaux,old.journal||"OD")}
+      ${input("date","Date",(proposal ? old.date||"" : old.date||day),"date",`required min="${esc(d.debut)}" max="${esc(d.fin)}" ${ouverture||old.import_csv?"readonly":""}`)}
+      ${input("libelle_ecriture","Libellé",old.libelle,"text","required")}${input("reference","Référence",old.reference,"text",old.import_csv?"readonly":"")}</div>
       <p class="caption">Le libellé de la première ligne se répète sur les autres lignes, sauf si vous le personnalisez.</p>
       <div id="compta-saisie">${(old.lignes||[{},{}]).map(row).join("")}</div>${gedon.memoryFields(memory)}<div class="row-actions">
       <button type="button" id="compta-add-line">Ajouter une ligne</button><output id="compta-totaux" aria-live="polite"></output></div></div>${viewer}</div>`,async fields=>{
@@ -622,7 +625,7 @@ export function extensionsCompta(ui) {
         <legend>${esc(entry.journal+" · "+entry.libelle)}</legend>
         <p class="caption">${esc([...new Set(entry.lignes.map(l=>l.compte))].join(" · "))} · ${euro(entry.lignes.reduce((n,l)=>n+l.debit,0))}</p>
         <div class="gestion-fields">
-          ${input("reference_"+i,"Référence de la pièce justificative",entry.reference||(!entry.source?refAuto(entry):""),"text",entry.source?"readonly":"required")}
+          ${input("reference_"+i,"Référence de la pièce justificative",entry.reference||(!entry.source?refAuto(entry):""),"text",entry.source||entry.import_csv?"readonly":"required")}
           ${input("date_piece_"+i,"Date de la pièce justificative",refGED(entry)?.classement?.date_document||entry.date,"date","required")}
         </div>${piecesPour(entry).length?`<p class="caption">Pièce jointe : ${esc(piecesPour(entry).map(p=>p.nom).join(", "))}</p>`:""}
         ${!entry.source&&!entry.reference&&refAuto(entry).startsWith("GED-")?`<p class="caption">Référence interne GED&ON, modifiable si le document porte sa propre référence.</p>`:""}
@@ -889,6 +892,65 @@ export function extensionsCompta(ui) {
           revision_gestion:lot.revision_gestion,revision_livre:lot.revision_livre});
         await refresh(result.message);
       } finally { if(button?.isConnected) button.disabled=false; }
+      return;
+    }
+    if(name==="cp-importer-csv") {
+      let preview=null;
+      form("Importer un CSV d’écritures",
+        `<p>Les écritures sont ajoutées au brouillard, jamais validées par cet import.</p>
+         <p>Pour les à-nouveaux (AN), la banque (BQ), la caisse (CA) et les opérations diverses (OD).
+           Les factures d’achat et de vente restent dans le parcours d’import Gestion.</p>
+         <p>${link("Télécharger le modèle CSV","api/compta/travail/modele-import.csv")}</p>
+         <p class="caption">UTF-8, points-virgules, date AAAA-MM-JJ, montants en euros à deux décimales.
+           Une ligne par mouvement. Les lignes d’une même écriture partagent sa référence et son journal.
+           Utilisez les auxiliaires déjà actifs et, si nécessaire, l’identifiant d’un original GED&amp;ON.</p>
+         ${input("csv","Fichier CSV","","file",'required accept=".csv,text/csv"')}
+         <button type="button" class="button" data-cp-csv-preview>Vérifier et prévisualiser</button>
+         <p role="status" data-cp-csv-status></p><div data-cp-csv-summary></div>
+         <label class="check" data-cp-csv-check hidden><input type="checkbox" name="confirm">J’ai contrôlé l’aperçu</label>`,
+        async fields=>{
+          if(!preview||preview.file!==fields.csv||fields.confirm!=="on")
+            throw Error("Vérifiez le fichier et confirmez l’aperçu avant l’ajout.");
+          const result=await call(route("importer-csv"),{csv:preview.raw,empreinte:preview.empreinte,confirm:true});
+          selected="";
+          await refresh(result.message);
+        },"Ajouter au brouillard");
+      const element=document.querySelector("#action-form");
+      const trigger=element.querySelector("[data-cp-csv-preview]");
+      const confirmation=element.querySelector("[data-cp-csv-check]");
+      const status=element.querySelector("[data-cp-csv-status]");
+      const summary=element.querySelector("[data-cp-csv-summary]");
+      const submit=element.querySelector('[type="submit"]');
+      const file=element.elements.csv, check=element.elements.confirm;
+      function reset() {
+        preview=null; check.checked=false; confirmation.hidden=true;
+        submit.disabled=true; summary.innerHTML=""; status.textContent="";
+      }
+      reset();
+      file.addEventListener("change",reset);
+      check.addEventListener("change",()=>{submit.disabled=!preview||!check.checked;});
+      trigger.onclick=async()=>{
+        reset();
+        const f=file.files[0];
+        if(!f?.size||f.size>2_000_000) {status.textContent="Sélectionnez un fichier CSV non vide de 2 Mo maximum.";return;}
+        trigger.disabled=true;
+        status.textContent="Contrôle du fichier…";
+        try {
+          let raw;
+          try {raw=new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer());}
+          catch {throw Error("Le fichier doit être encodé en UTF-8.");}
+          const r=await call(route("apercu-csv"),{csv:raw});
+          if(!element.isConnected||file.files[0]!==f||!element.closest("dialog")?.open)return;
+          preview={file:f,raw,empreinte:r.empreinte};
+          status.textContent="Vérification terminée. Rien n’a encore été enregistré.";
+          summary.innerHTML=metrics([["Écritures",r.ecritures],["Lignes",r.lignes],["Débit",euro(r.debit)],["Crédit",euro(r.credit)],["Originaux GED&ON",r.justificatifs]])+
+            "<p class='caption'>"+(r.ecritures>r.apercu.length?`Premières ${r.apercu.length} écritures sur ${r.ecritures}.`:"Détail des écritures.")+"</p>"+
+            table(["Date","Journal","Référence","Libellé","Débit"],r.apercu.map(e=>
+              `<tr>${cell(date(e.date))}${cell(e.journal)}${cell(e.reference)}${cell(e.libelle)}${money(e.debit)}</tr>`),"");
+          confirmation.hidden=false;
+        }catch(e){if(file.files[0]===f)status.textContent=e.message;}
+        finally{trigger.disabled=false;}
+      };
       return;
     }
     if(name==="cp-importer") return form("Ajouter une copie Compta",
