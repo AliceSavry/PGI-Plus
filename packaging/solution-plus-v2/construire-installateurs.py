@@ -119,10 +119,13 @@ def main():
     build_payload(args.source.resolve(),payload)
     linux=build_linux(payload,args.sortie)
     build_windows(linux,args.sortie)
+    archives = [linux, args.sortie/"Solution-Plus-V2-Windows-WSL2.zip"]
     if not args.sans_mac:
         build_dmg(payload,args.sortie)
+        archives.append(args.sortie/"Solution-Plus-V2-macOS.dmg")
+    # La publication ne reçoit que les archives finales, jamais les binaires intermédiaires.
     (args.sortie/"SHA256SUMS").write_text("".join(
-        f"{digest(f)}  {f.name}\n" for f in sorted(args.sortie.iterdir()) if f.is_file()
+        f"{digest(f)}  {f.name}\n" for f in sorted(archives)
     ),encoding="utf-8")
 if __name__=="__main__":
     main()
