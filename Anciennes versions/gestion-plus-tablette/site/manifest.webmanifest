@@ -1,0 +1,1 @@
+{"id": "./", "name": "Gestion Plus", "short_name": "Gestion Plus", "lang": "fr", "start_url": "./", "scope": "./", "display": "standalone", "theme_color": "#6b639c", "background_color": "#f4effa", "icons": [{"src": "gestion-plus-icon.png", "sizes": "1024x1024", "type": "image/png"}]}

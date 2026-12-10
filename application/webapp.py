@@ -24,6 +24,7 @@ import json
 import mimetypes
 import os
 import posixpath
+import re
 import shutil
 import sys
 import tempfile
@@ -100,14 +101,18 @@ def _payment_terms(dossier):
     if not values:
         values = ["Comptant", "30 jours \u00e0 r\u00e9ception", "30 jours fin de mois",
                   "45 jours", "60 jours", "Sur \u00e9ch\u00e9ance"]
+    configured = dossier.configured_payment_terms()
+    values.extend(configured)
     # Un délai saisi sur une fiche tiers (25, 40 jours…) doit rester
     # sélectionnable dans le navigateur.
     for partner in getattr(dossier, "partners", []) or []:
-        term = model.normalise_payment_term((partner or {}).get("payment_term"))
+        raw = (partner or {}).get("payment_term")
+        term = raw if raw in configured else model.normalise_payment_term(raw)
         if term and term not in values:
             values.append(term)
     for doc in getattr(dossier, "documents", []) or []:
-        term = model.normalise_payment_term((doc or {}).get("payment_term"))
+        raw = (doc or {}).get("payment_term")
+        term = raw if raw in configured else model.normalise_payment_term(raw)
         if term and term not in values:
             values.append(term)
     return values
@@ -207,6 +212,7 @@ def _partner_row(dossier, p):
         "is_private_individual": model.is_private_individual(p),
         "customer_typology": int(model.parse_number(p.get("customer_typology"), 0)),
         "legal_form": p.get("legal_form", ""),
+        "civility": p.get("civility", ""),
         "active_state": state,
         "status": _status_text(state),
         "archived": bool(p.get("archived")),
@@ -349,7 +355,7 @@ def _doc_detail(dossier, doc):
             "item_id": line.get("item_id", ""),
             "caption": line.get("caption", ""),
             "description": line.get("description", ""),
-            "planning_dates": list(line.get("planning_dates") or []),
+            "planning_dates": _planning_dates(line),
             "qty": model.parse_number(line.get("qty")),
             "unit": line.get("unit", "U"),
             "pu_ht": model.parse_number(line.get("pu_ht")),
@@ -378,11 +384,15 @@ def _doc_detail(dossier, doc):
         })
     return {
         "document": _doc_summary(dossier, doc),
+        "vat_regime": doc.get("vat_regime") or model.VAT_REGIME_DEFAULT,
+        "due_date_mode": dossier.commercial_due_mode(doc),
+        "payment_received_date": doc.get("payment_received_date", ""),
         "partner": _partner_row(dossier, partner) if partner else None,
         "date": doc.get("date", ""),
         "due_date": doc.get("due_date", ""),
         "delivery_date": doc.get("delivery_date", ""),
         "validity_date": doc.get("validity_date", ""),
+        "validity_days": model.quote_validity_days(doc),
         "payment_term": doc.get("payment_term", ""),
         "payment_mode": doc.get("payment_mode", ""),
         "reference": doc.get("reference", ""),
@@ -488,6 +498,9 @@ def _lookups(dossier):
             "usage_label": model.ITEM_USAGES[model.item_usage(it)],
         })
     return {
+        "solution_projects": [{"value": project["section"], "label": project["nom"]}
+                              for project in dossier.data.get("solution_projects", {}).values()
+                              if dossier.analytical_section(project.get("section"))],
         "customers": sorted(customers, key=lambda x: x["label"]),
         "suppliers": sorted(suppliers, key=lambda x: x["label"]),
         "items": sorted(items, key=lambda x: x["label"]),
@@ -505,6 +518,8 @@ def _lookups(dossier):
             if p.get("kind") == "customer" and not p.get("archived")
         },
         "vat_rates": _vat_rates(dossier),
+        "vat_regimes": model.VAT_REGIMES,
+        "vat_regime_formation": model.VAT_REGIME_FORMATION,
         "payment_terms": _payment_terms(dossier),
         "payment_modes": _settlement_modes(dossier),
         "remittance_modes": dossier.choice_values("remittance_modes"),
@@ -553,6 +568,8 @@ def api_bootstrap(dossier):
         "company": {
             "name": company.get("name", ""),
             "legal_form": company.get("legal_form", ""),
+            "civility": company.get("civility", ""),
+            "siren": company.get("siren", ""),
             "siret": company.get("siret", ""),
             "vat_number": company.get("vat_number", ""),
             "city": company.get("city", ""),
@@ -714,6 +731,22 @@ def api_document(dossier, doc_id):
     return _doc_detail(dossier, doc), None
 
 
+def _planning_dates(line):
+    dates = line.get("planning_dates")
+    if isinstance(dates, str):
+        return [dates] if dates else []
+    return list(dates or [])
+
+
+def _line_description(payload):
+    value = payload.get("description")
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 16000:
+        raise ValueError("Le détail de la ligne doit contenir au plus 16 000 caractères.")
+    return value.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
 def api_create_document(dossier, payload):
     try:
         typ = int(payload.get("type") or 0)
@@ -732,13 +765,31 @@ def api_create_document(dossier, payload):
         return None, "Le tiers s\u00e9lectionn\u00e9 n'est pas un fournisseur."
     if int(partner.get("active_state", 0) or 0) == 2 and flow == "sale":
         return None, "Ce tiers est bloqu\u00e9 : la vente est interdite."
-    day = model.parse_date(payload.get("date"), model.today())
+    section = str(payload.get("section_projet") or "")
+    if section and not any(p.get("section") == section for p in dossier.data.get("solution_projects", {}).values()):
+        return None, "Projet analytique introuvable."
+    if section and not dossier.analytical_section(section):
+        return None, "Section analytique du projet introuvable."
+    lines = [raw for raw in payload.get("lines") or [] if isinstance(raw, dict)]
+    try:
+        descriptions = [_line_description(raw) for raw in lines]
+    except ValueError as exc:
+        return None, str(exc)
+    day = model.parse_date(payload.get("date")) if payload.get("date") else model.today()
+    if not day:
+        return None, "Renseignez une date de pièce valide."
+    schedule={k:payload[k] for k in ("due_date","due_date_mode","payment_term","payment_received_date","validity_days") if k in payload}
+    try:
+        dates=dossier.commercial_dates(dict(type=typ,partner_id=partner["id"],date=day.isoformat()),
+                                      schedule,creating=True)
+    except ValueError as exc:
+        return None,str(exc)
     doc_id = dossier.new_document(typ, partner["id"], date=day, save=False)
     doc = dossier.doc(doc_id)
+    if section:
+        doc["analytical_section_id"] = section
     doc["attach_cgv"] = bool(model.cgv_settings(dossier).get("attach_by_default"))
-    for raw in payload.get("lines") or []:
-        if not isinstance(raw, dict):
-            continue
+    for raw, description in zip(lines, descriptions):
         item_id = str(raw.get("item_id") or "").strip()
         caption = str(raw.get("caption") or "").strip()
         if not item_id and not caption:
@@ -752,7 +803,7 @@ def api_create_document(dossier, payload):
         vat = None if vat in (None, "") else model.parse_number(vat)
         line = dossier.add_line_to_doc(doc_id, item_id=item_id, qty=qty, pu=pu,
                                        discount=disc, vat=vat, caption=caption or None,
-                                       save=False)
+                                       save=False, description=description)
         if line is not None and flow == "purchase":
             nature = str(raw.get("purchase_nature") or "").strip()
             if nature in model.PURCHASE_LINE_NATURES:
@@ -766,8 +817,7 @@ def api_create_document(dossier, payload):
                 "shipping_vat_rate", "ecotax_ht"):
         if payload.get(key) not in (None, ""):
             doc[key] = model.parse_number(payload.get(key))
-    if payload.get("due_date"):
-        doc["due_date"] = model.parse_date(payload.get("due_date"), day).isoformat()
+    doc.update(dates)
     dossier.recalc(doc)
     dossier.save()
     _attach_document_pdf(dossier, doc)
@@ -778,7 +828,7 @@ def api_update_document(dossier, doc_id, payload):
     doc = dossier.doc(doc_id)
     if not doc:
         return None, "Document introuvable."
-    if doc.get("sealed") or doc.get("transfer_sealed"):
+    if doc.get("sealed") or doc.get("transfer_sealed") or doc.get("validation_state"):
         # Une pièce scellée reste figée, sauf pour la seule option d'impression
         # « Joindre les CGV », qui ne change ni ses lignes ni ses montants.
         extra = set(payload) - {"attach_cgv"}
@@ -787,16 +837,22 @@ def api_update_document(dossier, doc_id, payload):
         doc["attach_cgv"] = bool(payload.get("attach_cgv"))
         dossier.save()
         return _doc_detail(dossier, doc), None
-    allowed = {"date", "due_date", "delivery_date", "payment_mode", "payment_term", "reference",
+    allowed = {"date", "due_date", "due_date_mode", "payment_received_date", "validity_days",
+               "delivery_date", "payment_mode", "payment_term", "reference",
                "notes", "buyer_reference", "service_code", "operation_category",
                "discount_rate", "financial_discount_rate", "shipping_ht",
-               "shipping_vat_rate", "ecotax_ht", "attach_cgv"}
+               "shipping_vat_rate", "ecotax_ht", "attach_cgv", "vat_regime"}
+    if "vat_regime" in payload:
+        regime = payload.get("vat_regime")
+        if regime not in model.VAT_REGIMES or (regime == model.VAT_REGIME_FORMATION and doc.get("flow") != "sale"):
+            return None, "Choisissez un régime de TVA compatible avec cette pièce."
+    old_regime = doc.get("vat_regime")
     values = {}
     for key, value in payload.items():
         if key not in allowed:
             continue
         if key in ("date", "due_date"):
-            values[key] = model.parse_date(value, model.today()).isoformat()
+            values[key] = str(value or "")
         elif key == "delivery_date":
             parsed_delivery = model.parse_date(value)
             values[key] = parsed_delivery.isoformat() if parsed_delivery else ""
@@ -810,6 +866,8 @@ def api_update_document(dossier, doc_id, payload):
     ok, message = dossier.save_document(doc_id, values)
     if not ok:
         return None, message
+    if doc.get("vat_regime") != old_regime:
+        _attach_document_pdf(dossier, doc)
     return _doc_detail(dossier, doc), None
 
 
@@ -828,8 +886,12 @@ def api_add_line(dossier, doc_id, payload):
     doc = dossier.doc(doc_id)
     if not doc:
         return None, "Document introuvable."
-    if doc.get("sealed") or doc.get("transfer_sealed"):
+    if doc.get("sealed") or doc.get("transfer_sealed") or doc.get("validation_state"):
         return None, "Cette pi\u00e8ce est scell\u00e9e."
+    try:
+        description = _line_description(payload)
+    except ValueError as exc:
+        return None, str(exc)
     item_id = str(payload.get("item_id") or "").strip()
     caption = str(payload.get("caption") or "").strip()
     if not item_id and not caption:
@@ -854,7 +916,8 @@ def api_add_line(dossier, doc_id, payload):
     vat = payload.get("vat_rate")
     vat = None if vat in (None, "") else model.parse_number(vat)
     dossier.add_line_to_doc(doc_id, item_id=item_id, qty=qty, pu=pu,
-                            discount=disc, vat=vat, caption=caption or None)
+                            discount=disc, vat=vat, caption=caption or None,
+                            description=description)
     return _doc_detail(dossier, doc), None
 
 
@@ -862,7 +925,29 @@ def api_update_line(dossier, doc_id, line_id, payload):
     doc = dossier.doc(doc_id)
     if not doc:
         return None, "Document introuvable."
+    if doc.get("sealed") or doc.get("transfer_sealed") or doc.get("validation_state"):
+        return None, "Seules les lignes d’une pièce en brouillon peuvent être modifiées."
+    line = next((row for row in doc.get("lines", []) if row["id"] == line_id), None)
+    if line is None:
+        return None, "Ligne introuvable."
     values = {}
+    if "description" in payload:
+        try:
+            values["description"] = _line_description(payload) or ""
+        except ValueError as exc:
+            return None, str(exc)
+    if "planning_date" in payload:
+        change = payload["planning_date"]
+        if not isinstance(change, dict):
+            return None, "Date de session invalide."
+        index, new_label = change.get("index"), change.get("value")
+        dates = _planning_dates(line)
+        if type(index) is not int or not 0 <= index < len(dates) or change.get("previous") != dates[index]:
+            return None, "La date d’origine a changé. Rechargez la facture."
+        if not isinstance(new_label, str) or not new_label.strip() or len(new_label) > 160 or len(new_label.splitlines()) != 1:
+            return None, "Vérifiez la date et les horaires affichés."
+        dates[index] = new_label.strip()
+        values["planning_dates"] = dates
     for key in ("qty", "pu_ht", "discount", "vat_rate"):
         if key in payload:
             values[key] = model.parse_number(payload.get(key))
@@ -876,7 +961,11 @@ def api_update_line(dossier, doc_id, line_id, payload):
         values["purchase_nature"] = nature if nature in model.PURCHASE_LINE_NATURES else ""
         values["purchase_account"] = model.PURCHASE_NATURE_ACCOUNTS.get(
             values["purchase_nature"], "")
-    dossier.update_line(doc_id, line_id, values)
+    if values and values.keys() <= {"description", "planning_dates"}:
+        line.update(values)
+        dossier.save()
+    else:
+        dossier.update_line(doc_id, line_id, values)
     return _doc_detail(dossier, doc), None
 
 
@@ -888,18 +977,29 @@ def api_remove_line(dossier, doc_id, line_id):
     return _doc_detail(dossier, doc), None
 
 
+def _document_pdf(dossier, doc):
+    import doc_design
+
+    epure = getattr(dossier, "commercial_pdf_epure", False)
+    logo = None
+    settings = dossier.settings
+    if epure and (settings.get("documents") or {}).get("show_logo", True):
+        template = model.document_template(doc, settings)
+        if template["show_logo"]:
+            stored = dossier.company.get("logo_data")
+            logo = (doc_design.logo_from_bytes(base64.b64decode(stored["content"])) if stored
+                    else doc_design.load_logo_image(dossier.company.get("logo_path")))
+    pages = doc_design.build_document_pages(dossier, doc, dossier.recalc(doc), epure=epure, logo=logo)
+    return doc_design.pages_to_pdf(pages, logo)
+
+
 def _attach_document_pdf(dossier, doc):
     """Référence la pièce dans les documents joints du tiers (comme le bureau)."""
     partner = dossier.partner((doc or {}).get("partner_id"))
     if not partner:
         return None
     try:
-        import doc_design
-        pages = doc_design.build_document_pages(dossier, doc, dossier.recalc(doc))
-        pdf = doc_design.pages_to_pdf(pages)
-        if isinstance(pdf, str):
-            pdf = pdf.encode("latin-1", "replace")
-        pdf = bytes(pdf)
+        pdf = _document_pdf(dossier, doc)
     except Exception:
         return None
     existing = next(
@@ -1368,25 +1468,33 @@ def api_save_cgv(dossier, payload):
 
 
 def api_save_company(dossier, payload):
-    company = dossier.settings.setdefault("company", {})
-    allowed = ("name", "legal_form", "siret", "vat_number", "naf", "address1",
+    company = dict(dossier.company)
+    allowed = ("name", "legal_form", "civility", "siret", "vat_number", "naf", "address1",
                "address2", "zip", "city", "country", "phone", "email", "website",
                "iban", "bic", "bank", "capital", "manager", "rcs", "ape",
                "nda", "nova", "doc_header_text", "doc_footer_text")
     for key in allowed:
         if key in payload:
             company[key] = str(payload.get(key) or "").strip()
-    siret = "".join(ch for ch in company.get("siret", "") if ch.isdigit())
+    siret = re.sub(r"\s", "", company.get("siret", ""))
+    if siret and not re.fullmatch(r"[0-9]+",siret):
+        return None, "Le SIRET doit contenir uniquement des chiffres et des espaces."
     if siret and not model.education_enabled(dossier):
         # Même règle pays qu'au bureau : FR 14 chiffres, ES 9, autres pays
         # non contrôlés (Utils.CheckSiret 0x06000038).
         problem = model.siret_problem(siret, company)
         if problem:
             return None, problem
+    siren = re.sub(r"\s", "",str(payload.get("siren") or "")) if "siren" in payload else ""
+    if siren and not re.fullmatch(r"[0-9]{9}",siren):
+        return None, "Le SIREN doit comporter 9 chiffres."
+    if siren and siret and str(company.get("country","FR")).upper()=="FR" and siren != siret[:9]:
+        return None, "Le SIREN doit correspondre aux neuf premiers chiffres du SIRET."
     company["siret"] = siret
-    company["siren"] = siret[:9] if len(siret) >= 9 else company.get("siren", "")
+    company["siren"] = siret[:9] if len(siret) >= 9 else (siren if "siren" in payload else company.get("siren",""))
     if model.legal_form_without_rcs(company.get("legal_form")):
         company["rcs"] = ""
+    dossier.settings["company"] = company
     dossier.log("Param\u00e8tres soci\u00e9t\u00e9 modifi\u00e9s", "Depuis l'interface navigateur")
     dossier.save()
     return {"ok": True, "company": api_bootstrap(dossier)["company"]}, None
@@ -1673,7 +1781,7 @@ class WebHandler(BaseHTTPRequestHandler):
                    {"WWW-Authenticate": 'Basic realm="Gestion Plus"'})
         return False
 
-    def _read_json(self):
+    def _read_json(self, max_body=MAX_BODY):
         lengths = self.headers.get_all("Content-Length", [])
         if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
             raise ValueError("Format de requête non pris en charge.")
@@ -1683,7 +1791,7 @@ class WebHandler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         limit = (MAX_IMPORT_FILE * 4 // 3 + 65536 if path in (
             "/api/partners/import/file/preview", "/api/partners/import/apply"
-        ) else MAX_BODY)
+        ) else max_body)
         if not 0 < length <= limit:
             raise ValueError("Requ\u00eate trop volumineuse.")
         if self.headers.get_content_type() != "application/json":
@@ -1886,14 +1994,12 @@ class WebHandler(BaseHTTPRequestHandler):
             self._error(404, "Document introuvable.")
             return
         try:
-            import doc_design
-            pages = doc_design.build_document_pages(dossier, doc, dossier.recalc(doc))
-            pdf = doc_design.pages_to_pdf(pages, logo=None)
-            if isinstance(pdf, str):
-                pdf = pdf.encode("latin-1", "replace")
+            pdf = _document_pdf(dossier, doc)
             number = (doc.get("number") or "brouillon").replace("/", "-")
-            self._send(200, bytes(pdf), "application/pdf", {
-                "Content-Disposition": f'attachment; filename="{number}.pdf"',
+            mode = "inline" if urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("apercu") == ["1"] else "attachment"
+            filename = urllib.parse.quote(number + ".pdf", safe="")
+            self._send(200, pdf, "application/pdf", {
+                "Content-Disposition": f"{mode}; filename*=UTF-8''{filename}",
             })
         except Exception as exc:
             self._error(500, f"PDF impossible : {exc}")

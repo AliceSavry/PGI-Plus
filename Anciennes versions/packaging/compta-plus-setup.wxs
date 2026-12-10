@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:bal="http://schemas.microsoft.com/wix/BalExtension">
+  <Bundle Name="Gestion Plus" Version="$(var.ProductVersion)" Manufacturer="Gestion Plus"
+          IconSourceFile="$(var.SetupIcon)"
+          UpgradeCode="{2C1AC42B-1C57-45AF-B4CB-EB7A801FD887}" Compressed="yes">
+    <bal:Condition Message="Gestion Plus nécessite Windows 64 bits (x64).">VersionNT64</bal:Condition>
+    <BootstrapperApplicationRef Id="WixStandardBootstrapperApplication.HyperlinkLicense">
+      <bal:WixStandardBootstrapperApplication LicenseUrl="" SuppressOptionsUI="yes"
+                                              LocalizationFile="$(var.SetupFrench)" />
+    </BootstrapperApplicationRef>
+    <Chain>
+      <MsiPackage SourceFile="$(var.WindowsMsi)" Compressed="yes" Visible="no" />
+    </Chain>
+  </Bundle>
+</Wix>

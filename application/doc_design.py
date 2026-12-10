@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import struct
 import zlib
 
@@ -51,6 +52,9 @@ _CAPTION_LINE_H = 8.4
 _DATE_SIZE = 5.8
 _DATE_LINE_H = 7.8
 _DATE_PREFIX = "· "
+_COMPANY_PREFIXES = {"SARL", "SAS", "SASU", "SA", "EURL", "SCI", "SELARL",
+                     "SNC", "SCS", "SCA", "SCOP", "SCIC", "SELAS", "SELASU", "SELARLU",
+                     "SE", "GIE", "GAEC", "EARL", "SCEA"}
 
 
 def _blend(color, other, ratio):
@@ -234,12 +238,16 @@ def _png_rgb(data):
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
     if not channels:
         return None
+    stride = width * channels
+    expected = height * (stride + 1)
+    if expected > 32_000_000:
+        return None
     try:
-        raw = zlib.decompress(b"".join(idat))
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(b"".join(idat), expected + 1)
     except zlib.error:
         return None
-    stride = width * channels
-    if len(raw) < height * (stride + 1):
+    if len(raw) != expected or not decoder.eof:
         return None
     rgb = bytearray()
     prev = bytearray(stride)
@@ -305,6 +313,10 @@ def load_logo_image(path):
             data = handle.read()
     except OSError:
         return None
+    return logo_from_bytes(data)
+
+
+def logo_from_bytes(data):
     dims = _jpeg_dimensions(data)
     if dims:
         return {"width": dims[0], "height": dims[1], "data": data,
@@ -330,7 +342,7 @@ def load_logo_image(path):
             "filter": "/FlateDecode", "colorspace": "/DeviceRGB"}
 
 
-def _theme(template):
+def _theme(template, epure=False):
     accent = template.get("accent", "#14263D")
     accent2 = template.get("accent2", "#F5821F")
     header = template.get("header", "band")
@@ -343,6 +355,7 @@ def _theme(template):
     row_h = (_COMPACT_ROW_H * (density / 0.82) if dense else _ROW_H * density)
     row_h = max(11.5, min(22.0, row_h))
     return {
+        "epure": epure,
         "accent": accent,
         "accent2": accent2,
         "header": header,
@@ -461,6 +474,21 @@ def _draw_discount_detail(page, doc, totals, top, width, theme):
     return top + height
 
 
+def _epure_fr(value, formatter, minimum=0):
+    """Retire seulement les zéros de présentation, sans arrondir un montant."""
+    text=formatter(value)
+    digits,space,suffix=text.partition(" €")
+    head,comma,decimals=digits.partition(",")
+    if comma and decimals.isdecimal():
+        kept=decimals.rstrip("0").ljust(minimum,"0")
+        digits=head+(","+kept if kept else "")
+    return digits+space+suffix
+
+
+def _print_money(value, theme):
+    return _epure_fr(value,model.money,2) if theme["epure"] else model.money(value)
+
+
 def _draw_vat_table(page, totals, top, theme, exemption_note=""):
     """Tableau de TVA par taux, au pied de la pièce.
 
@@ -470,11 +498,14 @@ def _draw_vat_table(page, totals, top, theme, exemption_note=""):
     imprimée ici, une seule fois et en clair, juste sous le tableau.
     """
     accent = theme["accent"]
+    epure = theme["epure"]
     groups = totals.get("vat_groups") or []
     width = CONTENT_W
     height = _vat_table_height(totals, exemption_note)
-    page.round(MARGIN, top, width, height, 8, CARD_ALT, BORDER, 0.55)
-    page.text(MARGIN + 12, top + 8, "TABLEAU DE TVA", 5.9, True, MUTED)
+    page.round(MARGIN, top, width, height, 8, theme["softer"] if epure else CARD_ALT,
+               theme["line"] if epure else BORDER, 0.55)
+    page.text(MARGIN + 12, top + 8, "TABLEAU DE TVA", 7.2 if epure else 5.9,
+              True, accent if epure else MUTED)
     header_y = top + 22
     cols = (
         ("TAUX", MARGIN + 12, "nw"),
@@ -486,7 +517,8 @@ def _draw_vat_table(page, totals, top, theme, exemption_note=""):
         ("TTC", MARGIN + width - 12, "ne"),
     )
     for label, x, anchor in cols:
-        page.text(x, header_y, label, 5.0, True, SOFT_MUTED, anchor)
+        page.text(x, header_y, label, 6.1 if epure else 5.0, True,
+                  MUTED if epure else SOFT_MUTED, anchor)
     page.line(MARGIN + 12, header_y + 10, MARGIN + width - 12, header_y + 10, BORDER, 0.45)
     y = header_y + 14
     total_base = total_footer = total_finance = total_net = total_vat = total_ttc = 0.0
@@ -505,29 +537,29 @@ def _draw_vat_table(page, totals, top, theme, exemption_note=""):
         total_ttc += ttc
         page.text(MARGIN + 12, y, model.number_fr(group.get("rate"), 1) + " %",
                   6.4, False, TEXT)
-        page.text(MARGIN + 105, y, model.money(base), 6.4, False, TEXT, "ne")
-        page.text(MARGIN + 195, y, "- " + model.money(footer), 6.4, False, MUTED, "ne")
-        page.text(MARGIN + 283, y, "- " + model.money(finance), 6.4, False, MUTED, "ne")
-        page.text(MARGIN + 368, y, model.money(net), 6.4, False, TEXT, "ne")
-        page.text(MARGIN + 448, y, model.money(vat), 6.4, False, TEXT, "ne")
-        page.text(MARGIN + width - 12, y, model.money(ttc), 6.4, True, TEXT, "ne")
+        page.text(MARGIN + 105, y, _print_money(base, theme), 6.4, False, TEXT, "ne")
+        page.text(MARGIN + 195, y, "- " + _print_money(footer, theme), 6.4, False, MUTED, "ne")
+        page.text(MARGIN + 283, y, "- " + _print_money(finance, theme), 6.4, False, MUTED, "ne")
+        page.text(MARGIN + 368, y, _print_money(net, theme), 6.4, False, TEXT, "ne")
+        page.text(MARGIN + 448, y, _print_money(vat, theme), 6.4, False, TEXT, "ne")
+        page.text(MARGIN + width - 12, y, _print_money(ttc, theme), 6.4, True, TEXT, "ne")
         y += 11.5
     if not groups:
         page.text(MARGIN + 12, y, "Aucune ligne taxée.", 6.4, False, MUTED)
         y += 11.5
     page.line(MARGIN + 12, y - 2, MARGIN + width - 12, y - 2, BORDER, 0.55)
     page.text(MARGIN + 12, y + 2, "TOTAL", 5.9, True, accent)
-    page.text(MARGIN + 105, y + 2, model.money(total_base), 6.2, True, TEXT, "ne")
-    page.text(MARGIN + 195, y + 2, "- " + model.money(total_footer), 6.2, True, MUTED, "ne")
-    page.text(MARGIN + 283, y + 2, "- " + model.money(total_finance), 6.2, True, MUTED, "ne")
-    page.text(MARGIN + 368, y + 2, model.money(total_net), 6.2, True, TEXT, "ne")
-    page.text(MARGIN + 448, y + 2, model.money(total_vat), 6.2, True, TEXT, "ne")
-    page.text(MARGIN + width - 12, y + 2, model.money(total_ttc), 6.2, True, TEXT, "ne")
+    page.text(MARGIN + 105, y + 2, _print_money(total_base, theme), 6.2, True, TEXT, "ne")
+    page.text(MARGIN + 195, y + 2, "- " + _print_money(total_footer, theme), 6.2, True, MUTED, "ne")
+    page.text(MARGIN + 283, y + 2, "- " + _print_money(total_finance, theme), 6.2, True, MUTED, "ne")
+    page.text(MARGIN + 368, y + 2, _print_money(total_net, theme), 6.2, True, TEXT, "ne")
+    page.text(MARGIN + 448, y + 2, _print_money(total_vat, theme), 6.2, True, TEXT, "ne")
+    page.text(MARGIN + width - 12, y + 2, _print_money(total_ttc, theme), 6.2, True, TEXT, "ne")
     note = ("Remise de pied et escompte répartis par taux · escompte déduit "
             "du net commercial pour former le net financier.")
     deposit = model.parse_number(totals.get("deposit"))
     if deposit:
-        note += f" · acomptes TTC déduits : {model.money(deposit)}"
+        note += f" · acomptes TTC déduits : {_print_money(deposit, theme)}"
     if exemption_note:
         page.text(MARGIN + 12, top + height - 20, note,
                   4.8, False, SOFT_MUTED, "nw", max_width=width - 24)
@@ -553,6 +585,24 @@ def _draw_footer(page, index, total, company, settings, education, theme):
     legal = "  ·  ".join(part for part in (
         f"SIRET {siret}" if siret else "",
         f"NDA {company.get('nda')}" if company.get("nda") else "", rcs) if part)
+    if theme["epure"]:
+        legal_form = str(company.get("legal_form") or "").strip()
+        capital = str(company.get("capital") or "").strip()
+        legal = " · ".join(part for part in (
+            legal_form, f"Capital social {capital}" if capital and not model.legal_form_without_rcs(legal_form) else "", legal
+        ) if part)
+        name = _printed_name(company)
+        note = str(theme.get("footer_note") or "").strip()
+        bank = " · ".join(f"{key.upper()} {company[key]}" for key in ("iban", "bic") if company.get(key))
+        bank = bank if theme.get("show_bank", True) and (settings.get("documents") or {}).get("show_bank_details", True) else ""
+        if education:
+            name = "DOCUMENT ÉDUCATION — pièce de formation, sans valeur contractuelle."
+        page.text(MARGIN, FOOTER_TOP + 6, name, 7.3, True, AMBER if education else TEXT, max_width=420)
+        page.text(MARGIN, FOOTER_TOP + 16, legal, 6.4, color=MUTED, max_width=CONTENT_W)
+        page.text(MARGIN, FOOTER_TOP + 26, bank, 6.1, color=MUTED, max_width=345)
+        page.text(A4_W - MARGIN, FOOTER_TOP + 6, f"Page {index} / {total}", 7, True, accent, "ne")
+        page.text(A4_W - MARGIN, FOOTER_TOP + 26, note, 6.1, color=MUTED, anchor="ne", max_width=165)
+        return
     bank = ""
     if theme.get("show_bank", True) and (settings.get("documents") or {}).get(
             "show_bank_details", True):
@@ -701,6 +751,97 @@ def _draw_header(page, company, doc, settings, theme):
                   5.9, True, accent2, "ne", max_width=180)
 
 
+def _printed_name(entity):
+    name = str(entity.get("name") or "").strip()
+    form = str(entity.get("legal_form") or "").strip()
+    prefix = str(entity.get("civility") or "").strip()
+    if not prefix and form.upper() in _COMPANY_PREFIXES:
+        prefix = form.upper()
+    if not prefix or not name:
+        return name
+    equivalent = {"m": r"(?:M\.?|Monsieur)", "monsieur": r"(?:M\.?|Monsieur)",
+                  "mme": r"(?:Mme\.?|Madame)", "madame": r"(?:Mme\.?|Madame)",
+                  "mlle": r"(?:Mlle\.?|Mademoiselle)", "mademoiselle": r"(?:Mlle\.?|Mademoiselle)"}
+    leading = equivalent.get(prefix.casefold().rstrip("."), re.escape(prefix))
+    return name if re.match(leading + r"(?=$|[\s\-–—])", name, re.I) else f"{prefix} {name}"
+
+
+def _draw_epure_head(page, dossier, doc, partner, theme, logo):
+    accent = theme["accent"]
+    company = dossier.company
+    right = A4_W - MARGIN
+    page.rect(0, 0, A4_W, 4, accent)
+    name_x = MARGIN
+    if logo:
+        page.image(company["logo_path"], MARGIN, 18, 38, 29)
+        name_x += 48
+    page.text(name_x, 26, _printed_name(company), 12, True, accent,
+              max_width=right - name_x - 186)
+    page.text(right, 28, theme.get("tagline") or company.get("website"), 8,
+              color=MUTED, anchor="ne", max_width=178)
+    page.line(MARGIN, 49, right, 49, theme["line"], 0.6)
+
+    heading = model.doc_type_label(doc.get("type"))
+    size = 25 if text_width(heading, 25, True) <= 325 else 19
+    title_lines = wrap_text(heading, 325, size, True)
+    y = 62
+    for line in title_lines:
+        page.text(MARGIN, y, line, size, True, accent)
+        y += size + 3
+    number = "N° " + str(doc["number"]) if doc.get("number") else "Brouillon"
+    width = min(171, max(78, text_width(number, 9.2, True) + 22))
+    page.round(right - width, 62, width, 25, 7, theme["soft"])
+    page.text(right - 11, 69, number, 9.2, True, accent, "ne", max_width=width - 22)
+    issue = model.fr_date(doc.get("date"))
+    page.text(MARGIN, y + 3, "Date d’émission  " + issue, 8.2, color=MUTED)
+    if model.is_quote(doc.get("type")):
+        date_label = "Validité"
+        day = model.quote_validity_date(doc)
+    elif model.is_price_request(doc):
+        date_label = "Réponse attendue"
+        day = model.quote_validity_date(doc) or doc.get("due_date")
+    else:
+        date_label, day = "Échéance", doc.get("due_date")
+    if day:
+        page.text(right, y + 3, date_label + "  " + model.fr_date(day), 8.2,
+                  True, accent, "ne")
+    y += 14
+    if doc.get("reference"):
+        for line in wrap_text("Référence  " + str(doc["reference"]), CONTENT_W, 8.2):
+            page.text(MARGIN, y, line, 8.2, color=MUTED)
+            y += 11
+
+    top = y + 8
+    gap = 12
+    card_w = (CONTENT_W - gap) / 2
+    sale = doc.get("flow") != "purchase"
+    parties = [
+        ("VENDEUR" if sale else "ACHETEUR",
+         [_printed_name(company), *model.company_legal_identity(dossier, doc)[1:]]),
+        ("CLIENT" if sale else "FOURNISSEUR",
+         [_printed_name(partner), *model.partner_legal_identity(partner)[1:]]),
+    ]
+    cards = []
+    for label, identity in parties:
+        rows = []
+        for index, value in enumerate(filter(None, identity)):
+            bold = index == 0
+            size = 10 if bold else 8
+            rows.extend((line, size, bold) for line in wrap_text(value, card_w - 24, size, bold))
+        cards.append((label, rows))
+    height = 28 + max(sum(size + 3 for _, size, _ in rows) for _, rows in cards)
+    for index, (label, rows) in enumerate(cards):
+        x = MARGIN + index * (card_w + gap)
+        page.round(x, top, card_w, height, 8, theme["softer"] if index else theme["soft"],
+                   theme["line"], 0.55)
+        page.text(x + 12, top + 8, label, 7, True, accent)
+        line_y = top + 22
+        for line, size, bold in rows:
+            page.text(x + 12, line_y, line, size, bold, TEXT if bold else MUTED)
+            line_y += size + 3
+    return top + height
+
+
 def _draw_free_text(page, value, top, theme, label=""):
     """Bloc de texte libre saisi dans les paramètres société.
 
@@ -750,7 +891,8 @@ def _draw_continuation_header(page, company, doc, theme, annex=False):
         page.rect(0, 0, A4_W, 48, accent)
         page.rect(0, 48, A4_W, 2.5, accent2)
         color, muted = WHITE, _blend(accent, WHITE, 0.78)
-    page.text(MARGIN, 14, str(company.get("name", "")).upper(), 8.5, True, color)
+    name = _printed_name(company) if theme["epure"] else str(company.get("name", "")).upper()
+    page.text(MARGIN, 14, name, 8.5, True, color, max_width=255 if theme["epure"] else None)
     title = ("Annexe — conditions & mentions" if annex
              else f"{model.doc_type_label(doc.get('type')).upper()} n° {doc.get('number') or 'brouillon'} — suite")
     page.text(A4_W - MARGIN, 15, title, 7.5, True, color, "ne")
@@ -912,20 +1054,87 @@ def _line_date_lines(line, width=_CAPTION_W - 8, size=_DATE_SIZE):
     return lines
 
 
+def _line_type(theme):
+    return (8.0, 9.6, 6.7, 8.4) if theme["epure"] else (
+        _CAPTION_SIZE, _CAPTION_LINE_H, _DATE_SIZE, _DATE_LINE_H)
+
+
+def _wrap_detail(value, width, size):
+    """Replie aussi les mots longs, les références et les URL."""
+    for paragraph in str(value or "").splitlines():
+        if not paragraph.strip():
+            yield ""
+            continue
+        line = ""
+        for word in paragraph.split():
+            candidate = f"{line} {word}" if line else word
+            if text_width(candidate, size) <= width:
+                line = candidate
+                continue
+            if line:
+                yield line
+            while text_width(word, size) > width:
+                cut = max(1, int(width / size))
+                while text_width(word[:cut + 1], size) <= width:
+                    cut += 1
+                yield word[:cut]
+                word = word[cut:]
+            line = word
+        if line:
+            yield line
+
+
+def _line_content(line, theme):
+    stored = line.get("_printed_content")
+    if stored is not None:
+        return stored
+    title_size, title_leading, date_size, date_leading = _line_type(theme)
+    captions = (_wrap_detail(line.get("caption"), _CAPTION_W, title_size) if theme["epure"]
+                else _line_caption_lines(line, size=title_size))
+    result = [(value, title_size, title_leading, False) for value in captions]
+    if not result:
+        result.append(("", title_size, title_leading, False))
+    if theme["epure"]:
+        result.extend((value, 7.2, 9.0, True) for value in
+                      _wrap_detail(line.get("description"), _CAPTION_W - 8, 7.2))
+    result.extend((value, date_size, date_leading, True) for value in _line_date_lines(line, size=date_size))
+    return result
+
+
+def _line_discount_height(line):
+    return 7.5 if (not line.get("_printed_continuation") and model.parse_number(line.get("discount"))
+                   and model.parse_number(line.get("line_discount_amount")) > 0) else 0
+
+
 def _line_row_height(line, theme):
     """Hauteur reelle d'une ligne : le texte replie agrandit la ligne."""
     base = float(theme.get("row_h", _ROW_H))
-    text_h = (len(_line_caption_lines(line)) * _CAPTION_LINE_H
-              + len(_line_date_lines(line)) * _DATE_LINE_H)
+    text_h = sum(leading for _, _, leading, _ in _line_content(line, theme))
     height = max(base, text_h + float(theme.get("row_pad", 7.0)))
-    discount = model.parse_number(line.get("discount"))
-    if discount and model.parse_number(line.get("line_discount_amount")) > 0:
-        height += 7.5
-    return height
+    return height + _line_discount_height(line)
+
+
+def _split_epure_lines(lines, theme, maximum):
+    """Découpe uniquement les détails qui occupent plus d'une page."""
+    output = []
+    for line in lines:
+        parts = _line_content(line, theme)
+        height = theme["row_pad"] + _line_discount_height(line)
+        part, continued = [], False
+        for content in parts:
+            if part and height + content[2] > maximum:
+                output.append({**line, "_printed_content": part, "_printed_continuation": continued})
+                part = [("Suite du détail", 7.4, 9.5, False)]
+                height, continued = theme["row_pad"] + 9.5, True
+            part.append(content)
+            height += content[2]
+        output.append({**line, "_printed_content": part, "_printed_continuation": continued})
+    return output
 
 
 def _draw_table(page, doc, lines, top, theme):
     accent = theme["accent"]
+    epure = theme["epure"]
     row_h = theme["row_h"]
     head_h = float(theme.get("head_h", _TABLE_HEAD_H))
     table_right = A4_W - MARGIN
@@ -945,7 +1154,8 @@ def _draw_table(page, doc, lines, top, theme):
              ("MONTANT HT", table_right - 10, "e"))
     for label, x, _anchor in heads:
         anchor = "nw" if _anchor == "w" else "ne"
-        page.text(x, top + 7.5, label, 5.9, True, head_text, anchor)
+        page.text(x, top + (6.0 if epure else 7.5), label, 6.6 if epure else 5.9,
+                  True, head_text, anchor)
     y = top + head_h
     if not lines:
         page.text(MARGIN + 11, y + 14, "Aucune ligne à afficher.", 6.5, False,
@@ -961,27 +1171,25 @@ def _draw_table(page, doc, lines, top, theme):
         # Le retrait du haut suit la hauteur réelle de la ligne : une ligne
         # resserrée pour tenir sur une page ne fait jamais déborder le texte
         # sur la ligne suivante.
-        caption_lines = _line_caption_lines(line)
-        date_lines = _line_date_lines(line)
-        text_h = (len(caption_lines) * _CAPTION_LINE_H
-                  + len(date_lines) * _DATE_LINE_H)
-        text_y = y + min(4.5, max(2.0, height - text_h - 1.2))
-        for caption_line in caption_lines:
-            page.text(_CAPTION_X, text_y, caption_line, _CAPTION_SIZE, False,
-                      TEXT, "nw")
-            text_y += _CAPTION_LINE_H
-        for date_line in date_lines:
-            page.text(_CAPTION_X + 8, text_y, date_line, _DATE_SIZE, False,
-                      SOFT_MUTED, "nw")
-            text_y += _DATE_LINE_H
+        parts = _line_content(line, theme)
+        text_h = sum(leading for _, _, leading, _ in parts)
+        top_pad = min(4.5, max(2.0, height - text_h - 1.2))
+        text_y = y + top_pad
+        for value, size, leading, subline in parts:
+            color = (MUTED if epure else SOFT_MUTED) if subline else TEXT
+            page.text(_CAPTION_X + (8 if subline else 0), text_y, value, size, color=color)
+            text_y += leading
+        if line.get("_printed_continuation"):
+            y += height
+            continue
         # Les colonnes de valeurs restent alignées sur la première ligne.
-        value_y = y + (row_h - 7.4) / 2
-        page.text(300, value_y, model.qty_text(line.get("qty")),
+        value_y = y + (top_pad if epure else (row_h - 7.4) / 2)
+        page.text(300, value_y, (_epure_fr(line.get("qty"), model.qty_text) if epure else model.qty_text(line.get("qty"))),
                   6.7, False, TEXT, "ne")
         page.text(338, value_y, str(line.get("unit", "") or ""),
                   6.4, False, MUTED, "ne")
         page.text(395, value_y,
-                  "……………" if no_prices else model.price_text(line.get("pu_ht")),
+                  "……………" if no_prices else (_epure_fr(line.get("pu_ht"), model.price_text, 2) if epure else model.price_text(line.get("pu_ht"))),
                   6.7, False, SOFT_MUTED if no_prices else TEXT, "ne")
         discount = model.parse_number(line.get("discount"))
         page.text(438, value_y,
@@ -994,25 +1202,21 @@ def _draw_table(page, doc, lines, top, theme):
             # sans élargir le tableau : le pied reprend le total par ligne.
             page.text(MARGIN + 11, y + height - 7.2,
                       f"Remise {model.number_fr(discount, 1)} % : "
-                      f"-{model.money(discount_amount)}",
+                      f"-{_print_money(discount_amount, theme)}",
                       4.7, False, SOFT_MUTED, "nw", max_width=190)
         page.text(480, value_y,
                   "" if no_prices else
                   (model.number_fr(line.get("vat_rate"), 1) + " %"),
                   6.7, False, TEXT, "ne")
         page.text(table_right - 10, value_y,
-                  "……………" if no_prices else model.money(line.get("amount_ht")),
+                  "……………" if no_prices else _print_money(line.get("amount_ht"), theme),
                   6.8, True, SOFT_MUTED if no_prices else TEXT, "ne")
         y += height
     page.line(MARGIN, y, table_right, y, _blend(accent, WHITE, 0.80), 0.8)
     return y, len(lines)
 
 
-def _draw_payment_card(page, doc, partner, totals, top, height, theme, settings):
-    accent = theme["accent"]
-    x, w = MARGIN, 290.0
-    page.round(x, top, w, height, 8, CARD_ALT, BORDER, 0.55)
-    page.text(x + 14, top + 9, "RÈGLEMENT & COORDONNÉES", 5.9, True, MUTED)
+def _payment_rows(doc, partner, theme, settings):
     rows = []
     rows.append(("Mode", doc.get("payment_mode") or "—"))
     if model.is_quote(doc.get("type")):
@@ -1031,13 +1235,26 @@ def _draw_payment_card(page, doc, partner, totals, top, height, theme, settings)
             rows.append(("IBAN", company.get("iban", "")))
         if company.get("bic"):
             rows.append(("BIC", company.get("bic", "")))
+    return rows
+
+
+def _draw_payment_card(page, doc, partner, totals, top, height, theme, settings):
+    accent = theme["accent"]
+    epure = theme["epure"]
+    x, w = MARGIN, 290.0
+    page.round(x, top, w, height, 8, theme["softer"] if epure else CARD_ALT,
+               theme["line"] if epure else BORDER, 0.55)
+    page.text(x + 14, top + 9, "RÈGLEMENT" if epure else "RÈGLEMENT & COORDONNÉES",
+              7.2 if epure else 5.9, True, accent if epure else MUTED)
     y = top + 23
     max_y = top + height - 15
-    for label, value in rows:
+    for label, value in _payment_rows(doc, partner, theme, settings):
         if y + 9 > max_y:
             break
-        page.text(x + 14, y, label.upper(), 5.1, True, SOFT_MUTED)
-        page.text(x + 74, y, str(value), 6.2, False, TEXT, "nw", max_width=w - 86)
+        page.text(x + 14, y, label.upper(), 6.3 if epure else 5.1, True,
+                  MUTED if epure else SOFT_MUTED)
+        page.text(x + 74, y, str(value), 7.6 if epure else 6.2, False,
+                  TEXT, "nw", max_width=w - 86)
         y += 12.0
     if theme.get("signature"):
         page.line(x + 14, top + height - 16, x + 122, top + height - 16,
@@ -1072,30 +1289,34 @@ def _draw_offer_card(page, doc, top, theme):
 
 def _draw_totals(page, totals, top, theme):
     accent = theme["accent"]
+    epure = theme["epure"]
     rows = _invoice_totals_rows(totals)
     height = _totals_height(rows)
     x = A4_W - MARGIN - 215
     w = 215
-    page.round(x, top, w, height, 8, CARD_ALT, BORDER, 0.55)
-    page.text(x + 13, top + 9, "RÉCAPITULATIF", 5.9, True, MUTED)
+    page.round(x, top, w, height, 8, theme["softer"] if epure else CARD_ALT,
+               theme["line"] if epure else BORDER, 0.55)
+    page.text(x + 13, top + 9, "RÉCAPITULATIF", 7.2 if epure else 5.9,
+              True, accent if epure else MUTED)
     y = top + 24
     for label, value, bold in rows:
-        page.text(x + 13, y, label, 6.9, bold, TEXT if bold else MUTED)
-        page.text(x + w - 13, y, model.money(value), 7.2, bold,
+        page.text(x + 13, y, label, 8.0 if epure else 6.9, bold, TEXT if bold else MUTED)
+        page.text(x + w - 13, y, _print_money(value, theme), 8.4 if epure else 7.2, bold,
                   TEXT if bold else MUTED, "ne")
         y += 12.5
     net_y = top + height - 30
-    page.round(x + 7, net_y, w - 14, 24, 6, theme["soft"])
-    page.text(x + 15, net_y + 7, "Net à payer", 8.2, True, accent)
-    page.text(x + w - 15, net_y + 6, model.money(totals.get("net_to_pay")),
-              10.2, True, accent, "ne")
+    page.round(x + 7, net_y, w - 14, 24, 6, accent if epure else theme["soft"])
+    net_color = WHITE if epure else accent
+    page.text(x + 15, net_y + 7, "Net à payer", 8.2, True, net_color)
+    page.text(x + w - 15, net_y + 6, _print_money(totals.get("net_to_pay"), theme),
+              12.0 if epure else 10.2, True, net_color, "ne")
     return top + height
 
 
-def _wrapped_notes(notes, width):
+def _wrapped_notes(notes, width, size=_NOTES_SIZE):
     groups = []
     for note in notes:
-        lines = wrap_text("• " + str(note), width, _NOTES_SIZE)
+        lines = wrap_text("• " + str(note), width, size)
         if lines:
             groups.append(lines)
     return groups
@@ -1134,26 +1355,28 @@ def _pack_notes(groups, columns, max_lines):
 def _draw_notes(page, groups, top, theme, title="CONDITIONS & MENTIONS OBLIGATOIRES",
                 divider=True):
     accent = theme["accent"]
+    size, leading = (7.2, 9.5) if theme["epure"] else (_NOTES_SIZE, _NOTES_LINE_H)
+    max_lines = int((CONTENT_BOTTOM - (top + 14)) // leading)
+    if max_lines < 1:
+        return groups
     if divider:
         page.line(MARGIN, top - 10, A4_W - MARGIN, top - 10, BORDER, 0.6)
-    page.text(MARGIN, top, title, 6.2, True, accent)
+    page.text(MARGIN, top, title, 7.6 if theme["epure"] else 6.2, True, accent)
     col_gap = 18
     col_w = (CONTENT_W - col_gap) / 2
-    max_lines = max(1, int((CONTENT_BOTTOM - (top + 14)) // _NOTES_LINE_H))
     packed, leftover = _pack_notes(groups, 2, max_lines)
     for index, lines in enumerate(packed):
         x = MARGIN + index * (col_w + col_gap)
         y = top + 15
         for line in lines:
-            page.text(x, y, line, _NOTES_SIZE, False, MUTED, "nw", max_width=col_w)
-            y += _NOTES_LINE_H
+            page.text(x, y, line, size, False, MUTED, "nw", max_width=col_w)
+            y += leading
     return leftover
 
 
-def _notes_height(groups):
+def _notes_height(groups, leading=_NOTES_LINE_H):
     total = sum(len(group) for group in groups)
-    lines_per_col = max(1, math.ceil(total / 2.0))
-    return 15 + lines_per_col * _NOTES_LINE_H
+    return 15 + max(1, math.ceil(total / 2.0)) * leading
 
 
 # ---------------------------------------------------------------------------
@@ -1295,7 +1518,30 @@ def _paginate_chunks(lines, heights, first_full, cont_full, cont_last, total):
     return chunks
 
 
-def build_document_pages(dossier, doc, totals=None, template_override=None):
+def _paginate_epure(lines, heights, first_full, cont_full, cont_last):
+    remaining = sum(heights)
+    chunks = []
+    offset = 0
+    while offset < len(lines):
+        if chunks and remaining <= cont_last + 0.01:
+            return [*chunks, lines[offset:]]
+        capacity = first_full if not chunks else cont_full
+        end, used = offset, 0.0
+        while end < len(lines) and used + heights[end] <= capacity + 0.01:
+            if end == len(lines) - 1 and end > offset:
+                break
+            used += heights[end]
+            end += 1
+        if end == offset and chunks:
+            raise ValueError("Le détail de la pièce dépasse la hauteur utile d’une page.")
+        chunks.append(lines[offset:end])
+        remaining -= used
+        offset = end
+    # Une ligne indivisible peut occuper seule la place des totaux.
+    return [*chunks, []]
+
+
+def build_document_pages(dossier, doc, totals=None, template_override=None, *, epure=False, logo=None):
 
     """Construit les pages A4 d'une piece commerciale.
 
@@ -1314,9 +1560,14 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
     partner = dossier.partner(doc.get("partner_id")) or {}
     template = (model.normalise_template(template_override)
                 if template_override else model.document_template(doc, settings))
-    theme = _theme(template)
+    if epure and template["builtin"]:
+        template = {**template, "accent": "#243C34", "accent2": "#527B68",
+                    "header": "minimal", "table": "accent", "footer": "plain"}
+    theme = _theme(template, epure)
     education = model.education_enabled(dossier)
     lines = list(doc.get("lines") or [])
+    if model.formation_vat(doc):
+        lines = [{**line, "vat_rate": 0.0} for line in lines]
     # Demande de prix « sans tarif » : ni totaux, ni TVA, ni règlement.
     no_prices = (model.is_price_request(doc)
                  and not model.price_request_with_prices(doc))
@@ -1328,25 +1579,35 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
     # gauche, puis le tableau de TVA sur toute la largeur. La hauteur réservée
     # dans la pagination est celle de cet ensemble, jamais celle des seuls
     # totaux, pour qu'aucun bloc ne chevauche les mentions légales.
-    discount_h = 0 if no_prices else _discount_detail_height(doc, totals)
+    detail = not no_prices and (not epure or any(row.get("key") not in
+        {"amount_ht", "vat", "amount_ttc", "deposit", "net_to_pay"} for row in totals.get("breakdown", [])))
+    discount_h = _discount_detail_height(doc, totals) if detail else 0
     exempt_note = model.vat_exemption_note(dossier, doc)
     vat_h = 0 if no_prices else _vat_table_height(totals, exempt_note)
-    left_top_h = 58 if no_prices else max(totals_h, discount_h + 8 + 60)
+    payment_h = (38 + 12 * len(_payment_rows(doc, partner, theme, settings))) if epure else 60
+    left_h = discount_h
+    if theme["show_payment_card"]:
+        left_h += (8 if discount_h else 0) + payment_h
+    left_top_h = 58 if no_prices else max(totals_h, left_h if epure else discount_h + 8 + payment_h)
     footer_h = (left_top_h if no_prices else left_top_h + 10 + vat_h)
-    notes = [str(note) for note in model.legal_notes(dossier, doc) if str(note or "").strip()]
+    notes = [str(note) for note in model.legal_notes(dossier, doc) if str(note or "").strip()
+             and not (exempt_note and model.is_vat_exemption_mention(note))]
     footer_extra = str(company.get("doc_footer_text") or "").strip()
     if footer_extra:
         notes.append(footer_extra)
-    note_groups = _wrapped_notes(notes, (CONTENT_W - 18) / 2)
-    notes_h = _notes_height(note_groups)
+    note_groups = _wrapped_notes(notes, (CONTENT_W - 18) / 2, 7.2 if epure else _NOTES_SIZE)
+    notes_h = _notes_height(note_groups, 9.5 if epure else _NOTES_LINE_H)
 
     # Pages : on reserve sur la derniere page la place des totaux et d'un
     # bloc de mentions lisible. Le reste des lignes remplit les pages.
     cont_top = 62.0
     first_page = Page("first")
-    _draw_header(first_page, company, doc, settings, theme)
-    table_top = _draw_hero(first_page, doc, partner, totals, theme, template["name"])
-    parties_bottom = _draw_parties(first_page, dossier, doc, theme, table_top)
+    if epure:
+        parties_bottom = _draw_epure_head(first_page, dossier, doc, partner, theme, logo)
+    else:
+        _draw_header(first_page, company, doc, settings, theme)
+        table_top = _draw_hero(first_page, doc, partner, totals, theme, template["name"])
+        parties_bottom = _draw_parties(first_page, dossier, doc, theme, table_top)
     # Texte libre d'en-tête, saisi dans Paramètres société : il se place sous
     # les parties et avant le détail des lignes, sans jamais recouvrir le
     # tableau (la hauteur du bloc décale le tableau).
@@ -1363,9 +1624,10 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
     # petite respiration) : l'ancien minimum fixe de 76 pt laissait une bande
     # vide sous les totaux et poussait des lignes sur une seconde page alors
     # qu'elles tenaient sur la premiere.
-    totals_gap = 22.0
-    notes_gap = 26.0
-    notes_reserve = max(34.0, min(notes_h + 6.0, 150.0))
+    totals_gap = 13.0 if epure else 22.0
+    notes_gap = 18.0 if epure else 26.0
+    notes_reserve = min(notes_h + 6.0, 150.0) if epure and note_groups else (
+        0.0 if epure else max(34.0, min(notes_h + 6.0, 150.0)))
 
     def _caps(variant, gap_totals, gap_notes):
         """Hauteurs utiles du tableau : premiere/continuation, avec/sans pied."""
@@ -1392,6 +1654,9 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
         (0.80, 12.0, 13.0, 17.5, 4.0),
         (0.76, 11.0, 12.0, 17.0, 3.6),
     )
+    if epure:
+        fit_levels = ((1.0, 13.0, 18.0, 21.0, 7.0), (0.9, 11.0, 16.0, 19.0, 5.2),
+                      (0.8, 10.0, 15.0, 17.0, 3.8))
     line_heights = [_line_row_height(line, theme) for line in lines]
     single_page = False
     for scale, gap_totals, gap_notes, head_h, row_pad in fit_levels:
@@ -1416,6 +1681,11 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
     total_height = sum(line_heights)
     if single_page or total_height <= first_cap_last + 0.01:
         chunks = [lines]
+    elif epure:
+        maximum = min(cont_cap_full, cont_cap_last, first_cap_full if first_cap_full >= 80 else cont_cap_full)
+        lines = _split_epure_lines(lines, theme, max(80, maximum))
+        heights = [_line_row_height(line, theme) for line in lines]
+        chunks = _paginate_epure(lines, heights, first_cap_full, cont_cap_full, cont_cap_last)
     else:
         chunks = _paginate_chunks(lines, line_heights, first_cap_full,
                                   cont_cap_full, cont_cap_last, total_height)
@@ -1432,7 +1702,9 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
             _draw_continuation_header(page, company, doc, theme)
             top = cont_top
         pages.append(page)
-        table_bottom, _count = _draw_table(page, doc, page_lines, top, theme)
+        table_bottom = top
+        if page_lines or not epure or not lines:
+            table_bottom, _count = _draw_table(page, doc, page_lines, top, theme)
 
         if index < len(chunks) - 1:
             page.text(A4_W - MARGIN, CONTENT_BOTTOM - 6, "Suite page suivante  ›",
@@ -1445,21 +1717,21 @@ def build_document_pages(dossier, doc, totals=None, template_override=None):
         if no_prices:
             vat_bottom = _draw_offer_card(page, doc, totals_top, theme)
         else:
-            totals_bottom = _draw_totals(page, totals, totals_top, theme)
-            discount_bottom = _draw_discount_detail(page, doc, totals, totals_top,
-                                                    280.0, theme)
+            _draw_totals(page, totals, totals_top, theme)
+            discount_bottom = (_draw_discount_detail(page, doc, totals, totals_top, 280.0, theme)
+                               if detail else totals_top)
             if theme.get("show_payment_card", True):
-                payment_top = discount_bottom + 8
-                payment_height = max(48.0, left_top_h - discount_h - 8)
+                payment_top = discount_bottom + (8 if detail else 0)
+                payment_height = payment_h if epure else max(48.0, left_top_h - discount_h - 8)
                 _draw_payment_card(page, doc, partner, totals,
                                    payment_top, payment_height, theme, settings)
             vat_top = totals_top + left_top_h + 10
             vat_bottom = _draw_vat_table(page, totals, vat_top, theme, exempt_note)
         residual_groups = note_groups
         if residual_groups:
-            needed = _notes_height(residual_groups)
-            notes_top = max(vat_bottom + notes_gap, CONTENT_BOTTOM - needed)
-            notes_top = min(notes_top, CONTENT_BOTTOM - 24)
+            notes_top = vat_bottom + notes_gap
+            if not epure:
+                notes_top = min(max(notes_top, CONTENT_BOTTOM - notes_h), CONTENT_BOTTOM - 24)
             residual_groups = _draw_notes(page, residual_groups, notes_top, theme)
         # Mentions restantes : annexes, egalement avec un pied fixe.
         while residual_groups:

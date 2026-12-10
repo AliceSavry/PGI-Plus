@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="GED&amp;ON Plus" Language="1036" Version="1.10.0"
+           Manufacturer="PGI Plus" UpgradeCode="{94BB82AB-337F-4F8E-AA20-696002E81C65}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="Une version plus recente de GED&amp;ON Plus est deja installee." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="GedonIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="GedonIcon" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="PGI" Name="PGI Plus">
+          <Directory Id="INSTALLFOLDER" Name="GED&amp;ON Plus" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="SHORTCUTDIR" Name="PGI Plus" />
+      </Directory>
+    </Directory>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="Program" Guid="{4F508718-57D1-4B58-9FBA-E5CB2EBF2287}" Win64="yes">
+        <File Id="GedonPlusExe" Name="GedonPlus.exe" Source="$(var.GedonExe)" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveParentFolder" Directory="PGI" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\PGIPlus\GedonPlus" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="SHORTCUTDIR">
+      <Component Id="Shortcut" Guid="{DB404A94-43CB-4DCE-BF39-DDF6D067604F}" Win64="yes">
+        <Shortcut Id="StartMenu" Name="GED&amp;ON Plus" Target="[INSTALLFOLDER]GedonPlus.exe" WorkingDirectory="INSTALLFOLDER" Icon="GedonIcon" />
+        <RemoveFolder Id="RemoveShortcutFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\PGIPlus\GedonPlus" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Main" Title="GED&amp;ON Plus" Level="1"><ComponentRef Id="Program" /><ComponentRef Id="Shortcut" /></Feature>
+  </Product>
+</Wix>

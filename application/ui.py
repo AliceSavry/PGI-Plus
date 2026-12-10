@@ -180,9 +180,9 @@ def draw_brand_logo(canvas, size=34, background=None):
         if background is not None:
             canvas.configure(bg=background)
         canvas.delete("all")
-        canvas.create_rectangle(0, 0, size, size, fill=ORANGE, outline="")
+        canvas.create_rectangle(0, 0, size, size, fill="#CF7863", outline="")
         canvas.create_rectangle(2, 2, size - 2, size - 2,
-                                outline=blend(ORANGE, WHITE, 0.28))
+                                outline=blend("#CF7863", WHITE, 0.28))
         canvas.create_text(size / 2, size / 2, text="G+", fill=WHITE,
                            font=_font(max(8, int(round(size * 0.40))), True))
     except tk.TclError:
@@ -26015,7 +26015,7 @@ class GestionPlusApp:
 
         L'ancien chemin « logos/logo-entreprise.png » était commun à tous les
         dossiers : le logo de Cor-Tech pouvait donc remplacer celui d'Alice
-        Savry. Chaque dossier reçoit maintenant son propre sous-dossier, dérivé
+        de test. Chaque dossier reçoit maintenant son propre sous-dossier, dérivé
         de son chemin et de son code Suite Plus.
         """
         code = ""

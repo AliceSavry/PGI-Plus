@@ -1,0 +1,44 @@
+{
+  "name": "projet-plus",
+  "version": "1.1.5",
+  "private": true,
+  "description": "Espace de gestion de projet hors connexion",
+  "author": "PGI Plus",
+  "main": "main.cjs",
+  "scripts": {
+    "build:interface": "npm --prefix workspace run build",
+    "start": "electron .",
+    "test": "node --check main.cjs && node --check preload.cjs && node --test updates.test.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "fr.projetplus.app",
+    "productName": "Projet Plus",
+    "files": ["main.cjs", "preload.cjs", "updates.cjs"],
+    "extraResources": [
+      { "from": "workspace/out", "to": "workspace" },
+      { "from": "build/icon.png", "to": "workspace/icon.png" }
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "target": "dmg",
+      "artifactName": "ProjetPlus-macOS.dmg",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "minimumSystemVersion": "13.0",
+      "category": "public.app-category.productivity"
+    },
+    "win": { "target": "msi", "icon": "build/icon.ico", "signExecutable": false },
+    "msi": {
+      "artifactName": "ProjetPlus-Windows-x64.msi",
+      "perMachine": false,
+      "upgradeCode": "5043B9E4-769E-5BDA-A6AE-8574532C4B40",
+      "createDesktopShortcut": false
+    },
+    "linux": { "category": "Office", "executableName": "projet-plus" }
+  }
+}

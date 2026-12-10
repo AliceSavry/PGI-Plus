@@ -1,0 +1,6 @@
+/native/target/
+/native/donnees-gedon/
+/plateformes/android/.gradle/
+/plateformes/android/local.properties
+/plateformes/android/build/
+/plateformes/android/app/build/

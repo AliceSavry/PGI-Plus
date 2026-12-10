@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solution Plus · Épure Workspace</title>
+  <link rel="preload" href="/epure/assets/polices/Inter.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/epure/assets/polices/Manrope.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="icon" href="/epure/assets/monogramme.svg">
+  <link rel="stylesheet" href="/epure/epure.css">
+  <script type="module" src="/epure/shell.js"></script>
+</head>
+<body>
+  <div class="symbols" aria-hidden="true"><!-- Pictogrammes Épure --></div>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <header class="top">
+    <a class="brand" href="/">
+      <img src="/epure/assets/monogramme.svg" alt="" width="34" height="34">
+      <span><strong>Solution Plus</strong><small>Épure Workspace</small></span>
+    </a>
+    <div class="top-actions">
+      <button id="ouvrir-commandes" class="command" aria-label="Ouvrir la palette de commandes"><span>Rechercher</span> <kbd>⌘ K</kbd></button>
+      <nav id="pastilles" aria-label="Applications"></nav>
+      <div class="window-actions" id="window-actions" hidden>
+        <button id="float" title="Ouvrir en fenêtre séparée" aria-label="Ouvrir en fenêtre séparée">↗</button>
+        <button id="fullscreen" title="Plein écran" aria-label="Plein écran">⛶</button>
+      </div>
+    </div>
+  </header>
+  <div class="layout">
+    <aside id="navigation" aria-label="Navigation du dossier" hidden></aside>
+    <main id="contenu" tabindex="-1"></main>
+  </div>
+  <p id="statut" role="status" aria-live="polite"></p>
+  <dialog id="palette" aria-labelledby="titre-palette">
+    <div class="dialog-head"><h2 id="titre-palette">Palette de commandes</h2><button data-close="palette" aria-label="Fermer">×</button></div>
+    <input id="recherche" type="search" placeholder="Application, dossier, facture, client…" aria-label="Rechercher une commande ou une donnée">
+    <div id="resultats"></div>
+  </dialog>
+  <dialog id="formulaire" aria-labelledby="titre-form">
+    <div class="dialog-head"><h2 id="titre-form"></h2><button data-close="formulaire" aria-label="Fermer">×</button></div>
+    <form id="action-form"><div id="champs"></div><p id="erreur" role="alert"></p><button class="primary" type="submit">Enregistrer</button></form>
+  </dialog>
+  <div id="intro" hidden role="dialog" aria-modal="true" aria-label="Introduction Solution Plus">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="9" width="48" height="13" rx="4"/><rect x="8" y="27" width="23" height="29" rx="4"/><rect x="36" y="27" width="20" height="19" rx="4"/></svg>
+    <strong>SOLUTION PLUS</strong><span>LA MAÎTRISE EN TOUTE SIMPLICITÉ</span>
+    <button id="passer-intro">Passer l’introduction</button>
+  </div>
+</body>
+</html>

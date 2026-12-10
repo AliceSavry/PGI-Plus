@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14263d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Projet Plus 1.9</title>
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <header id="tools">
+    <strong><img alt="" src="./icon-192.png" width="30" height="30"> Projet Plus</strong>
+    <div class="actions">
+      <select id="views" aria-label="Aller à">
+        <option value="dashboard">Tableau de bord</option><option value="projects">Dossiers</option>
+        <option value="kanban">Kanban</option><option value="gantt">Gantt</option>
+        <option value="table">Gridcraft</option><option value="docs">Wordcraft</option>
+        <option value="pdf">PDFCraft</option><option value="presentation">Deckcraft</option>
+        <option value="charts">Graphiques</option><option value="watch">Veille</option>
+        <option value="crm">Gestion Plus</option><option value="billing">Facturation</option>
+        <option value="suite">Modules PGI Plus</option>
+      </select>
+      <button id="new" type="button" disabled>Nouveau projet</button>
+      <button id="open" type="button" disabled>Ouvrir une sauvegarde</button>
+      <button id="backup" type="button" disabled>Enregistrer une copie</button>
+      <button id="update" type="button">Vérifier la mise à jour</button>
+    </div>
+    <input id="file" type="file" hidden>
+  </header>
+  <main>
+    <p id="status" role="status">Ouverture de Projet Plus…</p>
+    <div id="workspace"><canvas id="app" aria-label="Espace de travail Projet Plus" tabindex="0"></canvas></div>
+  </main>
+  <script src="./pwa-updates.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

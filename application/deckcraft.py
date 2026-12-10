@@ -570,7 +570,11 @@ def slide_ops(deck, slide, index=0, total=0, footer=""):
     else:  # titre_contenu
         _text_ops(ops, 60, 50, title, 34, True, title_c, 840, 44, max_lines=2)
         ops.append(("rect", 60, 104, 90, 6, accent))
-        _bullets_ops(ops, 62, 145, bullets, 20, text_c, 830, 32, max_lines=10)
+        if slide.get("gedon_atelier") and subtitle:
+            _text_ops(ops, 62, 123, subtitle, 16, False, muted, 820, 22, max_lines=1)
+            _bullets_ops(ops, 62, 162, bullets, 20, text_c, 830, 32, max_lines=10)
+        else:
+            _bullets_ops(ops, 62, 145, bullets, 20, text_c, 830, 32, max_lines=10)
     if footer:
         ops.append(("text", 60, SLIDE_H - 30, footer, 11, False, muted, "nw"))
     if total:
@@ -912,7 +916,8 @@ def export_pptx(deck, path, footer=""):
            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
            '<Application>Gestion Plus Présentation</Application><Company>Gestion Plus</Company>'
            '</Properties>')
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    if isinstance(path,(str,bytes,os.PathLike)):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", "\n".join(content_types))
         archive.writestr("_rels/.rels", rels)

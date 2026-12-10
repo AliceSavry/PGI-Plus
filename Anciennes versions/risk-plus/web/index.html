@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14263d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Risk Plus 3.2</title>
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <header id="tools">
+    <strong><img alt="" src="./icon-192.png" width="30" height="30"> Risk Plus</strong>
+    <div class="actions">
+      <select id="views" aria-label="Aller à">
+        <option value="dashboard">Tableau de bord</option><option value="dossiers">Dossiers</option>
+        <option value="audit">Diagnostic qualité</option><option value="risks">Analyse des risques</option>
+        <option value="actions">Plan d’actions</option><option value="kanban">Kanban</option>
+        <option value="duerp">DUERP</option><option value="objectives">Objectifs SMART</option>
+        <option value="documents">Documents</option><option value="guide">Guide</option>
+      </select>
+      <button id="open" type="button" disabled>Ouvrir une copie</button>
+      <button id="backup" type="button" disabled>Enregistrer une copie</button>
+      <button id="update" type="button">Vérifier la mise à jour</button>
+    </div>
+    <input id="file" type="file" hidden>
+  </header>
+  <main>
+    <p id="status" role="status">Ouverture de Risk Plus…</p>
+    <div id="workspace"><canvas id="app" aria-label="Espace de travail Risk Plus" tabindex="0"></canvas></div>
+  </main>
+  <script src="./pwa-updates.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

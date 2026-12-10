@@ -1,0 +1,886 @@
+{
+ "version": 1,
+ "target": {
+  "path": "Diagnostic_Risque_Qualite_3.4.xlsx",
+  "sha256": "9cbfac55058254a01f0764f4393c42828b8e7c13f539b5e7d32e2fe225814bd9",
+  "format": "OOXML workbook (ZIP), not a native executable"
+ },
+ "method": "Cell formulas extracted from the workbook XML (no native code exists); addresses are Sheet!Cell.",
+ "values": [
+  {
+   "name": "planned questions",
+   "group": "quality audit",
+   "address": "'Synthèse'!B6",
+   "source": "'Synthèse'!B6 — COUNTIFS on the scope flag I=1",
+   "formula": "COUNTIFS('Audit qualité'!$I$7:$I$131,1)",
+   "cached": 125,
+   "value": 125
+  },
+  {
+   "name": "questions documented",
+   "group": "quality audit",
+   "address": "'Synthèse'!B7",
+   "source": "'Synthèse'!B7 — planned + G='Documenté'",
+   "formula": "COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$G$7:$G$131,\"Documenté\")",
+   "cached": 0,
+   "value": 0
+  },
+  {
+   "name": "questions not evaluated",
+   "group": "quality audit",
+   "address": "'Synthèse'!B8",
+   "source": "'Synthèse'!B8 — B6-B12-B9",
+   "formula": "B6-B12-B9",
+   "cached": 100,
+   "value": 100
+  },
+  {
+   "name": "justified exclusions",
+   "group": "quality audit",
+   "address": "'Synthèse'!B9",
+   "source": "'Synthèse'!B9 — planned + G='Documenté' + D='Non applicable'",
+   "formula": "COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$G$7:$G$131,\"Documenté\",'Audit qualité'!$D$7:$D$131,\"Non applicable\")",
+   "cached": 0,
+   "value": 0
+  },
+  {
+   "name": "progress",
+   "group": "quality audit",
+   "address": "'Synthèse'!B10",
+   "source": "'Synthèse'!B10 — B12/(B6-B9), blank when denominator is 0",
+   "formula": "IF(B6-B9=0,\"\",B12/(B6-B9))",
+   "cached": 0.2,
+   "value": 0.2
+  },
+  {
+   "name": "improvement actions proposed",
+   "group": "quality audit",
+   "address": "'Synthèse'!B11",
+   "source": "'Synthèse'!B11 — non-empty C7:C16",
+   "formula": "COUNTIFS('Actions qualité'!$C$7:$C$16,\"<>\")",
+   "cached": 0,
+   "value": 0
+  },
+  {
+   "name": "questions evaluated (excluding NA)",
+   "group": "quality audit",
+   "address": "'Synthèse'!B12",
+   "source": "'Synthèse'!B12 — planned + N=1",
+   "formula": "COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$N$7:$N$131,1)",
+   "cached": 25,
+   "value": 25
+  },
+  {
+   "name": "theme table",
+   "group": "quality audit",
+   "address": "'Synthèse'!B16:K20",
+   "source": "'Synthèse'!B16:K20 — B=count, C-I=share of planned, J=progress, K=reading",
+   "formula": "COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$A$7:$A$131,A16)",
+   "cached": 25,
+   "value": 25
+  },
+  {
+   "name": "framework table",
+   "group": "quality audit",
+   "address": "'Synthèse'!B29:K32",
+   "source": "'Synthèse'!B29:K32 — J/K/L/M flags select the framework; same columns as themes",
+   "formula": "COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$J$7:$J$131,1)",
+   "cached": 50,
+   "value": 50
+  },
+  {
+   "name": "points satisfied observed",
+   "group": "quality audit",
+   "address": "'Synthèse'!N63:N66",
+   "source": "'Synthèse'!N63:N66 — (H+I)*B/evaluated count",
+   "formula": "IF(COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$J$7:$J$131,1,'Audit qualité'!$N$7:$N$131,1)=0,\"\",(H29+I29)*B29/COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$J$7:$J$131,1,'Audit qualité'!$N$7:$N$131,1))",
+   "cached": 0.92,
+   "value": 0.92
+  },
+  {
+   "name": "reading label",
+   "group": "quality audit",
+   "address": "'Synthèse'!K16",
+   "source": "'Synthèse'!K16 — Non prévu / À poursuivre / Constats à compléter / Questions documentées",
+   "formula": "IF(B16=0,\"Non prévu pour ce scope\",IF(COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$A$7:$A$131,A16,'Audit qualité'!$N$7:$N$131,1)+COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$A$7:$A$131,A16,'Audit qualité'!$G$7:$G$131,\"Documenté\",'Audit qualité'!$D$7:$D$131,\"Non applicable\")<B16,\"À poursuivre\",IF(COUNTIFS('Audit qualité'!$I$7:$I$131,1,'Audit qualité'!$A$7:$A$131,A16,'Audit qualité'!$G$7:$G$131,\"Documenté\")<B16,\"Constats à compléter\",\"Questions documentées\")))",
+   "cached": "Constats à compléter",
+   "value": "Constats à compléter"
+  },
+  {
+   "name": "documented badge",
+   "group": "quality audit",
+   "address": "'Audit qualité'!G7",
+   "source": "'Audit qualité'!G7 — D empty/Non évalué, invalid status, missing finding, NA justification",
+   "formula": "IF(OR(D7=\"\",D7=\"Non évalué\"),\"À évaluer\",IF(COUNTIF($V$2:$V$7,D7)=0,\"Statut invalide\",IF(E7=\"\",IF(D7=\"Non applicable\",\"Justifier l’exclusion\",\"Ajouter un constat\"),\"Documenté\")))",
+   "cached": "Ajouter un constat",
+   "value": "Ajouter un constat"
+  },
+  {
+   "name": "evaluated flag",
+   "group": "quality audit",
+   "address": "'Audit qualité'!N7",
+   "source": "'Audit qualité'!N7 — valid status, not Non évalué, not Non applicable",
+   "formula": "IF(AND(COUNTIF($V$2:$V$7,D7)>0,D7<>\"Non évalué\",D7<>\"Non applicable\",D7<>\"\"),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "scope flag",
+   "group": "quality audit",
+   "address": "'Audit qualité'!I7",
+   "source": "'Audit qualité'!I7 — SEARCH of each Consignes!B10:B13 in F7:F131",
+   "formula": "IF(OR(AND(Consignes!B10<>\"\",ISNUMBER(SEARCH(Consignes!B10,F7))),AND(Consignes!B11<>\"\",ISNUMBER(SEARCH(Consignes!B11,F7))),AND(Consignes!B12<>\"\",ISNUMBER(SEARCH(Consignes!B12,F7))),AND(Consignes!B13<>\"\",ISNUMBER(SEARCH(Consignes!B13,F7)))),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "framework flag ISO 9001",
+   "group": "quality audit",
+   "address": "'Audit qualité'!J7",
+   "source": "'Audit qualité'!J7 — SEARCH('ISO 9001',F)",
+   "formula": "IF(ISNUMBER(SEARCH(\"ISO 9001\",F7)),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "framework flag ISO 14001",
+   "group": "quality audit",
+   "address": "'Audit qualité'!K7",
+   "source": "'Audit qualité'!K7 — SEARCH('ISO 14001',F)",
+   "formula": "IF(ISNUMBER(SEARCH(\"ISO 14001\",F7)),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "framework flag ISO 45001",
+   "group": "quality audit",
+   "address": "'Audit qualité'!L7",
+   "source": "'Audit qualité'!L7 — SEARCH('ISO 45001',F)",
+   "formula": "IF(ISNUMBER(SEARCH(\"ISO 45001\",F7)),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "framework flag MASE",
+   "group": "quality audit",
+   "address": "'Audit qualité'!M7",
+   "source": "'Audit qualité'!M7 — SEARCH('MASE',F)",
+   "formula": "IF(ISNUMBER(SEARCH(\"MASE\",F7)),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "question status list",
+   "group": "quality audit",
+   "address": "'Audit qualité'!V2:V7",
+   "source": "'Audit qualité'!V2:V7 — data validation list on D7:D131",
+   "value": "Conforme"
+  },
+  {
+   "name": "risk frequency",
+   "group": "risk",
+   "address": "'Matrice des risques'!D4",
+   "source": "'Matrice des risques'!D4 — data validation 1,2,3,4,5",
+   "value": 5
+  },
+  {
+   "name": "global gravity",
+   "group": "risk",
+   "address": "'Matrice des risques'!J4",
+   "source": "'Matrice des risques'!J4 — MIN(5, MAX(G:I)+bonus); bonus if MAX<5 and two dimensions >=3",
+   "formula": "IF(COUNT(G4:I4)<3,\"\",IF(OR(MIN(G4:I4)<0,MAX(G4:I4)>5),\"ERREUR\",MIN(5,MAX(G4:I4)+IF(AND(MAX(G4:I4)<5,COUNTIF(G4:I4,\">=3\")>=2),1,0))))",
+   "cached": 4,
+   "value": 4
+  },
+  {
+   "name": "frequency label",
+   "group": "risk",
+   "address": "'Matrice des risques'!E4",
+   "source": "'Matrice des risques'!E4 — label & \" - \" & definition from 'Echèles de cotation'!A5:C9",
+   "formula": "IF(D4=\"\",\"\",VLOOKUP(D4,'Echèles de cotation'!$A$5:$C$9,2,FALSE)&\" - \"&VLOOKUP(D4,'Echèles de cotation'!$A$5:$C$9,3,FALSE))",
+   "cached": "Très fréquent - Au moins une fois par semaine",
+   "value": "Très fréquent - Au moins une fois par semaine"
+  },
+  {
+   "name": "gravity label",
+   "group": "risk",
+   "address": "'Matrice des risques'!K4",
+   "source": "'Matrice des risques'!K4 — label & \" - \" & definition from 'Echèles de cotation'!A13:C17",
+   "formula": "IF(J4=\"\",\"\",VLOOKUP(J4,'Echèles de cotation'!$A$13:$C$17,2,FALSE)&\" - \"&VLOOKUP(J4,'Echèles de cotation'!$A$13:$C$17,3,FALSE))",
+   "cached": "Grave - Le scénario entraîne des conséquences majeures dans au moins un domaine. Les dommages sont importants, durables ou difficilement réversibles. Ils peuvent provoquer une atteinte grave à la santé, des pertes financières majeures, une désorganisation prolongée de l'activité ou des dommages environnementaux importants, sans atteindre le niveau catastrophique.",
+   "value": "Grave - Le scénario entraîne des conséquences majeures dans au moins un domaine. Les dommages sont importants, durables ou difficilement réversibles. Ils peuvent provoquer une atteinte grave à la santé, des pertes financières majeures, une désorganisation prolongée de l'activité ou des dommages environnementaux importants, sans atteindre le niveau catastrophique."
+  },
+  {
+   "name": "co-gravity rule",
+   "group": "risk",
+   "address": "'Echèles de cotation'!A20",
+   "source": "'Echèles de cotation'!A20 — one extra point, capped at 5",
+   "value": "Si plusieurs co-gravités importantes sont détectées, un point sera affectée en plus à la note de gravité globale, sans jamais dépasser 5."
+  },
+  {
+   "name": "criticality",
+   "group": "risk",
+   "address": "'Matrice des risques'!L4",
+   "source": "'Matrice des risques'!L4 — IFERROR((D4*J4)/25,\"\")",
+   "formula": "IFERROR((D4*J4)/25,\"\")",
+   "cached": 0.8,
+   "value": 0.8
+  },
+  {
+   "name": "control level",
+   "group": "risk",
+   "address": "'Matrice des risques'!M4",
+   "source": "'Matrice des risques'!M4 — data validation 0,1,2,3,4,5",
+   "value": 0
+  },
+  {
+   "name": "control label",
+   "group": "risk",
+   "address": "'Matrice des risques'!N4",
+   "source": "'Matrice des risques'!N4 — VLOOKUP(M4,'Echèles de cotation'!A60:C65)",
+   "formula": "IF(M4=\"\",\"\",VLOOKUP(M4,'Echèles de cotation'!$A$60:$C$65,2,FALSE)&\" - \"&VLOOKUP(M4,'Echèles de cotation'!$A$60:$C$65,3,FALSE))",
+   "cached": "Absence de maîtrise - Aucune mesure de prévention, de protection ou de contrôle n'est identifiée. Le risque n'est pas pris en compte par l'entreprise.",
+   "value": "Absence de maîtrise - Aucune mesure de prévention, de protection ou de contrôle n'est identifiée. Le risque n'est pas pris en compte par l'entreprise."
+  },
+  {
+   "name": "priority",
+   "group": "risk",
+   "address": "'Matrice des risques'!O4",
+   "source": "'Matrice des risques'!O4 — L4*((4-(M4-1))/5)",
+   "formula": "IF(M4=\"\",\"\",(L4*((4-(M4-1))/5)))",
+   "cached": 0.8,
+   "value": 0.8
+  },
+  {
+   "name": "admissibility",
+   "group": "risk",
+   "address": "'Risques Prioritaires'!L4",
+   "source": "'Risques Prioritaires'!L4 — title, numeric integer F/G/M, F 1-5, M/G 0-5, example filter",
+   "formula": "IF(AND(J4<>\"\",ISNUMBER(M4),ISNUMBER(N4),ISNUMBER(K4),M4>=0,M4<=5,N4>=0,N4<=5,K4>=1,K4<=5,MOD(IF(ISNUMBER(M4),M4,0),1)=0,MOD(IF(ISNUMBER(N4),N4,0),1)=0,MOD(IF(ISNUMBER(K4),K4,0),1)=0,OR($B$4=1,P4=0)),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "sort key",
+   "group": "risk",
+   "address": "'Risques Prioritaires'!Q4",
+   "source": "'Risques Prioritaires'!Q4 — 6*M+5-G, 999 when inadmissible",
+   "formula": "IF(L4=0,999,6*M4+5-N4)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "priority rank",
+   "group": "risk",
+   "address": "'Risques Prioritaires'!O4",
+   "source": "'Risques Prioritaires'!O4 — RANK(Q4,Q4:Q1000,1)+COUNTIF(Q4:Q4,Q4)-1",
+   "formula": "IF(L4=0,\"\",RANK(Q4,$Q$4:$Q$1000,1)+COUNTIF($Q$4:Q4,Q4)-1)",
+   "cached": 2,
+   "value": 2
+  },
+  {
+   "name": "risk retained",
+   "group": "risk",
+   "address": "'Risques Prioritaires'!E5",
+   "source": "'Risques Prioritaires'!E5 — MIN(12,B5)",
+   "formula": "MIN(12,B5)",
+   "cached": 2,
+   "value": 2
+  },
+  {
+   "name": "admissible count",
+   "group": "risk",
+   "address": "'Risques Prioritaires'!B5",
+   "source": "'Risques Prioritaires'!B5 — COUNTIFS(L4:L1000,1)",
+   "formula": "COUNTIFS($L$4:$L$1000,1)",
+   "cached": 2,
+   "value": 2
+  },
+  {
+   "name": "include examples",
+   "group": "risk",
+   "address": "'Risques Prioritaires'!B4",
+   "source": "'Risques Prioritaires'!B4 — 0=excluded, 1=included",
+   "value": 1
+  },
+  {
+   "name": "example flag",
+   "group": "risk",
+   "address": "'Risques Prioritaires'!P4",
+   "source": "'Risques Prioritaires'!P4 — LEFT(J,5)='EX1 :' or 'EX2 :'",
+   "formula": "IF(OR(LEFT(J4,5)=\"EX1 :\",LEFT(J4,5)=\"EX2 :\"),1,0)",
+   "cached": 1,
+   "value": 1
+  },
+  {
+   "name": "risk category list",
+   "group": "risk",
+   "address": "'Nature des risques'!A1:A9",
+   "source": "'Nature des risques'!A1:A9 — 9 categories",
+   "value": "Risques stratégiques"
+  },
+  {
+   "name": "action constat",
+   "group": "actions",
+   "address": "'Actions qualité'!B7",
+   "source": "'Actions qualité'!B7 — INDEX/MATCH the question label in Audit H7:H131, return E",
+   "formula": "IF(A7=\"\",\"\",IF(COUNTIF('Audit qualité'!$H$7:$H$131,A7)=0,\"Question inconnue\",IF(INDEX('Audit qualité'!$E$7:$E$131,MATCH(A7,'Audit qualité'!$H$7:$H$131,0))=\"\",\"\",INDEX('Audit qualité'!$E$7:$E$131,MATCH(A7,'Audit qualité'!$H$7:$H$131,0)))))",
+   "value": ""
+  },
+  {
+   "name": "action check",
+   "group": "actions",
+   "address": "'Actions qualité'!G7",
+   "source": "'Actions qualité'!G7 — unknown question, incomplete, done, overdue, to follow",
+   "formula": "IF(A7=\"\",\"\",IF(B7=\"Question inconnue\",\"Question inconnue\",IF(OR(C7=\"\",D7=\"\",NOT(ISNUMBER(E7))),\"Compléter action, responsable et échéance\",IF(F7=\"Réalisée\",\"Réalisée\",IF(E7<TODAY(),\"Échéance dépassée\",\"À suivre\")))))",
+   "value": ""
+  },
+  {
+   "name": "action progress list",
+   "group": "actions",
+   "address": "'Actions qualité'!F7:F16",
+   "source": "'Actions qualité'!F7:F16 — À faire, En cours, Réalisée",
+   "value": "À faire"
+  },
+  {
+   "name": "bilan fields",
+   "group": "summary",
+   "address": "'Synthèse'!A55:A58",
+   "source": "'Synthèse'!A55:A58 — four free-text labels",
+   "value": "Ce qui fonctionne bien"
+  },
+  {
+   "name": "frequency scale",
+   "group": "rating scale",
+   "address": "'Echèles de cotation'!A5:C9",
+   "source": "'Echèles de cotation'!A5:C9 — level, label, definition",
+   "value": 1
+  },
+  {
+   "name": "gravity scale",
+   "group": "rating scale",
+   "address": "'Echèles de cotation'!A13:C17",
+   "source": "'Echèles de cotation'!A13:C17 — global gravity definition",
+   "value": 1
+  },
+  {
+   "name": "social scale",
+   "group": "rating scale",
+   "address": "'Echèles de cotation'!A24:C29",
+   "source": "'Echèles de cotation'!A24:C29 — 0-5",
+   "value": 0
+  },
+  {
+   "name": "economic scale",
+   "group": "rating scale",
+   "address": "'Echèles de cotation'!A34:C39",
+   "source": "'Echèles de cotation'!A34:C39 — 0-5",
+   "value": 0
+  },
+  {
+   "name": "financial thresholds",
+   "group": "rating scale",
+   "address": "'Echèles de cotation'!A44:B48",
+   "source": "'Echèles de cotation'!A44:B48 — 0.1%, 1%, 5%, 15% of turnover",
+   "value": 1
+  },
+  {
+   "name": "environmental scale",
+   "group": "rating scale",
+   "address": "'Echèles de cotation'!A52:C57",
+   "source": "'Echèles de cotation'!A52:C57 — 0-5",
+   "value": 0
+  },
+  {
+   "name": "control scale",
+   "group": "rating scale",
+   "address": "'Echèles de cotation'!A60:C65",
+   "source": "'Echèles de cotation'!A60:C65 — 0-5",
+   "value": 0
+  },
+  {
+   "name": "criticality bands",
+   "group": "rating scale",
+   "address": "'Matrice de criticité'!C29:E33",
+   "source": "'Matrice de criticité'!C29:E33 — 25 / 15-20 / 8-12 / 3-6 / 1-2; gaps 7, 13-14 and 21-24 are unreachable for F*G",
+   "value": 25
+  },
+  {
+   "name": "questions in the diagnostic",
+   "group": "quality audit",
+   "value": 125,
+   "source": "'Audit qualité'!A7:F131",
+   "unit": "questions"
+  },
+  {
+   "name": "common questions",
+   "group": "quality audit",
+   "value": 25,
+   "source": "'Audit qualité'!A7:A31",
+   "unit": "questions"
+  },
+  {
+   "name": "questions per specific theme",
+   "group": "quality audit",
+   "value": 25,
+   "source": "'Audit qualité'!A32:A131",
+   "unit": "questions"
+  },
+  {
+   "name": "questions for one scope",
+   "group": "quality audit",
+   "value": 50,
+   "source": "'Consignes'!A14 and 'Audit qualité'!I7",
+   "unit": "questions"
+  },
+  {
+   "name": "frameworks available",
+   "group": "quality audit",
+   "value": 4,
+   "source": "'Consignes'!B10:B13 = ISO 9001, ISO 14001, ISO 45001, MASE",
+   "unit": "frameworks"
+  },
+  {
+   "name": "status choices",
+   "group": "quality audit",
+   "value": 6,
+   "source": "'Audit qualité'!V2:V7",
+   "unit": "statuses"
+  },
+  {
+   "name": "risk categories",
+   "group": "risk",
+   "value": 9,
+   "source": "'Nature des risques'!A1:A9",
+   "unit": "categories"
+  },
+  {
+   "name": "priority risks retained",
+   "group": "risk",
+   "value": 12,
+   "source": "'Risques Prioritaires'!E5 = MIN(12,B5)",
+   "unit": "risks"
+  },
+  {
+   "name": "criticality denominator",
+   "group": "risk",
+   "value": 25,
+   "source": "'Matrice des risques'!L4 — (D4*J4)/25",
+   "unit": "scale",
+   "formula": "IFERROR((D4*J4)/25,\"\")"
+  },
+  {
+   "name": "action slots",
+   "group": "actions",
+   "value": 10,
+   "source": "'Actions qualité'!A7:F16",
+   "unit": "actions"
+  },
+  {
+   "name": "bilan free-text fields",
+   "group": "summary",
+   "value": 4,
+   "source": "'Synthèse'!A55:A58",
+   "unit": "fields"
+  },
+  {
+   "name": "dashboard demo planned questions",
+   "group": "summary",
+   "value": 125,
+   "source": "workbook cached 'Synthèse'!B6",
+   "unit": "questions"
+  },
+  {
+   "name": "dashboard demo evaluated questions",
+   "group": "summary",
+   "value": 25,
+   "source": "workbook cached 'Synthèse'!B12",
+   "unit": "questions"
+  },
+  {
+   "name": "dashboard demo justified exclusions",
+   "group": "summary",
+   "value": 0,
+   "source": "workbook cached 'Synthèse'!B9",
+   "unit": "questions"
+  },
+  {
+   "name": "dashboard demo not evaluated",
+   "group": "summary",
+   "value": 100,
+   "source": "workbook cached 'Synthèse'!B8",
+   "unit": "questions"
+  },
+  {
+   "name": "dashboard demo progress",
+   "group": "summary",
+   "value": 0.2,
+   "source": "workbook cached 'Synthèse'!B10",
+   "unit": "ratio"
+  },
+  {
+   "name": "dashboard demo conformity",
+   "group": "summary",
+   "value": 0.92,
+   "source": "workbook cached 'Synthèse'!N63:N66",
+   "unit": "ratio"
+  },
+  {
+   "name": "dashboard demo NC minor",
+   "group": "summary",
+   "value": 2,
+   "source": "workbook cached 'Synthèse'!G16",
+   "unit": "questions"
+  },
+  {
+   "name": "dashboard demo priority risks",
+   "group": "summary",
+   "value": 2,
+   "source": "workbook cached 'Risques Prioritaires'!E5",
+   "unit": "risks"
+  },
+  {
+   "name": "design top bar colour",
+   "group": "design",
+   "value": "#14263D",
+   "source": "Gestion Plus sibling project app/ui.py palette (NAVY)"
+  },
+  {
+   "name": "design sidebar colour",
+   "group": "design",
+   "value": "#F8FAFC",
+   "source": "Gestion Plus sibling project app/ui.py palette (CARD_ALT)"
+  },
+  {
+   "name": "design accent colour",
+   "group": "design",
+   "value": "#F5821F",
+   "source": "Gestion Plus sibling project app/ui.py palette (ORANGE)"
+  },
+  {
+   "name": "design card colour",
+   "group": "design",
+   "value": "#FFFFFF",
+   "source": "Gestion Plus sibling project app/ui.py palette (CARD)"
+  },
+  {
+   "name": "screen size for screenshot",
+   "group": "ui",
+   "value": 1440,
+   "source": "implementation constant",
+   "unit": "px width"
+  },
+  {
+   "name": "design page background",
+   "group": "design",
+   "value": "#F2F5F9",
+   "source": "Gestion Plus sibling project app/ui.py palette (BG)"
+  },
+  {
+   "name": "design font family",
+   "group": "design",
+   "value": "Segoe UI",
+   "source": "Gestion Plus sibling project app/ui.py palette (FONT)"
+  },
+  {
+   "name": "DUERP obligation from first employee",
+   "group": "DUERP law",
+   "value": true,
+   "source": "L4121-3; Service-Public F35360"
+  },
+  {
+   "name": "DUERP CSE consultation threshold",
+   "group": "DUERP law",
+   "value": 11,
+   "source": "L4121-3; CSE mandatory from 11 employees"
+  },
+  {
+   "name": "DUERP annual update threshold",
+   "group": "DUERP law",
+   "value": 11,
+   "source": "R4121-2 1°"
+  },
+  {
+   "name": "DUERP annual update required at 11+",
+   "group": "DUERP law",
+   "value": true,
+   "source": "R4121-2 1°"
+  },
+  {
+   "name": "DUERP annual programme threshold",
+   "group": "DUERP law",
+   "value": 50,
+   "source": "L4121-3-1 III 1°: programme annuel from 50 employees"
+  },
+  {
+   "name": "DUERP actions list under 50",
+   "group": "DUERP law",
+   "value": true,
+   "source": "L4121-3-1 III 2°: prevention/protection actions listed in the DUERP"
+  },
+  {
+   "name": "DUERP retention years",
+   "group": "DUERP law",
+   "value": 40,
+   "source": "L4121-3-1 V; R4121-4"
+  },
+  {
+   "name": "DUERP SPST transmission each update",
+   "group": "DUERP law",
+   "value": true,
+   "source": "L4121-3-1 VI"
+  },
+  {
+   "name": "DUERP digital deposit legal",
+   "group": "DUERP law",
+   "value": true,
+   "source": "L4121-3-1 V B"
+  },
+  {
+   "name": "DUERP digital portal status",
+   "group": "DUERP law",
+   "value": "en attente",
+   "source": "L4121-3-1 V B; R4121-4 keeps an internal copy until entry into force"
+  },
+  {
+   "name": "DUERP prevention principles count",
+   "group": "DUERP law",
+   "value": 9,
+   "source": "L4121-2"
+  },
+  {
+   "name": "DUERP risk score minimum",
+   "group": "DUERP method",
+   "value": 1,
+   "source": "Risk Plus extension (not in workbook): fréquence × gravité, 1..5 each"
+  },
+  {
+   "name": "DUERP risk score maximum",
+   "group": "DUERP method",
+   "value": 25,
+   "source": "Risk Plus extension (not in workbook): 5 × 5"
+  },
+  {
+   "name": "DUERP severity bands",
+   "group": "DUERP method",
+   "value": "1-4 Faible; 5-9 Modéré; 10-14 Élevé; 15-25 Critique",
+   "source": "Risk Plus extension (not in workbook); follows the workbook F × G spirit"
+  },
+  {
+   "name": "DUERP risk statuses",
+   "group": "DUERP method",
+   "value": "À évaluer; À traiter; Action définie; Maîtrisé; Vérifié",
+   "source": "Risk Plus extension (not in workbook)"
+  },
+  {
+   "name": "dossier kinds",
+   "group": "folders",
+   "value": 4,
+   "source": "Risk Plus extension: entreprise, entité/site, client/mission, dossier fictif"
+  },
+  {
+   "name": "DUERP annual programme required fields",
+   "group": "DUERP law",
+   "value": "mesures; conditions d'exécution; indicateurs de résultat; coût; ressources; calendrier",
+   "source": "L4121-3-1 III 1° a), b), c)"
+  },
+  {
+   "name": "DUERP C2P annex required",
+   "group": "DUERP law",
+   "value": true,
+   "source": "R4121-1-1: annex with exposure data and proportion of exposed workers"
+  },
+  {
+   "name": "rapport d'étonnement max pages",
+   "group": "documents",
+   "value": 2,
+   "source": "Notion - INTRODUCTION, Analyse initiale des risques et qualite de la PME : https://mescoursdegestion.notion.site/INTRODUCTION-Analyse-initiale-des-risques-et-qualit-de-la-PME-358d1f3f34b18043918bf648c22d66fb (piece a produire : 1 a 2 pages maximum)"
+  },
+  {
+   "name": "rapport d'étonnement evaluation criteria",
+   "group": "documents",
+   "value": 10,
+   "source": "Notion - INTRODUCTION, Analyse initiale des risques et qualite de la PME : https://mescoursdegestion.notion.site/INTRODUCTION-Analyse-initiale-des-risques-et-qualit-de-la-PME-358d1f3f34b18043918bf648c22d66fb (grille d'evaluation, 10 criteres)"
+  },
+  {
+   "name": "rapport d'étonnement observation themes",
+   "group": "documents",
+   "value": "L'ambiance & Sécurité; L'organisation & Rangement; La Communication; Les outils / Informatique; L'accueil client",
+   "source": "Notion - INTRODUCTION, Analyse initiale des risques et qualite de la PME : https://mescoursdegestion.notion.site/INTRODUCTION-Analyse-initiale-des-risques-et-qualit-de-la-PME-358d1f3f34b18043918bf648c22d66fb (grille d'observation)"
+  },
+  {
+   "name": "rapport d'étonnement FAIT dimensions",
+   "group": "documents",
+   "value": "Fait; Analyse; Impact; Tendance",
+   "source": "Notion - INTRODUCTION, Analyse initiale des risques et qualite de la PME : https://mescoursdegestion.notion.site/INTRODUCTION-Analyse-initiale-des-risques-et-qualit-de-la-PME-358d1f3f34b18043918bf648c22d66fb (methode F.A.I.T du plan type)"
+  },
+  {
+   "name": "rapport d'étonnement plan sections",
+   "group": "documents",
+   "value": "Introduction; Points positifs; Points d'étonnement; Conclusion & ouverture",
+   "source": "Notion - INTRODUCTION, Analyse initiale des risques et qualite de la PME : https://mescoursdegestion.notion.site/INTRODUCTION-Analyse-initiale-des-risques-et-qualit-de-la-PME-358d1f3f34b18043918bf648c22d66fb (plan type A a D)"
+  },
+  {
+   "name": "note d'opportunité max pages",
+   "group": "documents",
+   "value": 1,
+   "source": "Notion - Partie 3.1, Justification du projet au N+1 : https://mescoursdegestion.notion.site/Partie-3-1-Justification-du-projet-au-N-1-358d1f3f34b180bb8fd9d07d0d733261 (propriete Nb Pages = 1)"
+  },
+  {
+   "name": "note d'opportunité impact levels",
+   "group": "documents",
+   "value": "Financier; Commercial; Organisationnel; Humain / Social; Juridique / Réglementaire",
+   "source": "Notion - Partie 3.1, Justification du projet au N+1 : https://mescoursdegestion.notion.site/Partie-3-1-Justification-du-projet-au-N-1-358d1f3f34b180bb8fd9d07d0d733261 (pyramide des impacts + enjeux du plan type)"
+  },
+  {
+   "name": "note d'opportunité plan sections",
+   "group": "documents",
+   "value": "Constat et priorité; Enjeux et conséquences; Causes principales; Coût de l'inaction; Préconisations; Recommandation; Demande d'arbitrage",
+   "source": "Notion - Partie 3.1, Justification du projet au N+1 : https://mescoursdegestion.notion.site/Partie-3-1-Justification-du-projet-au-N-1-358d1f3f34b180bb8fd9d07d0d733261 (plan type B a H)"
+  },
+  {
+   "name": "note d'opportunité arbitration outcomes",
+   "group": "documents",
+   "value": "GO; À modifier; Pas de suite",
+   "source": "Notion - Partie 3.1, Justification du projet au N+1 : https://mescoursdegestion.notion.site/Partie-3-1-Justification-du-projet-au-N-1-358d1f3f34b180bb8fd9d07d0d733261 (objectif : GO, demande de modification ou no go)"
+  },
+  {
+   "name": "documents generated formats",
+   "group": "documents",
+   "value": "DOCX; HTML imprimable",
+   "source": "Risk Plus extension (not in Notion): Word-compatible .docx plus printable HTML for PDF"
+  },
+  {
+   "name": "SMART letters",
+   "group": "objectives",
+   "value": 5,
+   "source": "app extension: model.SMART_LETTERS (app/model.py)"
+  },
+  {
+   "name": "SMART minimum result length",
+   "group": "objectives",
+   "value": 12,
+   "source": "app extension: model.objective_s_checks()"
+  },
+  {
+   "name": "SMART minimum obstacles length",
+   "group": "objectives",
+   "value": 12,
+   "source": "app extension: model.objective_a_checks()"
+  },
+  {
+   "name": "SMART minimum resources length",
+   "group": "objectives",
+   "value": 10,
+   "source": "app extension: model.objective_r_checks()"
+  },
+  {
+   "name": "SMART minimum confidence",
+   "group": "objectives",
+   "value": 3,
+   "source": "app extension: model.objective_a_checks() (scale 1-5)"
+  },
+  {
+   "name": "SMART A core proofs required",
+   "group": "objectives",
+   "value": "3 of 4",
+   "source": "app extension: model.objective_a_checks() (baseline, resources, obstacles, milestone)"
+  },
+  {
+   "name": "SMART milestone slots in editor",
+   "group": "objectives",
+   "value": 3,
+   "source": "app extension: pages_objectives.objective_dialog()"
+  },
+  {
+   "name": "SMART stored milestones maximum",
+   "group": "objectives",
+   "value": 5,
+   "source": "app extension: model.normalize_objective()"
+  },
+  {
+   "name": "SMART review history maximum",
+   "group": "objectives",
+   "value": 24,
+   "source": "app extension: model.normalize_objective()"
+  },
+  {
+   "name": "SMART statuses",
+   "group": "objectives",
+   "value": "Brouillon; En cours; Atteint; Partiel; Abandonné",
+   "source": "app extension: model.SMART_STATUSES"
+  },
+  {
+   "name": "SMART priorities",
+   "group": "objectives",
+   "value": "Basse; Moyenne; Haute; Critique",
+   "source": "app extension: model.SMART_PRIORITIES"
+  },
+  {
+   "name": "SMART default measurement frequency",
+   "group": "objectives",
+   "value": "Mensuelle",
+   "source": "app extension: model.empty_objective()"
+  },
+  {
+   "name": "SMART progress formula",
+   "group": "objectives",
+   "value": "(current - baseline) / (target - baseline), clamped 0..1",
+   "source": "app extension: model.objective_progress()"
+  },
+  {
+   "name": "SMART health - late",
+   "group": "objectives",
+   "value": "deadline before today and progress below 100%",
+   "source": "app extension: model.objective_health()"
+  },
+  {
+   "name": "SMART health - at risk",
+   "group": "objectives",
+   "value": "<=30 days left and progress <80%, or <=60 days left and progress <50%",
+   "source": "app extension: model.objective_health()"
+  },
+  {
+   "name": "quality index weights",
+   "group": "quality dashboard",
+   "value": "0.35 diagnostic progress; 0.20 conformity; 0.25 objectives; 0.20 realised actions",
+   "source": "app extension: model.quality_index()"
+  },
+  {
+   "name": "quality index missing component",
+   "group": "quality dashboard",
+   "value": "weights renormalised over available components",
+   "source": "app extension: model.quality_index()"
+  },
+  {
+   "name": "quality dashboard deadline window",
+   "group": "quality dashboard",
+   "value": 120,
+   "source": "app extension: pages_quality._deadlines_card() (days)"
+  },
+  {
+   "name": "diagnostics per entity",
+   "group": "diagnostics",
+   "value": "unlimited; each dated and kept",
+   "source": "app extension: model.add_diagnostic()"
+  },
+  {
+   "name": "new diagnostic starts from",
+   "group": "diagnostics",
+   "value": "entity metadata; risks and actions optionally copied; active objectives carried by default",
+   "source": "app extension: model.add_diagnostic()"
+  },
+  {
+   "name": "diagnostic label default",
+   "group": "diagnostics",
+   "value": "Diagnostic YYYY",
+   "source": "app extension: model.make_dossier()"
+  },
+  {
+   "name": "keyboard Tab order",
+   "group": "keyboard",
+   "value": "visual reading order, wraps, Shift+Tab backwards",
+   "source": "app extension: ui.App._move_focus()"
+  }
+ ]
+}

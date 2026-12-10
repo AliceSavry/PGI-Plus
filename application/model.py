@@ -148,7 +148,21 @@ DEFAULT_NUMBERING_FORMATS["EVE"] = "EVE{counter:05d}"
 # « Autoliquidation BTP » couvre l'article 283-2 du CGI : le vendeur ne
 # facture pas la TVA, le preneur l'autoliquide. « Franchise 293 B » est la
 # franchise en base ; elle ne doit jamais être imprimée sur une pièce BTP.
-VAT_REGIMES = ["Normal", "Autoliquidation BTP", "Franchise en base 293 B"]
+VAT_REGIME_FORMATION = "Exonération formation professionnelle continue"
+VAT_REGIMES = ["Normal", "Autoliquidation BTP", "Franchise en base 293 B", VAT_REGIME_FORMATION]
+VAT_SALES_DEFAULTS = ["Normal", "Franchise en base 293 B", VAT_REGIME_FORMATION]
+FORMATION_VAT_MENTION = "Formation professionnelle continue exonérée de TVA — article 261, 4, 4° a du CGI."
+
+
+def sale_vat_default(dossier):
+    configured = dossier.settings.get("vat", {}).get("sale_regime_default")
+    if configured in VAT_SALES_DEFAULTS:
+        return configured
+    return "Franchise en base 293 B" if dossier.company.get("vat_exempt") else "Normal"
+
+
+def formation_vat(doc):
+    return doc.get("flow", "sale") == "sale" and doc.get("vat_regime") == VAT_REGIME_FORMATION
 VAT_REGIME_DEFAULT = "Normal"
 BTP_VAT_MENTION = "Autoliquidation de la TVA par le preneur — article 283-2 du CGI."
 FRANCHISE_293B_MENTION = "TVA non applicable — article 293 B du CGI."
@@ -264,6 +278,8 @@ REMITTANCE_MODES = [
 # jours, etc.).
 PAYMENT_TERMS = [
     "Comptant",
+    "Net",
+    "Fin de mois",
     "Comptant à réception",
     "À réception de facture",
     "10 jours à réception",
@@ -273,6 +289,8 @@ PAYMENT_TERMS = [
     "30 jours date de facture",
     "45 jours à réception",
     "45 jours fin de mois",
+    "Fin de mois + 30 jours",
+    "Fin de mois + 45 jours",
     "60 jours à réception",
     "60 jours fin de mois",
     "90 jours fin de mois",
@@ -326,6 +344,8 @@ PAYMENT_TYPE_USE_DAY = frozenset({2, 5, 7})
 # reconstruction ignorait jusqu'ici (types 2 et 7).
 PAYMENT_TERM_SCHEDULE = {
     "Comptant": (0, 0, 0, False),
+    "Net": (1, 0, 0, False),
+    "Fin de mois": (4, 0, 0, False),
     "Comptant à réception": (0, 0, 0, False),
     "À réception de facture": (1, 0, 0, False),
     "10 jours à réception": (1, 10, 0, False),
@@ -358,6 +378,15 @@ DEFAULT_SETTLEMENT_LINES = [{"percentage": 100.0, "commitment_type": 6,
                              "days": 30, "day_of_month": 0,
                              "accounting_month": False}]
 DEFAULT_PAYMENT_TERM = "30 jours fin de mois"
+COMMERCIAL_DUE_RULES = {
+    "cash": "Au comptant",
+    "net": "Net, en jours calendaires",
+    "month_end": "Fin du mois de référence",
+    "days_then_month_end": "Ajouter les jours, puis aller en fin de mois",
+    "month_end_then_days": "Partir de la fin de mois, puis ajouter les jours",
+    "fixed_day": "Jour fixe du mois",
+}
+DUE_RULES_WITH_DAYS = {"net", "days_then_month_end", "month_end_then_days"}
 # Taux du dossier France livrés avec l'application (Data\fr\EBP.BusinessFramework.Vats.xml,
 # territorialité f35ad689-…). 20,60 % existe mais est inactif.
 VAT_RATES = [20.0, 19.6, 10.0, 7.0, 5.5, 2.1, 0.0]
@@ -3219,6 +3248,13 @@ def normalise_payment_term(value) -> str:
     if text in PAYMENT_TERMS:
         return text
     low = text.lower()
+    if low in ("net", "fin de mois"):
+        return low.capitalize()
+    reverse = re.fullmatch(r"fin de mois\s*(?:\+|plus)?\s*(\d{1,5})\s*jours?", low)
+    if reverse:
+        return f"Fin de mois + {int(reverse[1])} jours"
+    if low in ("à réception","a reception","à réception de facture","a reception de facture"):
+        return "À réception de facture"
     if "comptant" in low:
         return "Comptant"
     if "fin de mois" in low and " le " in low:
@@ -3283,7 +3319,11 @@ def payment_term_for_document(doc, partner=None, default=DEFAULT_PAYMENT_TERM) -
     """Condition portée par la pièce, sinon celle du tiers, sinon le défaut."""
     if not doc:
         return default
-    explicit = normalise_payment_term(doc.get("payment_term"))
+    term = doc.get("payment_term")
+    rule = doc.get("payment_condition")
+    if isinstance(rule, dict) and rule.get("name") == term:
+        return term
+    explicit = normalise_payment_term(term)
     if explicit:
         return explicit
     return payment_term_for_partner(partner, default)
@@ -3332,6 +3372,9 @@ def payment_term_schedule_rule(term):
 
 def payment_term_reason(term):
     """Raison d'échéance lisible (sert aux fiches et aux diagnostics)."""
+    after_month = days_after_month_end(term)
+    if after_month is not None:
+        return f"Fin du mois de référence, puis {after_month} jour(s)."
     rule = payment_term_schedule_rule(term)
     if not rule:
         return "Condition non reconnue : la date du document est utilisée."
@@ -3342,10 +3385,15 @@ def payment_term_reason(term):
         return "Échéance à 10 jours."
     if kind in (2, 5, 7) and day_of_month:
         return f"Échéance le {day_of_month} du mois."
+    if kind == 6:
+        return f"Échéance en fin de mois après {days} jour(s)."
     return f"Échéance à {days} jour(s)."
 
 
 def payment_term_days(term, default=30) -> int:
+    after_month = days_after_month_end(term)
+    if after_month is not None:
+        return after_month
     rule = payment_term_schedule_rule(term)
     return int(rule[1]) if rule else int(parse_number(default, 30))
 
@@ -3413,6 +3461,9 @@ def payment_term_due_date(start, term, day_of_month=0):
     la ligne EBP dont DayOfMonth est vide.
     """
     start = parse_date(start) or today()
+    after_month = days_after_month_end(term)
+    if after_month is not None:
+        return _end_of_month(start) + dt.timedelta(days=after_month)
     rule = payment_term_schedule_rule(term)
     if not rule:
         return start
@@ -3420,6 +3471,37 @@ def payment_term_due_date(start, term, day_of_month=0):
     if not dom and kind in PAYMENT_TYPE_USE_DAY:
         dom = normalise_payment_day(day_of_month)
     return settlement_due_date(start, kind, days, dom, end_of_month)
+
+
+def days_after_month_end(term):
+    match = re.fullmatch(r"Fin de mois \+ (\d{1,5}) jours", normalise_payment_term(term))
+    return min(32767, int(match[1])) if match else None
+
+
+def document_calculated_due_date(doc, partner):
+    issue = parse_date(doc.get("date")) or today()
+    term = payment_term_for_document(doc, partner)
+    received = parse_date(doc.get("payment_received_date"))
+    rule = doc.get("payment_condition")
+    if isinstance(rule, dict) and rule.get("name") == term:
+        base = received if received and rule.get("base") == "receipt" else issue
+        return commercial_rule_due_date(base, rule)
+    base = received if received and "réception" in term.casefold() else issue
+    return payment_term_due_date(base, term, (partner or {}).get("payment_day"))
+
+
+def commercial_rule_due_date(day, rule):
+    kind, days = rule["kind"], rule.get("days", 0)
+    if kind == "month_end_then_days":
+        return _end_of_month(day) + dt.timedelta(days=days)
+    if kind == "fixed_day":
+        due = _day_in_month(day, rule["day"])
+        if due < day:
+            due = _day_in_month(_end_of_month(day) + dt.timedelta(days=1), rule["day"])
+        return due
+    native = {"cash": 0, "net": 1, "month_end": 4, "days_then_month_end": 6}
+    return settlement_due_date(day, native[kind], days)
+
 
 
 def settlement_schedule(start, lines=None, total=None, day_of_month=0):
@@ -3984,6 +4066,8 @@ def is_vat_exemption_mention(value) -> bool:
     text = _text(value).lower().replace("—", "-").replace("–", "-")
     text = text.replace("’", "'").replace("º", "°")
     text = " ".join(text.split())
+    if "261" in text and "formation" in text and "exon" in text:
+        return True
     return (("293 b" in text or "293b" in text)
             and any(word in text for word in
                     ("non applicable", "franchise", "exon")))
@@ -4215,6 +4299,8 @@ def vat_exemption_note(dossier, doc):
         # Une pièce BTP ne porte jamais la franchise 293 B : la TVA est due
         # par le preneur et la mention 283-2 la remplace.
         return ""
+    if formation_vat(doc):
+        return FORMATION_VAT_MENTION
     if regime == "Franchise en base 293 B":
         return FRANCHISE_293B_MENTION
     if parse_number(totals.get("vat")) > 0.004:
@@ -4288,14 +4374,14 @@ def legal_notes(dossier, doc):
                  if not is_vat_exemption_mention(m))
     totals = doc.get("totals") or {}
     if parse_number(totals.get("vat")) <= 0.004 and regime not in (
-            "Autoliquidation BTP", "Franchise en base 293 B"):
+            "Autoliquidation BTP", "Franchise en base 293 B", VAT_REGIME_FORMATION):
         reason = _exemption_reason(dossier, doc)
         # Une mention 293 B est déjà portée par le tableau de TVA ; les autres
         # motifs (export 262, autoliquidation 283-2, motif libre) restent dans
         # les conditions imprimées.
         if reason and not is_vat_exemption_mention(reason):
             notes.append(reason)
-    elif _text(doc.get("vat_payment_mode")) == "Encaissements":
+    elif not formation_vat(doc) and _text(doc.get("vat_payment_mode")) == "Encaissements":
         notes.append("TVA exigible sur les encaissements.")
     if parse_number(totals.get("ecotax")) > 0:
         notes.append("Éco-contribution incluse dans le total, conformément à la filière REP.")
@@ -4360,7 +4446,7 @@ def legal_checks(dossier, doc):
             missing.append(label)
     if _text(company.get("siret")) and siret_problem(company.get("siret"), company):
         missing.append("SIRET valide (clé de contrôle)")
-    if not company.get("vat_exempt") and not _text(company.get("vat_number")):
+    if not (company.get("vat_exempt") or formation_vat(doc) or doc.get("vat_regime") == "Franchise en base 293 B") and not _text(company.get("vat_number")):
         missing.append("numéro de TVA intracommunautaire")
     no_rcs = legal_form_without_rcs(company.get("legal_form"))
     if not no_rcs:
@@ -4475,7 +4561,7 @@ def legal_checks(dossier, doc):
     zero_vat = parse_number(totals.get("vat")) <= 0.004 and any(
         parse_number(line.get("vat_rate")) == 0 for line in lines)
     reasons = [r for r in dossier.settings.get("exemption_reasons", []) if _text(r)]
-    add("vat_exemption", "Motif d'exonération de TVA", (not zero_vat) or bool(reasons),
+    add("vat_exemption", "Motif d'exonération de TVA", (not zero_vat) or bool(reasons) or formation_vat(doc),
         "Ajoutez un motif d'exonération (article 262, 293 B du CGI…).",
         blocking=bool(zero_vat) and is_invoice_doc, group="Mentions",
         fix={"target": "settings", "section": "legal"})
@@ -4895,7 +4981,7 @@ class Dossier:
             self.save()
 
     @classmethod
-    def create_blank(cls, path, company=None, exercise_year=None):
+    def create_blank(cls, path, company=None, exercise_year=None, persist=True):
         """Cree un dossier vierge, pret a recevoir la vraie societe."""
         obj = cls.__new__(cls)
         obj.path = path
@@ -4927,8 +5013,9 @@ class Dossier:
                                               "BR", "AV", "FD", "AD", "FF", "CF", "BRF",
                                               "AF", "DEM", "FFD", "FAD")}
         obj.refresh_virtual_stock()
-        obj.save()
-        register_dossier(path, company=name, action="create")
+        if persist:
+            obj.save()
+            register_dossier(path, company=name, action="create")
         return obj
 
     # -- structure ---------------------------------------------------------
@@ -5274,10 +5361,9 @@ class Dossier:
             # La condition de règlement est désormais portée par chaque pièce.
             # Les dossiers antérieurs n'en avaient pas : on la déduit du tiers,
             # jamais d'une date inventée.
-            term = normalise_payment_term(doc.get("payment_term"))
-            if not term:
-                term = payment_term_for_partner(self.partner(doc.get("partner_id")))
-            doc["payment_term"] = term
+            partner = self.partner(doc.get("partner_id"))
+            fields = self.commercial_payment_fields(doc, partner)
+            doc.update(fields)
             if is_quote(doc.get("type")):
                 if not doc.get("validity_date"):
                     doc["validity_date"] = doc.get("due_date") or ""
@@ -5292,9 +5378,7 @@ class Dossier:
                 # Un devis porte la condition sans date de règlement.
                 doc["due_date"] = ""
             elif not doc.get("due_date"):
-                doc["due_date"] = payment_term_due_date(
-                    doc.get("date"), term,
-                    (self.partner(doc.get("partner_id")) or {}).get("payment_day")).isoformat()
+                doc["due_date"] = document_calculated_due_date(doc, partner).isoformat()
         # Reprise des dossiers antérieurs et des dossiers importés d'EBP :
         # les liens d'origine sont reconstitués par identifiant, puis par
         # type + numéro lorsque l'import n'a pas conservé l'identifiant local.
@@ -5686,7 +5770,7 @@ class Dossier:
                         "caption": line.get("caption", ""),
                         "account": (item_sale_account(self.item(line.get("item_id")))
                                     if doc.get("flow") == "sale"
-                                    else item_purchase_account(self.item(line.get("item_id")))),
+                                    else line_purchase_account(line, self.item(line.get("item_id")))),
                         "ht": amount, "vat": vat, "ttc": round_amount(amount + vat),
                         "sign": sign,
                     })
@@ -6759,7 +6843,7 @@ class Dossier:
         documents = sum(1 for d in self.documents
                         if str(d.get("colleague", "")).strip().casefold() == name)
         planning = sum(1 for s in self.planning_slots
-                       if str(s.get("colleague", "")).strip().casefold() == name)
+                       if any(n.casefold() == name for n in self.planning_colleagues_for(s)))
         return {"partners": partners, "documents": documents,
                 "planning": planning, "total": partners + documents + planning}
 
@@ -6811,8 +6895,11 @@ class Dossier:
                     doc["colleague"] = name
                     renamed += 1
             for slot in self.planning_slots:
-                if str(slot.get("colleague", "")).strip().casefold() == old_name.casefold():
-                    slot["colleague"] = name
+                names = self.planning_colleagues_for(slot)
+                if any(n.casefold() == old_name.casefold() for n in names):
+                    slot["colleagues"] = [name if n.casefold() == old_name.casefold() else n for n in names]
+                    if str(slot.get("colleague", "")).strip().casefold() == old_name.casefold():
+                        slot["colleague"] = name
                     renamed += 1
             for family in self.partner_families:
                 if str(family.get("colleague", "")).strip().casefold() == old_name.casefold():
@@ -7894,7 +7981,7 @@ class Dossier:
                 "amount_raw": amount_raw,
                 "exclude_footer": bool(line.get("exclude_footer")),
                 "exclude_finance": bool(line.get("exclude_finance")),
-                "vat_rate": parse_number(line.get("vat_rate")),
+                "vat_rate": 0.0 if formation_vat(doc) else parse_number(line.get("vat_rate")),
                 "labor_ht": parse_number(line.get("labor_ht")),
             })
 
@@ -8022,6 +8109,8 @@ class Dossier:
 
         ship_rate = parse_number(doc.get("shipping_vat_rate",
                                          self.settings["sales"].get("shipping_vat_rate", 20)))
+        if formation_vat(doc):
+            ship_rate = 0.0
         if shipping:
             key = f"{ship_rate:.1f}"
             vat_groups.setdefault(key, {
@@ -8041,7 +8130,7 @@ class Dossier:
         # Éco-contribution d'en-tête (pièce importée) : un seul taux, comme
         # avant. Les pièces calculées ligne à ligne passent par leur groupe.
         if ecotax and not use_ecotax_lines and ecotax_in_total:
-            eco_rate = parse_number(doc.get("ecotax_vat_rate", 20.0))
+            eco_rate = 0.0 if formation_vat(doc) else parse_number(doc.get("ecotax_vat_rate", 20.0))
             key = f"{eco_rate:.1f}"
             vat_groups.setdefault(key, {
                 "rate": eco_rate, "base_raw": 0.0, "base_before_raw": 0.0,
@@ -8392,8 +8481,17 @@ class Dossier:
         # suivait pas la fiche client.
         explicit_term = str(payload.get("payment_term") or "").strip()
         if explicit_term:
-            existing["payment_term"] = normalise_payment_term(explicit_term) or explicit_term
+            existing["payment_term"] = (explicit_term if explicit_term in self.configured_payment_terms()
+                                        else normalise_payment_term(explicit_term) or explicit_term)
+            existing.pop("payment_term_mode", None)
+        elif ("payment_term" in payload and not explicit_term
+              and payload.get("due_days") in ("", None)
+              and (created or "due_days" in payload or existing.get("payment_term_mode")=="dossier")):
+            existing["payment_term"] = ""
+            existing["payment_term_mode"] = "dossier"
         else:
+            if "due_days" in payload and payload["due_days"] not in ("",None):
+                existing.pop("payment_term_mode", None)
             previous_days = int(parse_number(previous_partner.get("due_days"), 30))
             current_days = int(parse_number(existing.get("due_days"), 30))
             previous_mode = str(previous_partner.get("settlement_mode") or "")
@@ -9105,8 +9203,9 @@ class Dossier:
                            f"{PLANNING_END_HOUR}:00."), slot_id
         client_id = str(payload.get("client_id") or "").strip()
         item_id = str(payload.get("item_id") or "").strip()
-        partner = self.partner(client_id)
-        if not partner or partner.get("kind") != "customer":
+        internal = payload.get("solution_internal") is True
+        partner = self.partner(client_id) or {}
+        if (client_id or not internal) and partner.get("kind") != "customer":
             return False, "Sélectionnez un client.", slot_id
         if int(partner.get("active_state", 0)) == 2:
             return False, "Ce client est bloqué : aucun nouveau créneau ne peut lui être réservé.", slot_id
@@ -9152,10 +9251,11 @@ class Dossier:
                 "unit_price": round(parse_number(payload.get("unit_price")), 4),
                 "vat_rate": round(parse_number(payload.get("vat_rate", 20)), 2),
             }]
-        if not planning_items:
+        if not planning_items and not internal:
             return False, "Sélectionnez un produit ou un service à réserver.", slot_id
-        item_id = planning_items[0]["item_id"]
-        item = self.item(item_id)
+        first = planning_items[0] if planning_items else {}
+        item_id = first.get("item_id", "")
+        item = self.item(item_id) or {}
         status = str(payload.get("status") or "Réservé").strip()
         if status not in PLANNING_STATUSES:
             status = "Réservé"
@@ -9213,8 +9313,8 @@ class Dossier:
             row["unit_price"] = round(row["unit_price"], 4)
             if not row.get("vat_rate"):
                 row["vat_rate"] = round(parse_number(linked.get("vat_rate", 20)), 2)
-        quantity = round(planning_items[0]["quantity"], 3)
-        unit_price = round(planning_items[0]["unit_price"], 4)
+        quantity = round(first.get("quantity", 0), 3)
+        unit_price = round(first.get("unit_price", 0), 4)
         if len(planning_items) == 1 and payload.get("quantity_from_duration"):
             quantity = round(billable, 3)
             planning_items[0]["quantity"] = quantity
@@ -9240,7 +9340,7 @@ class Dossier:
             # multiple ne doit pas conserver l'ancien intervenant.
             colleagues = [primary_colleague] if primary_colleague else []
         vat_rate = round(parse_number(payload.get("vat_rate",
-                                                  planning_items[0]["vat_rate"])), 2)
+                                                  first.get("vat_rate", 0))), 2)
         for row in planning_items:
             row["vat_rate"] = vat_rate
         # HourlyCostPrice est un decimal? de l'original : vide veut dire
@@ -9318,7 +9418,7 @@ class Dossier:
             "net_amount": amounts["net_amount"],
             "cost_amount": amounts["cost_amount"],
             "predicted_cost": amounts["predicted_cost"],
-            "to_invoice": bool(payload.get("to_invoice", True)),
+            "to_invoice": not internal and bool(payload.get("to_invoice", True)),
             "conflict": bool(conflicts),
             "conflict_types": conflict_types,
             "conflict_indicator": conflict_indicator,
@@ -9332,6 +9432,8 @@ class Dossier:
                 "history": [],
             }
             self.planning_slots.append(existing)
+        if internal or existing.get("solution_internal"):
+            values["solution_internal"] = internal
         existing.update(values)
         existing.setdefault("ical_uid", f"{existing['id']}@comptaplus.local")
         if payload.get("ical_uid"):
@@ -9588,6 +9690,8 @@ class Dossier:
         summary = " — ".join(part for part in (event_type, client_name,
                                                ", ".join(item_names) or item_name)
                              if part)
+        if slot.get("solution_title"):
+            summary = slot["solution_title"]
         lines = [
             f"Client : {client_name}",
             "Produits / services : " + (", ".join(item_names) or item_name),
@@ -11635,10 +11739,6 @@ class Dossier:
             "state": 0, "validation_state": 0, "validated_at": "", "validated_by": "",
             "payment_mode": partner.get("settlement_mode", "Virement") if partner else "Virement",
             "remittance_mode": "",
-            "payment_term": payment_term_for_partner(
-                partner,
-                normalise_payment_term(self.settings["sales"].get(
-                    "quote_payment_term", DEFAULT_PAYMENT_TERM)) or DEFAULT_PAYMENT_TERM),
             "colleague": partner.get("colleague", "") if partner else "",
             "price_list": partner.get("price_list", "Tarif général") if partner else "Tarif général",
             # La remise négociée sur la fiche client s'applique en pied de
@@ -11675,9 +11775,8 @@ class Dossier:
             # Régime de TVA de la pièce : normal, autoliquidation BTP ou
             # franchise 293 B. La fiche document permet de le changer pièce
             # par pièce, sans modifier le réglage général du dossier.
-            "vat_regime": ("Franchise en base 293 B"
-                           if (self.company or {}).get("vat_exempt")
-                           else VAT_REGIME_DEFAULT),
+            "vat_regime": (sale_vat_default(self) if flow == "sale" else
+                           ("Franchise en base 293 B" if self.company.get("vat_exempt") else VAT_REGIME_DEFAULT)),
             "transfer_sealed": False, "transformed_to_id": "", "transformed_to_type": 0,
             "transformed_to_number": "", "transformed_at": "", "transformed_by": "",
             "transformed_to_ids": [],
@@ -11687,6 +11786,7 @@ class Dossier:
             "signature_status": "", "ocr_status": "", "deal": "",
             "history": [], "created": dt.datetime.now().isoformat(timespec="seconds"),
         }
+        doc.update(self.commercial_payment_fields(doc, partner))
         if lines:
             doc["lines"] = [
                 self._line_from(item_id, qty=qty, pu=pu, discount=disc, vat=vat,
@@ -11718,9 +11818,8 @@ class Dossier:
         # lorsqu'elle est saisie dans la fiche : la validation ne peut pas être
         # bloquée par un champ « échéance » resté vide.
         if not is_quote(doc_type) and not doc.get("due_date"):
-            doc["due_date"] = payment_term_due_date(
-                doc.get("date"), doc.get("payment_term"),
-                (self.partner(partner_id) or {}).get("payment_day")).isoformat()
+            doc["due_date"] = document_calculated_due_date(doc,partner).isoformat()
+            doc["due_date_mode"] = "auto"
         self.documents.append(doc)
         self.add_history(doc, "Création", f"{doc_type_label(doc_type)} en cours de saisie")
         if save:
@@ -11742,12 +11841,12 @@ class Dossier:
         doc["partner_name"] = partner.get("name", doc.get("partner_name", ""))
         if partner.get("settlement_mode"):
             doc["payment_mode"] = partner.get("settlement_mode")
-        term = payment_term_for_partner(partner, fallback_term or doc.get("payment_term"))
-        if term:
-            doc["payment_term"] = term
-            if not is_quote(doc.get("type")):
-                doc["due_date"] = payment_term_due_date(
-                    doc.get("date"), term, partner.get("payment_day")).isoformat()
+        mode = self.commercial_due_mode(doc)
+        if doc.get("payment_term_origin") != "piece":
+            doc.update(self.commercial_payment_fields(doc, partner, selection="", default=fallback_term))
+        if not is_quote(doc.get("type")) and mode != "manual":
+            doc["due_date"] = document_calculated_due_date(doc,partner).isoformat()
+            doc["due_date_mode"] = "auto"
         doc["colleague"] = partner.get("colleague", "")
         doc["price_list"] = partner.get("price_list", "Tarif général")
         if (doc.get("flow") == "sale"
@@ -11847,7 +11946,7 @@ class Dossier:
         if not partner:
             return 0
         previous = previous or {}
-        tracked = ("settlement_mode", "payment_term", "due_days", "colleague",
+        tracked = ("settlement_mode", "payment_term", "payment_term_mode", "due_days", "payment_day", "colleague",
                    "price_list", "discount", "financial_discount", "linked_items")
 
         def normalise_condition(key, value):
@@ -12176,7 +12275,7 @@ class Dossier:
         }
 
     def add_line_to_doc(self, doc_id, item_id="", qty=1.0, pu=None, discount=None, vat=None,
-                        caption=None, save=True):
+                        caption=None, save=True, *, description=None):
         doc = self.doc(doc_id)
         if not doc:
             return None
@@ -12188,6 +12287,8 @@ class Dossier:
                                partner_id=doc.get("partner_id"),
                                flow=doc.get("flow", "sale"),
                                on_date=doc.get("date"))
+        if description is not None:
+            line["description"] = description
         if doc.get("analytical_section_id"):
             line["analytical_section_id"] = doc.get("analytical_section_id", "")
         line["analytical_allocations"] = (
@@ -12245,11 +12346,111 @@ class Dossier:
         self.recalc(doc)
         self.save()
 
+    def configured_payment_terms(self):
+        return self.settings.get("commercial_payment", {}).get("rules", {})
+
+    def commercial_payment_default(self, flow):
+        return (self.settings.get("commercial_payment", {}).get("defaults", {}).get(flow)
+                or normalise_payment_term(self.settings["sales"].get("quote_payment_term"))
+                or DEFAULT_PAYMENT_TERM)
+
+    def commercial_payment_fields(self, doc, partner, selection=None, default=None):
+        """Conserve les paramètres de la condition portée par la pièce."""
+        existing = doc.get("payment_condition")
+        known = self.configured_payment_terms()
+        flow = doc.get("flow") or ("purchase" if int(doc.get("type",0) or 0)>=20 else "sale")
+        if selection is None and isinstance(existing, dict) and existing.get("name") == doc.get("payment_term"):
+            return {"payment_term":existing["name"],"payment_condition":dict(existing)}
+        term = selection if selection is not None else doc.get("payment_term")
+        if not term:
+            default = default or self.commercial_payment_default(flow)
+            if not partner or partner.get("payment_term_mode") == "dossier":
+                term = default
+            else:
+                term = partner.get("payment_term") or (
+                    payment_term_for_partner(partner,default) if partner.get("due_days") not in (None,"") else default)
+        if term in known:
+            return {"payment_term":term,"payment_condition":{"name":term,**known[term]}}
+        return {"payment_term":normalise_payment_term(term) or self.commercial_payment_default(flow),
+                "payment_condition":None}
+
+    def commercial_dates(self, doc, values, creating=False):
+        """Conserve une échéance manuelle et recalcule une échéance automatique."""
+        values = dict(values)
+        previous = parse_date(doc.get("date"))
+        typ = int(doc.get("type") or 0)
+        if "date" in values and not parse_date(values["date"]):
+            raise ValueError("Renseignez une date de pièce valide.")
+        day = parse_date(values.get("date"), previous)
+        if not day:
+            raise ValueError("Renseignez une date de pièce valide.")
+        if "date" in values:
+            values["date"] = day.isoformat()
+        partner = self.partner(doc.get("partner_id")) or {}
+        raw_term = values.get("payment_term")
+        if raw_term and raw_term not in self.configured_payment_terms() and not normalise_payment_term(raw_term):
+            raise ValueError("Choisissez une condition de règlement valide.")
+        values.update(self.commercial_payment_fields(doc, partner, selection=raw_term))
+        if raw_term is not None:
+            values["payment_term_origin"] = "piece" if raw_term else "tiers"
+        if is_quote(typ):
+            values.pop("due_date_mode",None)
+            values.pop("payment_received_date",None)
+            values["due_date"]=""
+            if creating or "date" in values or "validity_days" in values:
+                configured=self.settings["sales"].get("quote_validity_days",QUOTE_VALIDITY_DEFAULT_DAYS)
+                days=clamp_quote_validity_days(values.get("validity_days",doc.get("validity_days")),configured)
+                values.update(validity_days=days,validity_date=(day+dt.timedelta(days=days)).isoformat())
+            return values
+        values.pop("validity_days",None)
+        if "payment_received_date" in values:
+            raw_receipt=values["payment_received_date"]
+            received=parse_date(raw_receipt)
+            if raw_receipt and not received:
+                raise ValueError("Renseignez une date de réception valide.")
+            if received and received<day:
+                raise ValueError("La réception de la facture ne peut pas précéder son émission.")
+            values["payment_received_date"]=received.isoformat() if received else ""
+        auto_day = document_calculated_due_date({**doc,**values,"date":day.isoformat()},partner)
+        mode = values.get("due_date_mode")
+        proposed = values.get("due_date")
+        if mode not in (None,"auto","manual"):
+            raise ValueError("Mode de calcul de l’échéance inconnu.")
+        if mode is None:
+            if "due_date" in values: mode="manual" if proposed else "auto"
+            elif creating: mode="auto"
+            else: mode=self.commercial_due_mode(doc)
+        if mode=="manual" and not proposed and "due_date" not in values:
+            proposed=doc.get("due_date")
+        due = parse_date(proposed) if mode=="manual" else auto_day
+        if not due:
+            raise ValueError("Renseignez une date d’échéance valide ou utilisez le calcul automatique.")
+        if due < day:
+            raise ValueError("L’échéance ne peut pas être antérieure à la date de la pièce.")
+        values.update(due_date=due.isoformat(),due_date_mode=mode)
+        return values
+
+    def commercial_due_mode(self,doc):
+        mode=doc.get("due_date_mode")
+        if mode not in ("auto","manual"):
+            day=parse_date(doc.get("date"))
+            due=parse_date(doc.get("due_date"))
+            p=self.partner(doc.get("partner_id")) or {}
+            computed=document_calculated_due_date(doc,p) if day else None
+            mode="manual" if due and due!=computed else "auto"
+        return mode
+
     def save_document(self, doc_id, values=None, recalc=True):
         doc = self.doc(doc_id)
         if not doc:
             return False, "Document introuvable."
         old_date = doc.get("date")
+        if (values and not (doc.get("sealed") or doc.get("transfer_sealed") or doc.get("validation_state"))
+                and {"date","due_date","payment_term","due_date_mode","payment_received_date","validity_days"} & values.keys()):
+            try:
+                values=self.commercial_dates(doc,values)
+            except ValueError as exc:
+                return False,str(exc)
         if values:
             for key, value in values.items():
                 if (doc.get("sealed") or doc.get("transfer_sealed")) and key not in (
@@ -12396,6 +12597,9 @@ class Dossier:
         # réouverture de la pièce. Aucun numéro, montant ou mouvement ne bouge.
         if doc.get("validation_state"):
             return self._revalidate_sealed_document(doc, justification=justification)
+        issued, due = parse_date(doc.get("date")), parse_date(doc.get("due_date"))
+        if is_invoice(doc.get("type")) and issued and due and due < issued:
+            return False, "L’échéance est antérieure à la date de la pièce. Corrigez le brouillon avant de le valider.", "date_echeance"
         if not doc.get("lines"):
             return False, "Le document ne contient aucune ligne.", "empty"
         partner = self.partner(doc.get("partner_id"))
@@ -12592,7 +12796,7 @@ class Dossier:
                 # d'origine : le restant dû de celle-ci diminue du montant de
                 # l'avoir, sans attendre un pointage manuel.
                 self._auto_apply_credit(doc)
-        if doc.get("flow") == "purchase" and int(doc.get("type")) in (23, 24, 25):
+        if doc.get("flow") == "purchase" and int(doc.get("type")) in (23, 24, 25, 26):
             self._create_commitment(doc)
             if is_credit(doc.get("type")):
                 self._auto_apply_credit(doc)
@@ -12780,10 +12984,7 @@ class Dossier:
     def _create_commitment(self, doc):
         partner = self.partner(doc.get("partner_id"))
         term = payment_term_for_document(doc, partner)
-        base_date = parse_date(doc.get("date"), today())
-        due = (parse_date(doc.get("due_date"))
-               or payment_term_due_date(base_date, term,
-                                        (partner or {}).get("payment_day")))
+        due = parse_date(doc.get("due_date")) or document_calculated_due_date(doc,partner)
         amount = parse_number(doc["totals"].get("net_to_pay"))
         if is_credit(doc.get("type")):
             amount = -amount
@@ -13210,10 +13411,8 @@ class Dossier:
             "partner_id": src.get("partner_id", ""),
             "partner_name": src.get("partner_name", ""), "state": 0, "validation_state": 0,
             "validated_at": "", "validated_by": "", "payment_mode": src.get("payment_mode", "Virement"),
-            "payment_term": payment_term_for_document(
-                src, self.partner(src.get("partner_id")),
-                normalise_payment_term(self.settings["sales"].get(
-                    "quote_payment_term", DEFAULT_PAYMENT_TERM)) or DEFAULT_PAYMENT_TERM),
+            **self.commercial_payment_fields(src, self.partner(src.get("partner_id"))),
+            "payment_term_origin": "piece",
             "colleague": src.get("colleague", ""), "price_list": src.get("price_list", "Tarif général"),
             "discount_rate": src.get("discount_rate", 0), "financial_discount_rate": src.get("financial_discount_rate", 0),
             "shipping_ht": src.get("shipping_ht", 0), "shipping_vat_rate": src.get("shipping_vat_rate", 20),
@@ -13276,12 +13475,11 @@ class Dossier:
             start = parse_date(new["date"], today())
             new["validity_days"] = days
             new["validity_date"] = (start + dt.timedelta(days=days)).isoformat()
-        elif target_type in (2, 9, 10, 11, 23, 24, 25):
+        else:
             # La condition choisie sur le devis devient une date d'échéance
             # seulement sur la pièce qui crée un règlement.
-            new["due_date"] = payment_term_due_date(
-                new["date"], new["payment_term"],
-                (self.partner(new.get("partner_id")) or {}).get("payment_day")).isoformat()
+            new["due_date"] = document_calculated_due_date(new, self.partner(new.get("partner_id"))).isoformat()
+            new["due_date_mode"] = "auto"
         if carry_deposits and src.get("deposit_source_id") and not src.get("deposit_ids"):
             # Un acompte transformé/dupliqué garde la référence de son document d'origine.
             new["deposit_source_id"] = src.get("deposit_source_id")
@@ -13449,7 +13647,10 @@ class Dossier:
         dep["number"] = self.assign_number(dep, final=False)
         dep["payment_mode"] = parent.get("payment_mode") or partner.get("settlement_mode", "Virement")
         dep["remittance_mode"] = parent.get("remittance_mode", "")
-        dep["payment_term"] = parent.get("payment_term") or payment_term_for_partner(partner)
+        dep["payment_term"] = f"{days} jours date de facture" if days > 0 else "Comptant"
+        dep["payment_condition"] = None
+        dep["payment_term_origin"] = "piece"
+        dep["due_date_mode"] = "auto"
         dep["due_date"] = (dep_date + dt.timedelta(days=max(0, days))).isoformat()
         dep["deposit_source_id"] = parent["id"]
         dep["deposit_source_number"] = parent.get("number", "")
@@ -13970,7 +14171,8 @@ class Dossier:
             "partner_id": src.get("partner_id", ""), "partner_name": src.get("partner_name", ""),
             "state": 0, "validation_state": 0, "validated_at": "", "validated_by": "",
             "payment_mode": src.get("payment_mode", "Virement"), "colleague": src.get("colleague", ""),
-            "payment_term": src.get("payment_term") or payment_term_for_partner(partner),
+            **self.commercial_payment_fields(src, partner),
+            "payment_term_origin": "piece",
             "price_list": src.get("price_list", "Tarif général"),
             # Les conditions commerciales du devis/commande suivent la
             # livraison : remise de pied, escompte, port et éco-contribution.
@@ -14873,7 +15075,7 @@ class Dossier:
             issues.append("La raison sociale du vendeur est absente.")
         if not _text(company.get("address1")) or not _text(company.get("zip")) or not _text(company.get("city")):
             issues.append("L'adresse complète du vendeur est obligatoire.")
-        if not company.get("vat_exempt") and not _text(company.get("vat_number")):
+        if not (company.get("vat_exempt") or formation_vat(doc) or doc.get("vat_regime") == "Franchise en base 293 B") and not _text(company.get("vat_number")):
             issues.append("Le numéro de TVA du vendeur est absent (ou cochez « franchise de TVA »).")
         partner = self.partner(doc.get("partner_id")) or {}
         if not _text(partner.get("name")):
@@ -14902,7 +15104,7 @@ class Dossier:
         if typ in (2, 9) and not parse_date(doc.get("due_date")):
             issues.append("L'échéance de règlement est absente.")
         if doc.get("lines") and not any(parse_number(l.get("vat_rate")) > 0 for l in doc["lines"]):
-            if not self.settings.get("exemption_reasons"):
+            if not (formation_vat(doc) or self.settings.get("exemption_reasons")):
                 issues.append("Une TVA à 0 % exige un motif d'exonération.")
         return issues
 
@@ -14936,7 +15138,12 @@ class Dossier:
         payment_code = payment_codes.get(_text(doc.get("payment_mode")), "30")
         buyer_ref = (_text(doc.get("buyer_reference")) or _text(doc.get("service_code"))
                      or _text(partner.get("id")) or _text(doc.get("number")))
-        notes = " — ".join(legal_notes(self, doc))
+        legal = legal_notes(self, doc)
+        if formation_vat(doc):
+            legal.append(FORMATION_VAT_MENTION)
+        notes = " — ".join(legal)
+        exemption_reason = (FORMATION_VAT_MENTION if formation_vat(doc) else
+                            (self.settings.get("exemption_reasons") or ["TVA exonérée"])[0])
         company_siret = "".join(ch for ch in str(company.get("siret", "")) if ch.isdigit())
         partner_siret = "".join(ch for ch in str(partner.get("siret", "")) if ch.isdigit())
         partner_id_scheme = "0009" if len(partner_siret) == 14 else "0002"
@@ -14961,12 +15168,12 @@ class Dossier:
             qty = parse_number(line.get("qty"))
             discount = parse_number(line.get("discount"))
             net_unit = parse_number(line.get("pu_ht")) * (1 - discount / 100.0)
-            rate = parse_number(line.get("vat_rate"))
+            rate = 0.0 if formation_vat(doc) else parse_number(line.get("vat_rate"))
             category = "E" if rate == 0 else "S"
             exemption = ""
             if rate == 0:
                 exemption = ("<ram:ExemptionReason>" +
-                             escape((self.settings.get("exemption_reasons") or ["TVA exonérée"])[0]) +
+                             escape(exemption_reason) +
                              "</ram:ExemptionReason>")
             lines += ['    <ram:IncludedSupplyChainTradeLineItem>',
                       f'      <ram:AssociatedDocumentLineDocument><ram:LineID>{index}</ram:LineID></ram:AssociatedDocumentLineDocument>',
@@ -14980,7 +15187,7 @@ class Dossier:
                       + '</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>',
                       '      <ram:SpecifiedLineTradeSettlement>',
                       '        <ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode>'
-                      + ('<ram:ExemptionReason>' + escape((self.settings.get("exemption_reasons") or ["TVA exonérée"])[0]) + '</ram:ExemptionReason>' if rate == 0 else '')
+                      + exemption
                       + '<ram:CategoryCode>' + category + '</ram:CategoryCode>'
                       + '<ram:RateApplicablePercent>' + f'{rate:.1f}' + '</ram:RateApplicablePercent></ram:ApplicableTradeTax>',
                       '        <ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>'
@@ -15019,7 +15226,7 @@ class Dossier:
             lines += ['      <ram:ApplicableTradeTax>',
                       f'        <ram:CalculatedAmount>{parse_number(group.get("vat")):.2f}</ram:CalculatedAmount>',
                       '        <ram:TypeCode>VAT</ram:TypeCode>',
-                      ('        <ram:ExemptionReason>' + escape((self.settings.get("exemption_reasons") or ["TVA exonérée"])[0]) + '</ram:ExemptionReason>') if rate == 0 else '',
+                      ('        <ram:ExemptionReason>' + escape(exemption_reason) + '</ram:ExemptionReason>') if rate == 0 else '',
                       f'        <ram:BasisAmount>{parse_number(group.get("base")):.2f}</ram:BasisAmount>',
                       f'        <ram:CategoryCode>{category}</ram:CategoryCode>',
                       f'        <ram:RateApplicablePercent>{rate:.1f}</ram:RateApplicablePercent>',

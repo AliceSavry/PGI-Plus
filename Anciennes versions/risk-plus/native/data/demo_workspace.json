@@ -1,0 +1,5577 @@
+{
+ "version": 1,
+ "active": "dos-boulangerie",
+ "dossiers": [
+  {
+   "id": "dos-boulangerie-2025",
+   "name": "Boulangerie Martin",
+   "kind": "entreprise",
+   "client": "Boulangerie Martin",
+   "entity": "Siège et boutique",
+   "code": "DOS-001",
+   "sector": "Boulangerie-pâtisserie",
+   "effectif": 14,
+   "site": "Angers",
+   "owner": "Camille Martin",
+   "created": "08/12/2026",
+   "updated": "08/12/2026",
+   "archived": false,
+   "sample": true,
+   "entity_id": "ent-b819c70416",
+   "entity_name": "Boulangerie Martin",
+   "diagnostic_label": "Diagnostic 2025",
+   "diagnostic_date": "2025-09-12",
+   "previous_id": null,
+   "diagnostic_number": 1,
+   "state": {
+    "version": 1,
+    "meta": {
+     "entreprise": "Boulangerie Martin",
+     "activite": "Boulangerie-pâtisserie",
+     "etudiant": "Camille Martin",
+     "date": "12/09/2025",
+     "scopes": 15,
+     "include_examples": true,
+     "effectif": 14,
+     "site": "Angers",
+     "siret": "",
+     "client": "Boulangerie Martin"
+    },
+    "bilan": {
+     "works": "",
+     "improve": "",
+     "verify": "",
+     "proposals": ""
+    },
+    "audit": [
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "NC mineure",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     }
+    ],
+    "risks": [
+     {
+      "id": 1,
+      "category": "Risques environnementaux",
+      "title": "EX1 : Autosolisme des salariés",
+      "situation": "18 salariés sur 20 viennent travailler quotidiennement avec leur véhicule personnel thermique (diesel/essence), seuls à bord (autosolisme).",
+      "frequency": 5,
+      "scenario": "Bilan Carbone dégradé (Scope 3). Contribution au réchauffement climatique. Image de marque négative (incohérence RSE).",
+      "social": 3,
+      "economic": 2,
+      "environmental": 3,
+      "control": 0,
+      "controls_text": "",
+      "plan": "1. Mettre en place le Forfait Mobilités Durables (400 €/an).\n2. Installer un abri vélo sécurisé.\n3. Inciter au covoiturage (appli interne).",
+      "owner": "Direction",
+      "deadline": "6 mois"
+     },
+     {
+      "id": 2,
+      "category": "Risques financiers",
+      "title": "EX2 : Dépendance à un client majeur",
+      "situation": "60 % du chiffre d’affaires réalisé par an est réalisé par un même client.",
+      "frequency": 5,
+      "scenario": "Le client trouve un autre fournisseur. Nous perdons 60 % de notre chiffre d’affaires. Nous sommes obligés de fermer une branche d’activité ou licencier une partie de notre personnel.",
+      "social": 4,
+      "economic": 4,
+      "environmental": 0,
+      "control": 0,
+      "controls_text": "",
+      "plan": "",
+      "owner": "",
+      "deadline": ""
+     }
+    ],
+    "actions": [
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     }
+    ],
+    "next_risk_id": 3,
+    "duerp": {
+     "version": 1,
+     "method": "Fréquence d'exposition × gravité (1 à 5), puis criticité de 1 à 25. La gravité tient compte de la gravité réelle et du potentiel d'aggravation.",
+     "pilot": "Direction",
+     "last_update": "12/09/2025",
+     "update_reason": "Mise à jour annuelle",
+     "units": [
+      {
+       "id": 1,
+       "name": "Production / atelier",
+       "effectif": 6,
+       "activities": "Pétrissage, cuisson, découpe, nettoyage des équipements.",
+       "locations": "Atelier de 90 m², chambre froide, quai de livraison."
+      },
+      {
+       "id": 2,
+       "name": "Vente / boutique",
+       "effectif": 4,
+       "activities": "Accueil, encaissement, mise en rayon, ouverture et fermeture.",
+       "locations": "Boutique, réserve, escalier d'accès."
+      },
+      {
+       "id": 3,
+       "name": "Livraison",
+       "effectif": 2,
+       "activities": "Tournées quotidiennes en camionnette, manutention des caisses.",
+       "locations": "Véhicule utilitaire, zone de chargement."
+      },
+      {
+       "id": 4,
+       "name": "Administration",
+       "effectif": 2,
+       "activities": "Gestion des commandes, paie, travail sur écran.",
+       "locations": "Bureau, mezzanine."
+      }
+     ],
+     "next_unit_id": 5,
+     "risks": [
+      {
+       "id": 1,
+       "unit_id": 1,
+       "family": "Risques chimiques et produits dangereux",
+       "title": "Stockage des produits de nettoyage dans un local non ventilé",
+       "situation": "Les bidons de dégraissant et d'eau de Javel sont rangés sous l'évier de l'atelier, sans rétention ni ventilation. Le local est fermé la nuit.",
+       "frequency": 3,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Produits achetés en petits conditionnements, local fermé à clé.",
+       "prevention": "Installer une armoire ventilée avec rétention, supprimer le mélange eau de Javel / acide, former le personnel et afficher la fiche de données de sécurité.",
+       "residual_frequency": 1,
+       "residual_gravity": 4,
+       "owner": "Responsable production",
+       "deadline": "31/03/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 2,
+       "unit_id": 1,
+       "family": "Ergonomie, manutention et TMS",
+       "title": "Manutention répétée des sacs de farine de 25 kg",
+       "situation": "Deux boulangers portent environ 20 sacs par jour entre le quai et le pétrin, avec une torsion du dos et un sol encombré.",
+       "frequency": 5,
+       "gravity": 3,
+       "sex_impact": "Surtout les hommes",
+       "existing": "Formation gestes et postures ancienne, chariot souvent indisponible.",
+       "prevention": "Mettre à disposition un chariot à roues et un poste de dépose à hauteur, réorganiser le stockage pour limiter les ports de charge, refaire la formation gestes et postures.",
+       "residual_frequency": 3,
+       "residual_gravity": 2,
+       "owner": "Direction",
+       "deadline": "30/06/2027",
+       "status": "À traiter",
+       "c2p": true
+      },
+      {
+       "id": 3,
+       "unit_id": 1,
+       "family": "Équipements de travail et machines",
+       "title": "Accès au pétrin sans protection contre la mise en marche",
+       "situation": "Le couvercle du pétrin peut être ouvert pendant le fonctionnement ; l'arrêt d'urgence est éloigné de la zone de chargement.",
+       "frequency": 2,
+       "gravity": 5,
+       "sex_impact": "Tous concernés",
+       "existing": "Couvercle présent, consigne orale, aucun dispositif de verrouillage.",
+       "prevention": "Ajouter un interrupteur de sécurité sur le couvercle et un arrêt d'urgence accessible, vérifier la conformité de la machine, former les utilisateurs.",
+       "residual_frequency": 1,
+       "residual_gravity": 5,
+       "owner": "Responsable maintenance",
+       "deadline": "28/02/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 4,
+       "unit_id": 2,
+       "family": "Risques de chute (hauteur, plain-pied)",
+       "title": "Escalier d'accès à la réserve sans rampe continue",
+       "situation": "L'escalier étroit qui monte à la réserve a une rampe interrompue sur les trois dernières marches et un éclairage faible.",
+       "frequency": 4,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Bande antidérapante sur les marches, ampoule remplacée ponctuellement.",
+       "prevention": "Prolonger la rampe, améliorer l'éclairage, poser une signalisation et interdire le port de charges à bras dans l'escalier.",
+       "residual_frequency": 2,
+       "residual_gravity": 4,
+       "owner": "Responsable boutique",
+       "deadline": "15/05/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 5,
+       "unit_id": 2,
+       "family": "Risques psychosociaux",
+       "title": "Pic de charge et agressivité en fin de marché",
+       "situation": "Le samedi matin, deux vendeuses assurent seules la boutique et la caisse pendant le pic, avec des files d'attente et des remarques agressives de clients.",
+       "frequency": 4,
+       "gravity": 3,
+       "sex_impact": "Surtout les femmes",
+       "existing": "Renfort ponctuel d'un apprenti, aucune procédure de gestion des conflits.",
+       "prevention": "Renforcer l'effectif sur le créneau, former à la gestion des clients difficiles, afficher une procédure et permettre un retour d'expérience mensuel.",
+       "residual_frequency": 2,
+       "residual_gravity": 2,
+       "owner": "Direction",
+       "deadline": "30/09/2027",
+       "status": "À traiter",
+       "c2p": false
+      },
+      {
+       "id": 6,
+       "unit_id": 3,
+       "family": "Risques routiers et déplacements",
+       "title": "Tournées de livraison avec arrêts fréquents et chargement en hauteur",
+       "situation": "Le livreur effectue 12 arrêts par jour en centre-ville, charge les caisses au-dessus de l'épaule et recule sans aide dans une rue étroite.",
+       "frequency": 5,
+       "gravity": 4,
+       "sex_impact": "Surtout les hommes",
+       "existing": "Permis et formation routière, aide au recul non systématique.",
+       "prevention": "Aménager le chargement à hauteur, installer un système d'aide au recul, planifier les tournées hors des heures de pointe, sensibiliser aux risques routiers.",
+       "residual_frequency": 3,
+       "residual_gravity": 3,
+       "owner": "Responsable livraison",
+       "deadline": "31/12/2027",
+       "status": "Action définie",
+       "c2p": true
+      },
+      {
+       "id": 7,
+       "unit_id": 3,
+       "family": "Risques de chute (hauteur, plain-pied)",
+       "title": "Risque de chute du hayon lors du déchargement",
+       "situation": "Le hayon du véhicule est utilisé pour monter les caisses, sans garde-corps ni vérification avant usage.",
+       "frequency": 3,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Hayon entretenu annuellement, consigne d'usage affichée dans la cabine.",
+       "prevention": "Ajouter un garde-corps amovible, vérifier le hayon avant chaque tournée, former le livreur à l'utilisation et interdire de monter sur le hayon en mouvement.",
+       "residual_frequency": 1,
+       "residual_gravity": 4,
+       "owner": "Responsable livraison",
+       "deadline": "31/01/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 8,
+       "unit_id": 4,
+       "family": "Travail sur écran",
+       "title": "Posture et écran mal réglés au bureau",
+       "situation": "L'écran est placé devant la fenêtre, le clavier est en hauteur et la chaise n'a pas de soutien lombaire réglable.",
+       "frequency": 5,
+       "gravity": 2,
+       "sex_impact": "Tous concernés",
+       "existing": "Écran plat, pause informelle.",
+       "prevention": "Régler la hauteur de l'écran et du siège, ajouter un repose-pieds et un support lombaire, former aux pauses et à l'organisation du poste.",
+       "residual_frequency": 3,
+       "residual_gravity": 1,
+       "owner": "Responsable administratif",
+       "deadline": "30/04/2027",
+       "status": "Maîtrisé",
+       "c2p": false
+      }
+     ],
+     "next_risk_id": 9,
+     "actions": [
+      {
+       "id": 1,
+       "risk_id": 1,
+       "measure": "Installer une armoire ventilée avec rétention et remplacer les produits les plus irritants.",
+       "kind": "Technique",
+       "owner": "Responsable production",
+       "deadline": "31/03/2027",
+       "budget": "1 200 €",
+       "indicator": "Armoire installée et FDS affichées",
+       "status": "En cours",
+       "conditions": "Dans le local de stockage, avant le 31 mars.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 2,
+       "risk_id": 2,
+       "measure": "Mettre à disposition un chariot et un poste de dépose à hauteur.",
+       "kind": "Prévention",
+       "owner": "Direction",
+       "deadline": "30/06/2027",
+       "budget": "850 €",
+       "indicator": "Nombre de ports de charge par jour",
+       "status": "À faire",
+       "conditions": "Commande groupée avec le nouveau fournisseur.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 3,
+       "risk_id": 3,
+       "measure": "Installer un interrupteur de sécurité sur le couvercle du pétrin.",
+       "kind": "Technique",
+       "owner": "Responsable maintenance",
+       "deadline": "28/02/2027",
+       "budget": "1 500 €",
+       "indicator": "Machine conforme et essai d'arrêt",
+       "status": "À faire",
+       "conditions": "Intervention d'un technicien agréé.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 4,
+       "risk_id": 4,
+       "measure": "Prolonger la rampe de l'escalier et remplacer l'éclairage.",
+       "kind": "Protection",
+       "owner": "Responsable boutique",
+       "deadline": "15/05/2027",
+       "budget": "600 €",
+       "indicator": "Rampe continue et éclairement mesuré",
+       "status": "En cours",
+       "conditions": "Travaux pendant la fermeture annuelle.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 5,
+       "risk_id": 5,
+       "measure": "Renforcer l'équipe du samedi matin et former à la gestion des conflits.",
+       "kind": "Organisation",
+       "owner": "Direction",
+       "deadline": "30/09/2027",
+       "budget": "0 €",
+       "indicator": "Effectif présent et nombre d'incidents",
+       "status": "À faire",
+       "conditions": "Recherche d'un contrat étudiant.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 6,
+       "risk_id": 6,
+       "measure": "Aménager le chargement à hauteur et installer une aide au recul.",
+       "kind": "Protection",
+       "owner": "Responsable livraison",
+       "deadline": "31/12/2027",
+       "budget": "2 300 €",
+       "indicator": "Nombre d'arrêts avec aide au recul",
+       "status": "À faire",
+       "conditions": "Devis demandé.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 7,
+       "risk_id": 7,
+       "measure": "Ajouter un garde-corps amovible sur le hayon.",
+       "kind": "Protection",
+       "owner": "Responsable livraison",
+       "deadline": "31/01/2027",
+       "budget": "450 €",
+       "indicator": "Garde-corps présent sur chaque tournée",
+       "status": "Réalisée",
+       "conditions": "Installé en novembre 2026.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 8,
+       "risk_id": 8,
+       "measure": "Régler les postes de travail et former aux pauses.",
+       "kind": "Formation",
+       "owner": "Responsable administratif",
+       "deadline": "30/04/2027",
+       "budget": "300 €",
+       "indicator": "Postes réglés et participation à la formation",
+       "status": "En cours",
+       "conditions": "Audit des postes prévu en mars.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      }
+     ],
+     "next_action_id": 9,
+     "participation": {
+      "workers_done": true,
+      "workers_date": "05/09/2026",
+      "workers_method": "Réunion d'équipe et visite de l'atelier avec les quatre unités.",
+      "workers_people": "6 boulangers, 4 vendeuses, 2 livreurs, 2 administratifs."
+     },
+     "cse": {
+      "exists": true,
+      "consulted": true,
+      "date": "10/09/2026",
+      "notes": "DUERP présenté au CSE ; deux remarques sur l'escalier et le hayon intégrées."
+     },
+     "spst": {
+      "name": "Service de prévention et de santé au travail d'Angers",
+      "transmitted": true,
+      "date": "12/09/2026",
+      "notes": "Transmission de la version 2 avec les fiches d'entreprise."
+     },
+     "access": {
+      "poster": true,
+      "location": "Panneau d'affichage de la boutique et de l'atelier",
+      "digital": true,
+      "notes": "Copie consultable sur le poste partagé du bureau."
+     },
+     "c2p": {
+      "exposed": 3,
+      "proportion": "",
+      "notes": "Deux livreurs et un boulanger exposés aux contraintes physiques et aux vibrations. Proportion à finaliser."
+     },
+     "sex_method": "",
+     "principles": {
+      "eviter": {
+       "status": "En place",
+       "note": ""
+      },
+      "evaluer": {
+       "status": "En place",
+       "note": ""
+      },
+      "source": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "adapter": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "technique": {
+       "status": "En place",
+       "note": ""
+      },
+      "remplacer": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "planifier": {
+       "status": "En place",
+       "note": ""
+      },
+      "collectif": {
+       "status": "En place",
+       "note": ""
+      },
+      "instructions": {
+       "status": "À améliorer",
+       "note": ""
+      }
+     },
+     "versions": [
+      {
+       "label": "Version 1",
+       "date": "15/01/2026",
+       "reason": "Création du DUERP",
+       "author": "Direction",
+       "file": ""
+      },
+      {
+       "label": "Version 2",
+       "date": "12/09/2026",
+       "reason": "Mise à jour annuelle et consultation du CSE",
+       "author": "Direction",
+       "file": ""
+      }
+     ],
+     "updates": [
+      {
+       "date": "12/09/2026",
+       "reason": "Mise à jour annuelle",
+       "author": "Direction",
+       "notes": "Ajout du risque escalier et du risque hayon."
+      }
+     ],
+     "deposit": {
+      "status": "En attente du portail",
+      "date": "",
+      "reference": ""
+     }
+    },
+    "eatonnement": {
+     "emetteur": "Camille Martin",
+     "destinataire": "Mme Sophie Bernard, gérante",
+     "date": "18/09/2026",
+     "objet": "Rapport d'étonnement — Premières observations en boutique et en atelier",
+     "lieu": "Boulangerie Martin — Angers",
+     "periode": "du 2 au 12 septembre 2026",
+     "entourage": "Mme Bernard (gérante), M. Lefèvre (chef boulanger) et l'équipe de vente",
+     "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+     "environnement": "Boulangerie Martin est une boulangerie-pâtisserie de 14 salariés : boutique, atelier de production et réserve dans un même local. La production démarre à 4 h 30, avec un pic entre 7 h et 9 h. Le personnel est réparti entre le fournil, la vente et la pâtisserie, en horaires décalés. Les commandes sont prises au comptoir, par téléphone et en ligne.",
+     "positifs": [
+      {
+       "titre": "Une solidarité réelle au moment du coup de feu",
+       "texte": "À 7 h 15, alors que la file s'allongeait, la vendeuse du comptoir a spontanément été renforcée par le pâtissier et la personne de la plonge. Personne n'a eu besoin de le demander.",
+       "lien": "Cette entraide est un atout pour la qualité de service et un facteur de protection contre les risques psychosociaux : elle montre une équipe soudée et habituée à ajuster son organisation."
+      },
+      {
+       "titre": "Une traçabilité des farines tenue avec sérieux",
+       "texte": "Chaque sac de farine est enregistré (numéro de lot, date de réception, fournisseur) dans un classeur à la réserve. La dernière entrée datait de la veille et était signée.",
+       "lien": "Cette pratique constitue une base saine pour la démarche qualité et pour le plan de maîtrise sanitaire : elle facilitera la traçabilité exigée par la réglementation."
+      }
+     ],
+     "surprises": [
+      {
+       "titre": "Le planning de production n'est plus à jour",
+       "fait": "Le planning affiché dans le fournil indique encore la semaine du 25 août. Les quantités produites sont décidées oralement chaque matin par le chef boulanger.",
+       "analyse": "Je m'étonne que ce document, visible de tous, soit resté affiché alors qu'il n'est plus utilisé. Cela suggère un écart entre l'organisation prévue et l'organisation réelle.",
+       "impact": "Risque de surproduction et de pertes, de rupture sur les produits les plus demandés, et de dépendance à une seule personne pour décider des quantités. Cela peut aussi générer des tensions en cas d'absence.",
+       "tendance": "Généralisé et quotidien : constaté les quatre matins observés.",
+       "facteur": "Risque"
+      },
+      {
+       "titre": "Les allergènes ne sont pas indiqués sur la vente au détail",
+       "fait": "Les étiquettes des produits vendus au détail portent le nom et le prix, mais pas la liste des allergènes. Le classeur des recettes existe en cuisine, sans affichage en boutique.",
+       "analyse": "Je m'étonne de cet écart, car le personnel sait répondre oralement lorsqu'on l'interroge. L'information existe donc, mais elle n'est pas formalisée pour le client.",
+       "impact": "Risque juridique et sanitaire : un client allergique peut être exposé sans avertissement. Le risque porte aussi sur l'image de l'entreprise en cas d'incident et sur la responsabilité de la gérante.",
+       "tendance": "Systématique : constaté sur tous les produits vus en boutique.",
+       "facteur": "Risque"
+      }
+     ],
+     "observations": [
+      {
+       "theme": "L'ambiance & Sécurité",
+       "fait": "Un carton de farine est posé au sol dans le passage entre le fournil et la réserve.",
+       "etonnement": "Je m'étonne qu'un obstacle reste dans une zone de circulation très fréquentée, alors que l'équipe se déplace vite.",
+       "hypothese": "Risque SST : chute et manutention. Risque qualité : farine renversée près des produits finis."
+      },
+      {
+       "theme": "L'organisation & Rangement",
+       "fait": "La réserve contient des produits d'entretien à côté des emballages alimentaires.",
+       "etonnement": "Cette proximité me surprend : la séparation des produits chimiques et alimentaires n'est pas visible.",
+       "hypothese": "Risque sanitaire et réglementaire : contamination, non-conformité lors d'un contrôle."
+      },
+      {
+       "theme": "La Communication",
+       "fait": "Les consignes du matin sont données oralement, sans support écrit.",
+       "etonnement": "Je m'étonne qu'aucune trace ne soit conservée, alors que l'équipe travaille tôt et en horaires décalés.",
+       "hypothese": "Risque organisationnel : perte d'information, erreurs, dépendance à une personne clé."
+      },
+      {
+       "theme": "Les outils / Informatique",
+       "fait": "La caisse affiche encore un message d'erreur au démarrage, ignoré par l'équipe.",
+       "etonnement": "Le message est présent chaque matin et personne ne semble s'en préoccuper.",
+       "hypothese": "Risque matériel : panne, perte de données de vente, retard au comptoir."
+      },
+      {
+       "theme": "L'accueil client",
+       "fait": "Le téléphone sonne plusieurs fois sans réponse pendant le pic de 8 h.",
+       "etonnement": "Je m'étonne que les commandes téléphoniques ne soient pas organisées pendant l'affluence.",
+       "hypothese": "Risque commercial : commandes perdues, insatisfaction, image dégradée."
+      }
+     ],
+     "conclusion": "Ces premières observations montrent une équipe solide et des pratiques de traçabilité déjà bien tenues. Elles mettent aussi en évidence deux points à approfondir : la formalisation du planning de production et l'information du client sur les allergènes. Ces constats orienteront le diagnostic qualité et l'analyse des risques, notamment sur la maîtrise sanitaire et l'organisation du travail.",
+     "annexe": "Prévoir un croquis des déplacements en boutique aux heures de pointe (diagramme spaghetti) et une photo anonymisée du distributeur de bouchons d'oreille, sous réserve de l'accord de la gérante.",
+     "include_grid": false,
+     "statut": "À relire"
+    },
+    "opportunite": {
+     "destinataire": "Mme Sophie Bernard, gérante",
+     "emetteur": "Camille Martin",
+     "date": "22/09/2026",
+     "objet": "Note d'opportunité — Dépendance à un client majeur",
+     "risk_id": 2,
+     "constat": "L'analyse des risques place la dépendance à un client majeur au premier rang des risques prioritaires : fréquence 5/5, gravité 5/5, soit une criticité de 25/25 pour une maîtrise de 0/5. Ce client représente environ 60 % du chiffre d'affaires. L'audit relève aussi deux non-conformités mineures : les causes d'un problème ne sont pas systématiquement recherchées (Q24) et les priorités ne sont pas réexaminées régulièrement (Q25).",
+     "priorite": "Ce risque engage la continuité de l'activité : sa réalisation ne se limiterait pas à une baisse de chiffre d'affaires, mais remettrait en cause l'organisation de la production et les emplois associés.",
+     "enjeux": {
+      "Financier": "Perte d'environ 180 000 € de chiffre d'affaires annuel, avec des charges fixes qui resteraient dues.",
+      "Commercial": "Dépendance à un donneur d'ordre unique, perte de pouvoir de négociation et image de simple sous-traitant.",
+      "Organisationnel": "Des volumes et des cadences imposés par ce client ; leur arrêt laisserait une capacité inutilisée.",
+      "Humain / Social": "Menace directe sur trois emplois et pression sur les conditions de travail.",
+      "Juridique / Réglementaire": "Contrat cadre sans préavis suffisant ni clause de continuité en cas de rupture."
+     },
+     "causes": [
+      {
+       "cause": "Absence de suivi du portefeuille clients et de la part de chaque donneur d'ordre dans le chiffre d'affaires."
+      },
+      {
+       "cause": "Absence de démarche systématique d'analyse des causes et de revue régulière des priorités (Q24, Q25)."
+      },
+      {
+       "cause": "Pas de plan de diversification commerciale depuis la signature du contrat cadre."
+      }
+     ],
+     "inaction": "Sans action, la dépendance restera identique. À la première baisse de commandes, la trésorerie sera tendue et il faudra réagir dans l'urgence, sans alternative commerciale préparée.",
+     "inaction_cost": "Estimation : environ 180 000 € de chiffre d'affaires annuel, des coûts de réorganisation et un risque sur trois emplois. Ce chiffrage reste à confirmer avec la comptabilité.",
+     "preconisations": [
+      {
+       "action": "Mettre en place un tableau de suivi du portefeuille clients (part de chaque donneur d'ordre, marge, échéances).",
+       "causes": "Absence de suivi du portefeuille.",
+       "benefices": "Rendre visible la dépendance et objectiver les décisions commerciales.",
+       "contraintes": "Mise à jour mensuelle.",
+       "cout": "Faible / court terme (1 à 2 jours)."
+      },
+      {
+       "action": "Formaliser une revue trimestrielle des risques et des priorités, avec ordre du jour et compte rendu.",
+       "causes": "Q24 et Q25 : causes non recherchées, priorités non réexaminées.",
+       "benefices": "Ancrer l'analyse des causes dans le fonctionnement habituel.",
+       "contraintes": "Discipline de réunion, animation par la gérante.",
+       "cout": "Faible / 2 h par trimestre."
+      },
+      {
+       "action": "Lancer un plan de diversification : deux nouveaux clients représentant 10 à 15 % du chiffre d'affaires chacun.",
+       "causes": "Absence de plan de diversification.",
+       "benefices": "Réduire la part du client majoritaire et sécuriser l'activité.",
+       "contraintes": "Temps commercial, capacité de production à ajuster.",
+       "cout": "Moyen / 6 à 12 mois, à estimer."
+      }
+     ],
+     "recommandation": "Je recommande de retenir conjointement le tableau de suivi et la revue trimestrielle : ces mesures sont peu coûteuses, rapides et agissent sur les causes organisationnelles. Le plan de diversification, complémentaire, devra être cadré dans un second temps.",
+     "arbitrage": "En attente de décision",
+     "arbitrage_note": "Je vous sollicite afin de valider, modifier ou écarter ces préconisations. Les actions retenues pourront ensuite faire l'objet d'un cadrage précis dans le cahier des charges du projet (objectifs, ressources, budget et délais).",
+     "statut": "À relire"
+    },
+    "attachments": [],
+    "objectives": [],
+    "eatonnements": [
+     {
+      "id": "doc-da06e9ed90",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "emetteur": "Camille Martin",
+       "destinataire": "Mme Sophie Bernard, gérante",
+       "date": "18/09/2026",
+       "objet": "Rapport d'étonnement — Premières observations en boutique et en atelier",
+       "lieu": "Boulangerie Martin — Angers",
+       "periode": "du 2 au 12 septembre 2026",
+       "entourage": "Mme Bernard (gérante), M. Lefèvre (chef boulanger) et l'équipe de vente",
+       "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+       "environnement": "Boulangerie Martin est une boulangerie-pâtisserie de 14 salariés : boutique, atelier de production et réserve dans un même local. La production démarre à 4 h 30, avec un pic entre 7 h et 9 h. Le personnel est réparti entre le fournil, la vente et la pâtisserie, en horaires décalés. Les commandes sont prises au comptoir, par téléphone et en ligne.",
+       "positifs": [
+        {
+         "titre": "Une solidarité réelle au moment du coup de feu",
+         "texte": "À 7 h 15, alors que la file s'allongeait, la vendeuse du comptoir a spontanément été renforcée par le pâtissier et la personne de la plonge. Personne n'a eu besoin de le demander.",
+         "lien": "Cette entraide est un atout pour la qualité de service et un facteur de protection contre les risques psychosociaux : elle montre une équipe soudée et habituée à ajuster son organisation."
+        },
+        {
+         "titre": "Une traçabilité des farines tenue avec sérieux",
+         "texte": "Chaque sac de farine est enregistré (numéro de lot, date de réception, fournisseur) dans un classeur à la réserve. La dernière entrée datait de la veille et était signée.",
+         "lien": "Cette pratique constitue une base saine pour la démarche qualité et pour le plan de maîtrise sanitaire : elle facilitera la traçabilité exigée par la réglementation."
+        }
+       ],
+       "surprises": [
+        {
+         "titre": "Le planning de production n'est plus à jour",
+         "fait": "Le planning affiché dans le fournil indique encore la semaine du 25 août. Les quantités produites sont décidées oralement chaque matin par le chef boulanger.",
+         "analyse": "Je m'étonne que ce document, visible de tous, soit resté affiché alors qu'il n'est plus utilisé. Cela suggère un écart entre l'organisation prévue et l'organisation réelle.",
+         "impact": "Risque de surproduction et de pertes, de rupture sur les produits les plus demandés, et de dépendance à une seule personne pour décider des quantités. Cela peut aussi générer des tensions en cas d'absence.",
+         "tendance": "Généralisé et quotidien : constaté les quatre matins observés.",
+         "facteur": "Risque"
+        },
+        {
+         "titre": "Les allergènes ne sont pas indiqués sur la vente au détail",
+         "fait": "Les étiquettes des produits vendus au détail portent le nom et le prix, mais pas la liste des allergènes. Le classeur des recettes existe en cuisine, sans affichage en boutique.",
+         "analyse": "Je m'étonne de cet écart, car le personnel sait répondre oralement lorsqu'on l'interroge. L'information existe donc, mais elle n'est pas formalisée pour le client.",
+         "impact": "Risque juridique et sanitaire : un client allergique peut être exposé sans avertissement. Le risque porte aussi sur l'image de l'entreprise en cas d'incident et sur la responsabilité de la gérante.",
+         "tendance": "Systématique : constaté sur tous les produits vus en boutique.",
+         "facteur": "Risque"
+        }
+       ],
+       "observations": [
+        {
+         "theme": "L'ambiance & Sécurité",
+         "fait": "Un carton de farine est posé au sol dans le passage entre le fournil et la réserve.",
+         "etonnement": "Je m'étonne qu'un obstacle reste dans une zone de circulation très fréquentée, alors que l'équipe se déplace vite.",
+         "hypothese": "Risque SST : chute et manutention. Risque qualité : farine renversée près des produits finis."
+        },
+        {
+         "theme": "L'organisation & Rangement",
+         "fait": "La réserve contient des produits d'entretien à côté des emballages alimentaires.",
+         "etonnement": "Cette proximité me surprend : la séparation des produits chimiques et alimentaires n'est pas visible.",
+         "hypothese": "Risque sanitaire et réglementaire : contamination, non-conformité lors d'un contrôle."
+        },
+        {
+         "theme": "La Communication",
+         "fait": "Les consignes du matin sont données oralement, sans support écrit.",
+         "etonnement": "Je m'étonne qu'aucune trace ne soit conservée, alors que l'équipe travaille tôt et en horaires décalés.",
+         "hypothese": "Risque organisationnel : perte d'information, erreurs, dépendance à une personne clé."
+        },
+        {
+         "theme": "Les outils / Informatique",
+         "fait": "La caisse affiche encore un message d'erreur au démarrage, ignoré par l'équipe.",
+         "etonnement": "Le message est présent chaque matin et personne ne semble s'en préoccuper.",
+         "hypothese": "Risque matériel : panne, perte de données de vente, retard au comptoir."
+        },
+        {
+         "theme": "L'accueil client",
+         "fait": "Le téléphone sonne plusieurs fois sans réponse pendant le pic de 8 h.",
+         "etonnement": "Je m'étonne que les commandes téléphoniques ne soient pas organisées pendant l'affluence.",
+         "hypothese": "Risque commercial : commandes perdues, insatisfaction, image dégradée."
+        }
+       ],
+       "conclusion": "Ces premières observations montrent une équipe solide et des pratiques de traçabilité déjà bien tenues. Elles mettent aussi en évidence deux points à approfondir : la formalisation du planning de production et l'information du client sur les allergènes. Ces constats orienteront le diagnostic qualité et l'analyse des risques, notamment sur la maîtrise sanitaire et l'organisation du travail.",
+       "annexe": "Prévoir un croquis des déplacements en boutique aux heures de pointe (diagramme spaghetti) et une photo anonymisée du distributeur de bouchons d'oreille, sous réserve de l'accord de la gérante.",
+       "include_grid": false,
+       "statut": "À relire"
+      }
+     },
+     {
+      "id": "doc-48b5cf8b55",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "emetteur": "Camille Martin",
+       "destinataire": "",
+       "date": "27/11/2026",
+       "objet": "Rapport d'étonnement — Retour à trois mois",
+       "lieu": "Angers",
+       "periode": "Trois mois après le premier passage",
+       "entourage": "",
+       "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+       "environnement": "",
+       "positifs": [
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        },
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        }
+       ],
+       "surprises": [
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        },
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        }
+       ],
+       "observations": [
+        {
+         "theme": "L'ambiance & Sécurité",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'organisation & Rangement",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "La Communication",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "Les outils / Informatique",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'accueil client",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        }
+       ],
+       "conclusion": "",
+       "annexe": "",
+       "include_grid": false,
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "eatonnement_id": "doc-da06e9ed90",
+    "opportunites": [
+     {
+      "id": "doc-1a6eb18426",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "destinataire": "Mme Sophie Bernard, gérante",
+       "emetteur": "Camille Martin",
+       "date": "22/09/2026",
+       "objet": "Note d'opportunité — Dépendance à un client majeur",
+       "risk_id": 2,
+       "constat": "L'analyse des risques place la dépendance à un client majeur au premier rang des risques prioritaires : fréquence 5/5, gravité 5/5, soit une criticité de 25/25 pour une maîtrise de 0/5. Ce client représente environ 60 % du chiffre d'affaires. L'audit relève aussi deux non-conformités mineures : les causes d'un problème ne sont pas systématiquement recherchées (Q24) et les priorités ne sont pas réexaminées régulièrement (Q25).",
+       "priorite": "Ce risque engage la continuité de l'activité : sa réalisation ne se limiterait pas à une baisse de chiffre d'affaires, mais remettrait en cause l'organisation de la production et les emplois associés.",
+       "enjeux": {
+        "Financier": "Perte d'environ 180 000 € de chiffre d'affaires annuel, avec des charges fixes qui resteraient dues.",
+        "Commercial": "Dépendance à un donneur d'ordre unique, perte de pouvoir de négociation et image de simple sous-traitant.",
+        "Organisationnel": "Des volumes et des cadences imposés par ce client ; leur arrêt laisserait une capacité inutilisée.",
+        "Humain / Social": "Menace directe sur trois emplois et pression sur les conditions de travail.",
+        "Juridique / Réglementaire": "Contrat cadre sans préavis suffisant ni clause de continuité en cas de rupture."
+       },
+       "causes": [
+        {
+         "cause": "Absence de suivi du portefeuille clients et de la part de chaque donneur d'ordre dans le chiffre d'affaires."
+        },
+        {
+         "cause": "Absence de démarche systématique d'analyse des causes et de revue régulière des priorités (Q24, Q25)."
+        },
+        {
+         "cause": "Pas de plan de diversification commerciale depuis la signature du contrat cadre."
+        }
+       ],
+       "inaction": "Sans action, la dépendance restera identique. À la première baisse de commandes, la trésorerie sera tendue et il faudra réagir dans l'urgence, sans alternative commerciale préparée.",
+       "inaction_cost": "Estimation : environ 180 000 € de chiffre d'affaires annuel, des coûts de réorganisation et un risque sur trois emplois. Ce chiffrage reste à confirmer avec la comptabilité.",
+       "preconisations": [
+        {
+         "action": "Mettre en place un tableau de suivi du portefeuille clients (part de chaque donneur d'ordre, marge, échéances).",
+         "causes": "Absence de suivi du portefeuille.",
+         "benefices": "Rendre visible la dépendance et objectiver les décisions commerciales.",
+         "contraintes": "Mise à jour mensuelle.",
+         "cout": "Faible / court terme (1 à 2 jours)."
+        },
+        {
+         "action": "Formaliser une revue trimestrielle des risques et des priorités, avec ordre du jour et compte rendu.",
+         "causes": "Q24 et Q25 : causes non recherchées, priorités non réexaminées.",
+         "benefices": "Ancrer l'analyse des causes dans le fonctionnement habituel.",
+         "contraintes": "Discipline de réunion, animation par la gérante.",
+         "cout": "Faible / 2 h par trimestre."
+        },
+        {
+         "action": "Lancer un plan de diversification : deux nouveaux clients représentant 10 à 15 % du chiffre d'affaires chacun.",
+         "causes": "Absence de plan de diversification.",
+         "benefices": "Réduire la part du client majoritaire et sécuriser l'activité.",
+         "contraintes": "Temps commercial, capacité de production à ajuster.",
+         "cout": "Moyen / 6 à 12 mois, à estimer."
+        }
+       ],
+       "recommandation": "Je recommande de retenir conjointement le tableau de suivi et la revue trimestrielle : ces mesures sont peu coûteuses, rapides et agissent sur les causes organisationnelles. Le plan de diversification, complémentaire, devra être cadré dans un second temps.",
+       "arbitrage": "En attente de décision",
+       "arbitrage_note": "Je vous sollicite afin de valider, modifier ou écarter ces préconisations. Les actions retenues pourront ensuite faire l'objet d'un cadrage précis dans le cahier des charges du projet (objectifs, ressources, budget et délais).",
+       "statut": "À relire"
+      }
+     },
+     {
+      "id": "doc-e218914b34",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "destinataire": "",
+       "emetteur": "Camille Martin",
+       "date": "27/11/2026",
+       "objet": "Note d'opportunité — Fidélisation de la clientèle",
+       "risk_id": null,
+       "constat": "",
+       "priorite": "",
+       "enjeux": {
+        "Financier": "",
+        "Commercial": "",
+        "Organisationnel": "",
+        "Humain / Social": "",
+        "Juridique / Réglementaire": ""
+       },
+       "causes": [
+        {
+         "cause": ""
+        },
+        {
+         "cause": ""
+        }
+       ],
+       "inaction": "",
+       "inaction_cost": "",
+       "preconisations": [
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        }
+       ],
+       "recommandation": "",
+       "arbitrage": "En attente de décision",
+       "arbitrage_note": "",
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "opportunite_id": "doc-1a6eb18426"
+   }
+  },
+  {
+   "id": "dos-boulangerie",
+   "name": "Boulangerie Martin",
+   "kind": "entreprise",
+   "client": "Boulangerie Martin",
+   "entity": "Siège et boutique",
+   "code": "DOS-004",
+   "sector": "Boulangerie-pâtisserie",
+   "effectif": 14,
+   "site": "Angers",
+   "owner": "Camille Martin",
+   "created": "08/12/2026",
+   "updated": "08/12/2026",
+   "archived": false,
+   "sample": true,
+   "entity_id": "ent-b819c70416",
+   "entity_name": "Boulangerie Martin",
+   "diagnostic_label": "Diagnostic 2026",
+   "diagnostic_date": "2026-12-08",
+   "previous_id": "dos-boulangerie-2025",
+   "diagnostic_number": 2,
+   "state": {
+    "version": 1,
+    "meta": {
+     "entreprise": "Boulangerie Martin",
+     "activite": "Boulangerie-pâtisserie",
+     "etudiant": "Camille Martin",
+     "date": "08/12/2026",
+     "scopes": 15,
+     "include_examples": true,
+     "effectif": 14,
+     "site": "Angers",
+     "siret": "",
+     "client": "Boulangerie Martin"
+    },
+    "bilan": {
+     "works": "",
+     "improve": "",
+     "verify": "",
+     "proposals": ""
+    },
+    "audit": [
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "NC mineure",
+      "finding": ""
+     },
+     {
+      "status": "NC mineure",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     }
+    ],
+    "risks": [
+     {
+      "id": 1,
+      "category": "Risques environnementaux",
+      "title": "EX1 : Autosolisme des salariés",
+      "situation": "18 salariés sur 20 viennent travailler quotidiennement avec leur véhicule personnel thermique (diesel/essence), seuls à bord (autosolisme).",
+      "frequency": 5,
+      "scenario": "Bilan Carbone dégradé (Scope 3). Contribution au réchauffement climatique. Image de marque négative (incohérence RSE).",
+      "social": 3,
+      "economic": 2,
+      "environmental": 3,
+      "control": 0,
+      "controls_text": "",
+      "plan": "1. Mettre en place le Forfait Mobilités Durables (400 €/an).\n2. Installer un abri vélo sécurisé.\n3. Inciter au covoiturage (appli interne).",
+      "owner": "Direction",
+      "deadline": "6 mois"
+     },
+     {
+      "id": 2,
+      "category": "Risques financiers",
+      "title": "EX2 : Dépendance à un client majeur",
+      "situation": "60 % du chiffre d’affaires réalisé par an est réalisé par un même client.",
+      "frequency": 5,
+      "scenario": "Le client trouve un autre fournisseur. Nous perdons 60 % de notre chiffre d’affaires. Nous sommes obligés de fermer une branche d’activité ou licencier une partie de notre personnel.",
+      "social": 4,
+      "economic": 4,
+      "environmental": 0,
+      "control": 0,
+      "controls_text": "",
+      "plan": "",
+      "owner": "",
+      "deadline": ""
+     }
+    ],
+    "actions": [
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     }
+    ],
+    "next_risk_id": 3,
+    "duerp": {
+     "version": 1,
+     "method": "Fréquence d'exposition × gravité (1 à 5), puis criticité de 1 à 25. La gravité tient compte de la gravité réelle et du potentiel d'aggravation.",
+     "pilot": "Direction",
+     "last_update": "12/09/2026",
+     "update_reason": "Mise à jour annuelle",
+     "units": [
+      {
+       "id": 1,
+       "name": "Production / atelier",
+       "effectif": 6,
+       "activities": "Pétrissage, cuisson, découpe, nettoyage des équipements.",
+       "locations": "Atelier de 90 m², chambre froide, quai de livraison."
+      },
+      {
+       "id": 2,
+       "name": "Vente / boutique",
+       "effectif": 4,
+       "activities": "Accueil, encaissement, mise en rayon, ouverture et fermeture.",
+       "locations": "Boutique, réserve, escalier d'accès."
+      },
+      {
+       "id": 3,
+       "name": "Livraison",
+       "effectif": 2,
+       "activities": "Tournées quotidiennes en camionnette, manutention des caisses.",
+       "locations": "Véhicule utilitaire, zone de chargement."
+      },
+      {
+       "id": 4,
+       "name": "Administration",
+       "effectif": 2,
+       "activities": "Gestion des commandes, paie, travail sur écran.",
+       "locations": "Bureau, mezzanine."
+      }
+     ],
+     "next_unit_id": 5,
+     "risks": [
+      {
+       "id": 1,
+       "unit_id": 1,
+       "family": "Risques chimiques et produits dangereux",
+       "title": "Stockage des produits de nettoyage dans un local non ventilé",
+       "situation": "Les bidons de dégraissant et d'eau de Javel sont rangés sous l'évier de l'atelier, sans rétention ni ventilation. Le local est fermé la nuit.",
+       "frequency": 3,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Produits achetés en petits conditionnements, local fermé à clé.",
+       "prevention": "Installer une armoire ventilée avec rétention, supprimer le mélange eau de Javel / acide, former le personnel et afficher la fiche de données de sécurité.",
+       "residual_frequency": 1,
+       "residual_gravity": 4,
+       "owner": "Responsable production",
+       "deadline": "31/03/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 2,
+       "unit_id": 1,
+       "family": "Ergonomie, manutention et TMS",
+       "title": "Manutention répétée des sacs de farine de 25 kg",
+       "situation": "Deux boulangers portent environ 20 sacs par jour entre le quai et le pétrin, avec une torsion du dos et un sol encombré.",
+       "frequency": 5,
+       "gravity": 3,
+       "sex_impact": "Surtout les hommes",
+       "existing": "Formation gestes et postures ancienne, chariot souvent indisponible.",
+       "prevention": "Mettre à disposition un chariot à roues et un poste de dépose à hauteur, réorganiser le stockage pour limiter les ports de charge, refaire la formation gestes et postures.",
+       "residual_frequency": 3,
+       "residual_gravity": 2,
+       "owner": "Direction",
+       "deadline": "30/06/2027",
+       "status": "À traiter",
+       "c2p": true
+      },
+      {
+       "id": 3,
+       "unit_id": 1,
+       "family": "Équipements de travail et machines",
+       "title": "Accès au pétrin sans protection contre la mise en marche",
+       "situation": "Le couvercle du pétrin peut être ouvert pendant le fonctionnement ; l'arrêt d'urgence est éloigné de la zone de chargement.",
+       "frequency": 2,
+       "gravity": 5,
+       "sex_impact": "Tous concernés",
+       "existing": "Couvercle présent, consigne orale, aucun dispositif de verrouillage.",
+       "prevention": "Ajouter un interrupteur de sécurité sur le couvercle et un arrêt d'urgence accessible, vérifier la conformité de la machine, former les utilisateurs.",
+       "residual_frequency": 1,
+       "residual_gravity": 5,
+       "owner": "Responsable maintenance",
+       "deadline": "28/02/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 4,
+       "unit_id": 2,
+       "family": "Risques de chute (hauteur, plain-pied)",
+       "title": "Escalier d'accès à la réserve sans rampe continue",
+       "situation": "L'escalier étroit qui monte à la réserve a une rampe interrompue sur les trois dernières marches et un éclairage faible.",
+       "frequency": 4,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Bande antidérapante sur les marches, ampoule remplacée ponctuellement.",
+       "prevention": "Prolonger la rampe, améliorer l'éclairage, poser une signalisation et interdire le port de charges à bras dans l'escalier.",
+       "residual_frequency": 2,
+       "residual_gravity": 4,
+       "owner": "Responsable boutique",
+       "deadline": "15/05/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 5,
+       "unit_id": 2,
+       "family": "Risques psychosociaux",
+       "title": "Pic de charge et agressivité en fin de marché",
+       "situation": "Le samedi matin, deux vendeuses assurent seules la boutique et la caisse pendant le pic, avec des files d'attente et des remarques agressives de clients.",
+       "frequency": 4,
+       "gravity": 3,
+       "sex_impact": "Surtout les femmes",
+       "existing": "Renfort ponctuel d'un apprenti, aucune procédure de gestion des conflits.",
+       "prevention": "Renforcer l'effectif sur le créneau, former à la gestion des clients difficiles, afficher une procédure et permettre un retour d'expérience mensuel.",
+       "residual_frequency": 2,
+       "residual_gravity": 2,
+       "owner": "Direction",
+       "deadline": "30/09/2027",
+       "status": "À traiter",
+       "c2p": false
+      },
+      {
+       "id": 6,
+       "unit_id": 3,
+       "family": "Risques routiers et déplacements",
+       "title": "Tournées de livraison avec arrêts fréquents et chargement en hauteur",
+       "situation": "Le livreur effectue 12 arrêts par jour en centre-ville, charge les caisses au-dessus de l'épaule et recule sans aide dans une rue étroite.",
+       "frequency": 5,
+       "gravity": 4,
+       "sex_impact": "Surtout les hommes",
+       "existing": "Permis et formation routière, aide au recul non systématique.",
+       "prevention": "Aménager le chargement à hauteur, installer un système d'aide au recul, planifier les tournées hors des heures de pointe, sensibiliser aux risques routiers.",
+       "residual_frequency": 3,
+       "residual_gravity": 3,
+       "owner": "Responsable livraison",
+       "deadline": "31/12/2027",
+       "status": "Action définie",
+       "c2p": true
+      },
+      {
+       "id": 7,
+       "unit_id": 3,
+       "family": "Risques de chute (hauteur, plain-pied)",
+       "title": "Risque de chute du hayon lors du déchargement",
+       "situation": "Le hayon du véhicule est utilisé pour monter les caisses, sans garde-corps ni vérification avant usage.",
+       "frequency": 3,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Hayon entretenu annuellement, consigne d'usage affichée dans la cabine.",
+       "prevention": "Ajouter un garde-corps amovible, vérifier le hayon avant chaque tournée, former le livreur à l'utilisation et interdire de monter sur le hayon en mouvement.",
+       "residual_frequency": 1,
+       "residual_gravity": 4,
+       "owner": "Responsable livraison",
+       "deadline": "31/01/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 8,
+       "unit_id": 4,
+       "family": "Travail sur écran",
+       "title": "Posture et écran mal réglés au bureau",
+       "situation": "L'écran est placé devant la fenêtre, le clavier est en hauteur et la chaise n'a pas de soutien lombaire réglable.",
+       "frequency": 5,
+       "gravity": 2,
+       "sex_impact": "Tous concernés",
+       "existing": "Écran plat, pause informelle.",
+       "prevention": "Régler la hauteur de l'écran et du siège, ajouter un repose-pieds et un support lombaire, former aux pauses et à l'organisation du poste.",
+       "residual_frequency": 3,
+       "residual_gravity": 1,
+       "owner": "Responsable administratif",
+       "deadline": "30/04/2027",
+       "status": "Maîtrisé",
+       "c2p": false
+      }
+     ],
+     "next_risk_id": 9,
+     "actions": [
+      {
+       "id": 1,
+       "risk_id": 1,
+       "measure": "Installer une armoire ventilée avec rétention et remplacer les produits les plus irritants.",
+       "kind": "Technique",
+       "owner": "Responsable production",
+       "deadline": "31/03/2027",
+       "budget": "1 200 €",
+       "indicator": "Armoire installée et FDS affichées",
+       "status": "En cours",
+       "conditions": "Dans le local de stockage, avant le 31 mars.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 2,
+       "risk_id": 2,
+       "measure": "Mettre à disposition un chariot et un poste de dépose à hauteur.",
+       "kind": "Prévention",
+       "owner": "Direction",
+       "deadline": "30/06/2027",
+       "budget": "850 €",
+       "indicator": "Nombre de ports de charge par jour",
+       "status": "À faire",
+       "conditions": "Commande groupée avec le nouveau fournisseur.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 3,
+       "risk_id": 3,
+       "measure": "Installer un interrupteur de sécurité sur le couvercle du pétrin.",
+       "kind": "Technique",
+       "owner": "Responsable maintenance",
+       "deadline": "28/02/2027",
+       "budget": "1 500 €",
+       "indicator": "Machine conforme et essai d'arrêt",
+       "status": "À faire",
+       "conditions": "Intervention d'un technicien agréé.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 4,
+       "risk_id": 4,
+       "measure": "Prolonger la rampe de l'escalier et remplacer l'éclairage.",
+       "kind": "Protection",
+       "owner": "Responsable boutique",
+       "deadline": "15/05/2027",
+       "budget": "600 €",
+       "indicator": "Rampe continue et éclairement mesuré",
+       "status": "En cours",
+       "conditions": "Travaux pendant la fermeture annuelle.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 5,
+       "risk_id": 5,
+       "measure": "Renforcer l'équipe du samedi matin et former à la gestion des conflits.",
+       "kind": "Organisation",
+       "owner": "Direction",
+       "deadline": "30/09/2027",
+       "budget": "0 €",
+       "indicator": "Effectif présent et nombre d'incidents",
+       "status": "À faire",
+       "conditions": "Recherche d'un contrat étudiant.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 6,
+       "risk_id": 6,
+       "measure": "Aménager le chargement à hauteur et installer une aide au recul.",
+       "kind": "Protection",
+       "owner": "Responsable livraison",
+       "deadline": "31/12/2027",
+       "budget": "2 300 €",
+       "indicator": "Nombre d'arrêts avec aide au recul",
+       "status": "À faire",
+       "conditions": "Devis demandé.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 7,
+       "risk_id": 7,
+       "measure": "Ajouter un garde-corps amovible sur le hayon.",
+       "kind": "Protection",
+       "owner": "Responsable livraison",
+       "deadline": "31/01/2027",
+       "budget": "450 €",
+       "indicator": "Garde-corps présent sur chaque tournée",
+       "status": "Réalisée",
+       "conditions": "Installé en novembre 2026.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 8,
+       "risk_id": 8,
+       "measure": "Régler les postes de travail et former aux pauses.",
+       "kind": "Formation",
+       "owner": "Responsable administratif",
+       "deadline": "30/04/2027",
+       "budget": "300 €",
+       "indicator": "Postes réglés et participation à la formation",
+       "status": "En cours",
+       "conditions": "Audit des postes prévu en mars.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      }
+     ],
+     "next_action_id": 9,
+     "participation": {
+      "workers_done": true,
+      "workers_date": "05/09/2026",
+      "workers_method": "Réunion d'équipe et visite de l'atelier avec les quatre unités.",
+      "workers_people": "6 boulangers, 4 vendeuses, 2 livreurs, 2 administratifs."
+     },
+     "cse": {
+      "exists": true,
+      "consulted": true,
+      "date": "10/09/2026",
+      "notes": "DUERP présenté au CSE ; deux remarques sur l'escalier et le hayon intégrées."
+     },
+     "spst": {
+      "name": "Service de prévention et de santé au travail d'Angers",
+      "transmitted": true,
+      "date": "12/09/2026",
+      "notes": "Transmission de la version 2 avec les fiches d'entreprise."
+     },
+     "access": {
+      "poster": true,
+      "location": "Panneau d'affichage de la boutique et de l'atelier",
+      "digital": true,
+      "notes": "Copie consultable sur le poste partagé du bureau."
+     },
+     "c2p": {
+      "exposed": 3,
+      "proportion": "",
+      "notes": "Deux livreurs et un boulanger exposés aux contraintes physiques et aux vibrations. Proportion à finaliser."
+     },
+     "sex_method": "",
+     "principles": {
+      "eviter": {
+       "status": "En place",
+       "note": ""
+      },
+      "evaluer": {
+       "status": "En place",
+       "note": ""
+      },
+      "source": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "adapter": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "technique": {
+       "status": "En place",
+       "note": ""
+      },
+      "remplacer": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "planifier": {
+       "status": "En place",
+       "note": ""
+      },
+      "collectif": {
+       "status": "En place",
+       "note": ""
+      },
+      "instructions": {
+       "status": "À améliorer",
+       "note": ""
+      }
+     },
+     "versions": [
+      {
+       "label": "Version 1",
+       "date": "15/01/2026",
+       "reason": "Création du DUERP",
+       "author": "Direction",
+       "file": ""
+      },
+      {
+       "label": "Version 2",
+       "date": "12/09/2026",
+       "reason": "Mise à jour annuelle et consultation du CSE",
+       "author": "Direction",
+       "file": ""
+      }
+     ],
+     "updates": [
+      {
+       "date": "12/09/2026",
+       "reason": "Mise à jour annuelle",
+       "author": "Direction",
+       "notes": "Ajout du risque escalier et du risque hayon."
+      }
+     ],
+     "deposit": {
+      "status": "En attente du portail",
+      "date": "",
+      "reference": ""
+     }
+    },
+    "eatonnement": {
+     "emetteur": "Camille Martin",
+     "destinataire": "Mme Sophie Bernard, gérante",
+     "date": "18/09/2026",
+     "objet": "Rapport d'étonnement — Premières observations en boutique et en atelier",
+     "lieu": "Boulangerie Martin — Angers",
+     "periode": "du 2 au 12 septembre 2026",
+     "entourage": "Mme Bernard (gérante), M. Lefèvre (chef boulanger) et l'équipe de vente",
+     "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+     "environnement": "Boulangerie Martin est une boulangerie-pâtisserie de 14 salariés : boutique, atelier de production et réserve dans un même local. La production démarre à 4 h 30, avec un pic entre 7 h et 9 h. Le personnel est réparti entre le fournil, la vente et la pâtisserie, en horaires décalés. Les commandes sont prises au comptoir, par téléphone et en ligne.",
+     "positifs": [
+      {
+       "titre": "Une solidarité réelle au moment du coup de feu",
+       "texte": "À 7 h 15, alors que la file s'allongeait, la vendeuse du comptoir a spontanément été renforcée par le pâtissier et la personne de la plonge. Personne n'a eu besoin de le demander.",
+       "lien": "Cette entraide est un atout pour la qualité de service et un facteur de protection contre les risques psychosociaux : elle montre une équipe soudée et habituée à ajuster son organisation."
+      },
+      {
+       "titre": "Une traçabilité des farines tenue avec sérieux",
+       "texte": "Chaque sac de farine est enregistré (numéro de lot, date de réception, fournisseur) dans un classeur à la réserve. La dernière entrée datait de la veille et était signée.",
+       "lien": "Cette pratique constitue une base saine pour la démarche qualité et pour le plan de maîtrise sanitaire : elle facilitera la traçabilité exigée par la réglementation."
+      }
+     ],
+     "surprises": [
+      {
+       "titre": "Le planning de production n'est plus à jour",
+       "fait": "Le planning affiché dans le fournil indique encore la semaine du 25 août. Les quantités produites sont décidées oralement chaque matin par le chef boulanger.",
+       "analyse": "Je m'étonne que ce document, visible de tous, soit resté affiché alors qu'il n'est plus utilisé. Cela suggère un écart entre l'organisation prévue et l'organisation réelle.",
+       "impact": "Risque de surproduction et de pertes, de rupture sur les produits les plus demandés, et de dépendance à une seule personne pour décider des quantités. Cela peut aussi générer des tensions en cas d'absence.",
+       "tendance": "Généralisé et quotidien : constaté les quatre matins observés.",
+       "facteur": "Risque"
+      },
+      {
+       "titre": "Les allergènes ne sont pas indiqués sur la vente au détail",
+       "fait": "Les étiquettes des produits vendus au détail portent le nom et le prix, mais pas la liste des allergènes. Le classeur des recettes existe en cuisine, sans affichage en boutique.",
+       "analyse": "Je m'étonne de cet écart, car le personnel sait répondre oralement lorsqu'on l'interroge. L'information existe donc, mais elle n'est pas formalisée pour le client.",
+       "impact": "Risque juridique et sanitaire : un client allergique peut être exposé sans avertissement. Le risque porte aussi sur l'image de l'entreprise en cas d'incident et sur la responsabilité de la gérante.",
+       "tendance": "Systématique : constaté sur tous les produits vus en boutique.",
+       "facteur": "Risque"
+      }
+     ],
+     "observations": [
+      {
+       "theme": "L'ambiance & Sécurité",
+       "fait": "Un carton de farine est posé au sol dans le passage entre le fournil et la réserve.",
+       "etonnement": "Je m'étonne qu'un obstacle reste dans une zone de circulation très fréquentée, alors que l'équipe se déplace vite.",
+       "hypothese": "Risque SST : chute et manutention. Risque qualité : farine renversée près des produits finis."
+      },
+      {
+       "theme": "L'organisation & Rangement",
+       "fait": "La réserve contient des produits d'entretien à côté des emballages alimentaires.",
+       "etonnement": "Cette proximité me surprend : la séparation des produits chimiques et alimentaires n'est pas visible.",
+       "hypothese": "Risque sanitaire et réglementaire : contamination, non-conformité lors d'un contrôle."
+      },
+      {
+       "theme": "La Communication",
+       "fait": "Les consignes du matin sont données oralement, sans support écrit.",
+       "etonnement": "Je m'étonne qu'aucune trace ne soit conservée, alors que l'équipe travaille tôt et en horaires décalés.",
+       "hypothese": "Risque organisationnel : perte d'information, erreurs, dépendance à une personne clé."
+      },
+      {
+       "theme": "Les outils / Informatique",
+       "fait": "La caisse affiche encore un message d'erreur au démarrage, ignoré par l'équipe.",
+       "etonnement": "Le message est présent chaque matin et personne ne semble s'en préoccuper.",
+       "hypothese": "Risque matériel : panne, perte de données de vente, retard au comptoir."
+      },
+      {
+       "theme": "L'accueil client",
+       "fait": "Le téléphone sonne plusieurs fois sans réponse pendant le pic de 8 h.",
+       "etonnement": "Je m'étonne que les commandes téléphoniques ne soient pas organisées pendant l'affluence.",
+       "hypothese": "Risque commercial : commandes perdues, insatisfaction, image dégradée."
+      }
+     ],
+     "conclusion": "Ces premières observations montrent une équipe solide et des pratiques de traçabilité déjà bien tenues. Elles mettent aussi en évidence deux points à approfondir : la formalisation du planning de production et l'information du client sur les allergènes. Ces constats orienteront le diagnostic qualité et l'analyse des risques, notamment sur la maîtrise sanitaire et l'organisation du travail.",
+     "annexe": "Prévoir un croquis des déplacements en boutique aux heures de pointe (diagramme spaghetti) et une photo anonymisée du distributeur de bouchons d'oreille, sous réserve de l'accord de la gérante.",
+     "include_grid": false,
+     "statut": "À relire"
+    },
+    "opportunite": {
+     "destinataire": "Mme Sophie Bernard, gérante",
+     "emetteur": "Camille Martin",
+     "date": "22/09/2026",
+     "objet": "Note d'opportunité — Dépendance à un client majeur",
+     "risk_id": 2,
+     "constat": "L'analyse des risques place la dépendance à un client majeur au premier rang des risques prioritaires : fréquence 5/5, gravité 5/5, soit une criticité de 25/25 pour une maîtrise de 0/5. Ce client représente environ 60 % du chiffre d'affaires. L'audit relève aussi deux non-conformités mineures : les causes d'un problème ne sont pas systématiquement recherchées (Q24) et les priorités ne sont pas réexaminées régulièrement (Q25).",
+     "priorite": "Ce risque engage la continuité de l'activité : sa réalisation ne se limiterait pas à une baisse de chiffre d'affaires, mais remettrait en cause l'organisation de la production et les emplois associés.",
+     "enjeux": {
+      "Financier": "Perte d'environ 180 000 € de chiffre d'affaires annuel, avec des charges fixes qui resteraient dues.",
+      "Commercial": "Dépendance à un donneur d'ordre unique, perte de pouvoir de négociation et image de simple sous-traitant.",
+      "Organisationnel": "Des volumes et des cadences imposés par ce client ; leur arrêt laisserait une capacité inutilisée.",
+      "Humain / Social": "Menace directe sur trois emplois et pression sur les conditions de travail.",
+      "Juridique / Réglementaire": "Contrat cadre sans préavis suffisant ni clause de continuité en cas de rupture."
+     },
+     "causes": [
+      {
+       "cause": "Absence de suivi du portefeuille clients et de la part de chaque donneur d'ordre dans le chiffre d'affaires."
+      },
+      {
+       "cause": "Absence de démarche systématique d'analyse des causes et de revue régulière des priorités (Q24, Q25)."
+      },
+      {
+       "cause": "Pas de plan de diversification commerciale depuis la signature du contrat cadre."
+      }
+     ],
+     "inaction": "Sans action, la dépendance restera identique. À la première baisse de commandes, la trésorerie sera tendue et il faudra réagir dans l'urgence, sans alternative commerciale préparée.",
+     "inaction_cost": "Estimation : environ 180 000 € de chiffre d'affaires annuel, des coûts de réorganisation et un risque sur trois emplois. Ce chiffrage reste à confirmer avec la comptabilité.",
+     "preconisations": [
+      {
+       "action": "Mettre en place un tableau de suivi du portefeuille clients (part de chaque donneur d'ordre, marge, échéances).",
+       "causes": "Absence de suivi du portefeuille.",
+       "benefices": "Rendre visible la dépendance et objectiver les décisions commerciales.",
+       "contraintes": "Mise à jour mensuelle.",
+       "cout": "Faible / court terme (1 à 2 jours)."
+      },
+      {
+       "action": "Formaliser une revue trimestrielle des risques et des priorités, avec ordre du jour et compte rendu.",
+       "causes": "Q24 et Q25 : causes non recherchées, priorités non réexaminées.",
+       "benefices": "Ancrer l'analyse des causes dans le fonctionnement habituel.",
+       "contraintes": "Discipline de réunion, animation par la gérante.",
+       "cout": "Faible / 2 h par trimestre."
+      },
+      {
+       "action": "Lancer un plan de diversification : deux nouveaux clients représentant 10 à 15 % du chiffre d'affaires chacun.",
+       "causes": "Absence de plan de diversification.",
+       "benefices": "Réduire la part du client majoritaire et sécuriser l'activité.",
+       "contraintes": "Temps commercial, capacité de production à ajuster.",
+       "cout": "Moyen / 6 à 12 mois, à estimer."
+      }
+     ],
+     "recommandation": "Je recommande de retenir conjointement le tableau de suivi et la revue trimestrielle : ces mesures sont peu coûteuses, rapides et agissent sur les causes organisationnelles. Le plan de diversification, complémentaire, devra être cadré dans un second temps.",
+     "arbitrage": "En attente de décision",
+     "arbitrage_note": "Je vous sollicite afin de valider, modifier ou écarter ces préconisations. Les actions retenues pourront ensuite faire l'objet d'un cadrage précis dans le cahier des charges du projet (objectifs, ressources, budget et délais).",
+     "statut": "À relire"
+    },
+    "attachments": [],
+    "objectives": [
+     {
+      "id": 1,
+      "title": "Réduire les non-conformités d’hygiène",
+      "created": "08/12/2026",
+      "owner": "Camille Martin",
+      "priority": "Haute",
+      "status": "En cours",
+      "manual_progress": 40,
+      "linked_risk": 1,
+      "linked_action": null,
+      "notes": "",
+      "s": {
+       "result": "Réduire de 6 à 2 le nombre de non-conformités d’hygiène constatées aux audits mensuels",
+       "scope": "Boutique et atelier de production de Angers",
+       "audience": "Équipe de vente et de production (14 salariés)",
+       "single": true
+      },
+      "m": {
+       "indicator": "Non-conformités d’hygiène par audit",
+       "unit": "non-conformités",
+       "baseline": "6",
+       "target": "2",
+       "current": "4",
+       "source": "Grille d’audit hygiène interne",
+       "frequency": "Mensuelle"
+      },
+      "a": {
+       "obstacles": "Le nettoyage de fin de service est souvent reporté les jours d’affluence. Parade : créneau dédié et check-list signée.",
+       "confidence": 4,
+       "done_before": true,
+       "means_ready": true,
+       "milestones": [
+        {
+         "label": "Plan de nettoyage affiché et équipe formée",
+         "date": "06/02/2027",
+         "target": "4"
+        },
+        {
+         "label": "Audit blanc de contrôle",
+         "date": "07/05/2027",
+         "target": "3"
+        }
+       ]
+      },
+      "r": {
+       "resources": "2 h par semaine de la responsable qualité, check-lists imprimées, accompagnement du fournisseur d’hygiène.",
+       "people": "Responsable qualité + équipe de vente",
+       "budget": "800",
+       "time": "2 h par semaine",
+       "confirmed": true
+      },
+      "t": {
+       "start": "08/12/2026",
+       "deadline": "05/08/2027"
+      },
+      "reviews": [
+       {
+        "date": "08/12/2026",
+        "progress": 40,
+        "note": "Audit de février : 4 non-conformités, plan de nettoyage appliqué."
+       }
+      ]
+     },
+     {
+      "id": 2,
+      "title": "Former l’équipe de vente à l’accueil client",
+      "created": "08/12/2026",
+      "owner": "Camille Martin",
+      "priority": "Moyenne",
+      "status": "En cours",
+      "manual_progress": 50,
+      "linked_risk": null,
+      "linked_action": null,
+      "notes": "",
+      "s": {
+       "result": "Former 100 % de l’équipe de vente aux cinq étapes de l’accueil client",
+       "scope": "Boutique d’Angers, parcours d’accueil et de conseil",
+       "audience": "6 vendeurs et 2 alternants",
+       "single": true
+      },
+      "m": {
+       "indicator": "Part des vendeurs formés",
+       "unit": "%",
+       "baseline": "17",
+       "target": "100",
+       "current": "50",
+       "source": "Registre de formation interne",
+       "frequency": "Mensuelle"
+      },
+      "a": {
+       "obstacles": "Les samedis sont chargés : deux sessions courtes avant l’ouverture et une fiche mémo. Le turn-over est faible.",
+       "confidence": 4,
+       "done_before": false,
+       "means_ready": true,
+       "milestones": [
+        {
+         "label": "Première session de 4 h",
+         "date": "23/12/2026",
+         "target": "50"
+        }
+       ]
+      },
+      "r": {
+       "resources": "Animation interne par la gérante, 4 h par session, supports imprimés et fiche mémo caisse.",
+       "people": "Gérante formatrice",
+       "budget": "150",
+       "time": "2 sessions de 4 h",
+       "confirmed": true
+      },
+      "t": {
+       "start": "08/12/2026",
+       "deadline": "07/01/2027"
+      },
+      "reviews": []
+     },
+     {
+      "id": 3,
+      "title": "Diminuer les ruptures de stock de farine",
+      "created": "08/12/2026",
+      "owner": "Camille Martin",
+      "priority": "Basse",
+      "status": "Brouillon",
+      "manual_progress": 10,
+      "linked_risk": null,
+      "linked_action": null,
+      "notes": "",
+      "s": {
+       "result": "Diminuer de 20 % les ruptures de stock de farine sur le pain quotidien",
+       "scope": "Atelier de production",
+       "audience": "Équipe de production",
+       "single": true
+      },
+      "m": {
+       "indicator": "Nombre de ruptures de farine",
+       "unit": "ruptures",
+       "baseline": "12",
+       "target": "9",
+       "current": "11",
+       "source": "Cahier de production",
+       "frequency": "Mensuelle"
+      },
+      "a": {
+       "obstacles": "",
+       "confidence": 2,
+       "done_before": false,
+       "means_ready": false,
+       "milestones": [
+        {
+         "label": "",
+         "date": "",
+         "target": ""
+        }
+       ]
+      },
+      "r": {
+       "resources": "",
+       "people": "",
+       "budget": "",
+       "time": "",
+       "confirmed": false
+      },
+      "t": {
+       "start": "08/12/2026",
+       "deadline": "04/10/2027"
+      },
+      "reviews": []
+     }
+    ],
+    "eatonnements": [
+     {
+      "id": "doc-da06e9ed90",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "emetteur": "Camille Martin",
+       "destinataire": "Mme Sophie Bernard, gérante",
+       "date": "18/09/2026",
+       "objet": "Rapport d'étonnement — Premières observations en boutique et en atelier",
+       "lieu": "Boulangerie Martin — Angers",
+       "periode": "du 2 au 12 septembre 2026",
+       "entourage": "Mme Bernard (gérante), M. Lefèvre (chef boulanger) et l'équipe de vente",
+       "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+       "environnement": "Boulangerie Martin est une boulangerie-pâtisserie de 14 salariés : boutique, atelier de production et réserve dans un même local. La production démarre à 4 h 30, avec un pic entre 7 h et 9 h. Le personnel est réparti entre le fournil, la vente et la pâtisserie, en horaires décalés. Les commandes sont prises au comptoir, par téléphone et en ligne.",
+       "positifs": [
+        {
+         "titre": "Une solidarité réelle au moment du coup de feu",
+         "texte": "À 7 h 15, alors que la file s'allongeait, la vendeuse du comptoir a spontanément été renforcée par le pâtissier et la personne de la plonge. Personne n'a eu besoin de le demander.",
+         "lien": "Cette entraide est un atout pour la qualité de service et un facteur de protection contre les risques psychosociaux : elle montre une équipe soudée et habituée à ajuster son organisation."
+        },
+        {
+         "titre": "Une traçabilité des farines tenue avec sérieux",
+         "texte": "Chaque sac de farine est enregistré (numéro de lot, date de réception, fournisseur) dans un classeur à la réserve. La dernière entrée datait de la veille et était signée.",
+         "lien": "Cette pratique constitue une base saine pour la démarche qualité et pour le plan de maîtrise sanitaire : elle facilitera la traçabilité exigée par la réglementation."
+        }
+       ],
+       "surprises": [
+        {
+         "titre": "Le planning de production n'est plus à jour",
+         "fait": "Le planning affiché dans le fournil indique encore la semaine du 25 août. Les quantités produites sont décidées oralement chaque matin par le chef boulanger.",
+         "analyse": "Je m'étonne que ce document, visible de tous, soit resté affiché alors qu'il n'est plus utilisé. Cela suggère un écart entre l'organisation prévue et l'organisation réelle.",
+         "impact": "Risque de surproduction et de pertes, de rupture sur les produits les plus demandés, et de dépendance à une seule personne pour décider des quantités. Cela peut aussi générer des tensions en cas d'absence.",
+         "tendance": "Généralisé et quotidien : constaté les quatre matins observés.",
+         "facteur": "Risque"
+        },
+        {
+         "titre": "Les allergènes ne sont pas indiqués sur la vente au détail",
+         "fait": "Les étiquettes des produits vendus au détail portent le nom et le prix, mais pas la liste des allergènes. Le classeur des recettes existe en cuisine, sans affichage en boutique.",
+         "analyse": "Je m'étonne de cet écart, car le personnel sait répondre oralement lorsqu'on l'interroge. L'information existe donc, mais elle n'est pas formalisée pour le client.",
+         "impact": "Risque juridique et sanitaire : un client allergique peut être exposé sans avertissement. Le risque porte aussi sur l'image de l'entreprise en cas d'incident et sur la responsabilité de la gérante.",
+         "tendance": "Systématique : constaté sur tous les produits vus en boutique.",
+         "facteur": "Risque"
+        }
+       ],
+       "observations": [
+        {
+         "theme": "L'ambiance & Sécurité",
+         "fait": "Un carton de farine est posé au sol dans le passage entre le fournil et la réserve.",
+         "etonnement": "Je m'étonne qu'un obstacle reste dans une zone de circulation très fréquentée, alors que l'équipe se déplace vite.",
+         "hypothese": "Risque SST : chute et manutention. Risque qualité : farine renversée près des produits finis."
+        },
+        {
+         "theme": "L'organisation & Rangement",
+         "fait": "La réserve contient des produits d'entretien à côté des emballages alimentaires.",
+         "etonnement": "Cette proximité me surprend : la séparation des produits chimiques et alimentaires n'est pas visible.",
+         "hypothese": "Risque sanitaire et réglementaire : contamination, non-conformité lors d'un contrôle."
+        },
+        {
+         "theme": "La Communication",
+         "fait": "Les consignes du matin sont données oralement, sans support écrit.",
+         "etonnement": "Je m'étonne qu'aucune trace ne soit conservée, alors que l'équipe travaille tôt et en horaires décalés.",
+         "hypothese": "Risque organisationnel : perte d'information, erreurs, dépendance à une personne clé."
+        },
+        {
+         "theme": "Les outils / Informatique",
+         "fait": "La caisse affiche encore un message d'erreur au démarrage, ignoré par l'équipe.",
+         "etonnement": "Le message est présent chaque matin et personne ne semble s'en préoccuper.",
+         "hypothese": "Risque matériel : panne, perte de données de vente, retard au comptoir."
+        },
+        {
+         "theme": "L'accueil client",
+         "fait": "Le téléphone sonne plusieurs fois sans réponse pendant le pic de 8 h.",
+         "etonnement": "Je m'étonne que les commandes téléphoniques ne soient pas organisées pendant l'affluence.",
+         "hypothese": "Risque commercial : commandes perdues, insatisfaction, image dégradée."
+        }
+       ],
+       "conclusion": "Ces premières observations montrent une équipe solide et des pratiques de traçabilité déjà bien tenues. Elles mettent aussi en évidence deux points à approfondir : la formalisation du planning de production et l'information du client sur les allergènes. Ces constats orienteront le diagnostic qualité et l'analyse des risques, notamment sur la maîtrise sanitaire et l'organisation du travail.",
+       "annexe": "Prévoir un croquis des déplacements en boutique aux heures de pointe (diagramme spaghetti) et une photo anonymisée du distributeur de bouchons d'oreille, sous réserve de l'accord de la gérante.",
+       "include_grid": false,
+       "statut": "À relire"
+      }
+     },
+     {
+      "id": "doc-48b5cf8b55",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "emetteur": "Camille Martin",
+       "destinataire": "",
+       "date": "27/11/2026",
+       "objet": "Rapport d'étonnement — Retour à trois mois",
+       "lieu": "Angers",
+       "periode": "Trois mois après le premier passage",
+       "entourage": "",
+       "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+       "environnement": "",
+       "positifs": [
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        },
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        }
+       ],
+       "surprises": [
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        },
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        }
+       ],
+       "observations": [
+        {
+         "theme": "L'ambiance & Sécurité",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'organisation & Rangement",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "La Communication",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "Les outils / Informatique",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'accueil client",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        }
+       ],
+       "conclusion": "",
+       "annexe": "",
+       "include_grid": false,
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "eatonnement_id": "doc-da06e9ed90",
+    "opportunites": [
+     {
+      "id": "doc-1a6eb18426",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "destinataire": "Mme Sophie Bernard, gérante",
+       "emetteur": "Camille Martin",
+       "date": "22/09/2026",
+       "objet": "Note d'opportunité — Dépendance à un client majeur",
+       "risk_id": 2,
+       "constat": "L'analyse des risques place la dépendance à un client majeur au premier rang des risques prioritaires : fréquence 5/5, gravité 5/5, soit une criticité de 25/25 pour une maîtrise de 0/5. Ce client représente environ 60 % du chiffre d'affaires. L'audit relève aussi deux non-conformités mineures : les causes d'un problème ne sont pas systématiquement recherchées (Q24) et les priorités ne sont pas réexaminées régulièrement (Q25).",
+       "priorite": "Ce risque engage la continuité de l'activité : sa réalisation ne se limiterait pas à une baisse de chiffre d'affaires, mais remettrait en cause l'organisation de la production et les emplois associés.",
+       "enjeux": {
+        "Financier": "Perte d'environ 180 000 € de chiffre d'affaires annuel, avec des charges fixes qui resteraient dues.",
+        "Commercial": "Dépendance à un donneur d'ordre unique, perte de pouvoir de négociation et image de simple sous-traitant.",
+        "Organisationnel": "Des volumes et des cadences imposés par ce client ; leur arrêt laisserait une capacité inutilisée.",
+        "Humain / Social": "Menace directe sur trois emplois et pression sur les conditions de travail.",
+        "Juridique / Réglementaire": "Contrat cadre sans préavis suffisant ni clause de continuité en cas de rupture."
+       },
+       "causes": [
+        {
+         "cause": "Absence de suivi du portefeuille clients et de la part de chaque donneur d'ordre dans le chiffre d'affaires."
+        },
+        {
+         "cause": "Absence de démarche systématique d'analyse des causes et de revue régulière des priorités (Q24, Q25)."
+        },
+        {
+         "cause": "Pas de plan de diversification commerciale depuis la signature du contrat cadre."
+        }
+       ],
+       "inaction": "Sans action, la dépendance restera identique. À la première baisse de commandes, la trésorerie sera tendue et il faudra réagir dans l'urgence, sans alternative commerciale préparée.",
+       "inaction_cost": "Estimation : environ 180 000 € de chiffre d'affaires annuel, des coûts de réorganisation et un risque sur trois emplois. Ce chiffrage reste à confirmer avec la comptabilité.",
+       "preconisations": [
+        {
+         "action": "Mettre en place un tableau de suivi du portefeuille clients (part de chaque donneur d'ordre, marge, échéances).",
+         "causes": "Absence de suivi du portefeuille.",
+         "benefices": "Rendre visible la dépendance et objectiver les décisions commerciales.",
+         "contraintes": "Mise à jour mensuelle.",
+         "cout": "Faible / court terme (1 à 2 jours)."
+        },
+        {
+         "action": "Formaliser une revue trimestrielle des risques et des priorités, avec ordre du jour et compte rendu.",
+         "causes": "Q24 et Q25 : causes non recherchées, priorités non réexaminées.",
+         "benefices": "Ancrer l'analyse des causes dans le fonctionnement habituel.",
+         "contraintes": "Discipline de réunion, animation par la gérante.",
+         "cout": "Faible / 2 h par trimestre."
+        },
+        {
+         "action": "Lancer un plan de diversification : deux nouveaux clients représentant 10 à 15 % du chiffre d'affaires chacun.",
+         "causes": "Absence de plan de diversification.",
+         "benefices": "Réduire la part du client majoritaire et sécuriser l'activité.",
+         "contraintes": "Temps commercial, capacité de production à ajuster.",
+         "cout": "Moyen / 6 à 12 mois, à estimer."
+        }
+       ],
+       "recommandation": "Je recommande de retenir conjointement le tableau de suivi et la revue trimestrielle : ces mesures sont peu coûteuses, rapides et agissent sur les causes organisationnelles. Le plan de diversification, complémentaire, devra être cadré dans un second temps.",
+       "arbitrage": "En attente de décision",
+       "arbitrage_note": "Je vous sollicite afin de valider, modifier ou écarter ces préconisations. Les actions retenues pourront ensuite faire l'objet d'un cadrage précis dans le cahier des charges du projet (objectifs, ressources, budget et délais).",
+       "statut": "À relire"
+      }
+     },
+     {
+      "id": "doc-e218914b34",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "destinataire": "",
+       "emetteur": "Camille Martin",
+       "date": "27/11/2026",
+       "objet": "Note d'opportunité — Fidélisation de la clientèle",
+       "risk_id": null,
+       "constat": "",
+       "priorite": "",
+       "enjeux": {
+        "Financier": "",
+        "Commercial": "",
+        "Organisationnel": "",
+        "Humain / Social": "",
+        "Juridique / Réglementaire": ""
+       },
+       "causes": [
+        {
+         "cause": ""
+        },
+        {
+         "cause": ""
+        }
+       ],
+       "inaction": "",
+       "inaction_cost": "",
+       "preconisations": [
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        }
+       ],
+       "recommandation": "",
+       "arbitrage": "En attente de décision",
+       "arbitrage_note": "",
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "opportunite_id": "doc-1a6eb18426"
+   }
+  },
+  {
+   "id": "dos-nova",
+   "name": "Groupe Martin · Site Nantes",
+   "kind": "entite",
+   "client": "Groupe Martin",
+   "entity": "Site Nantes",
+   "code": "DOS-002",
+   "sector": "Boulangerie industrielle",
+   "effectif": 52,
+   "site": "Nantes",
+   "owner": "Nadia Belkacem",
+   "created": "08/12/2026",
+   "updated": "08/12/2026",
+   "archived": false,
+   "sample": true,
+   "entity_id": "ent-6a981930fd",
+   "entity_name": "Groupe Martin · Site Nantes",
+   "diagnostic_label": "Diagnostic 2026",
+   "diagnostic_date": "2026-12-08",
+   "previous_id": null,
+   "diagnostic_number": 1,
+   "state": {
+    "version": 1,
+    "meta": {
+     "entreprise": "Groupe Martin · Site Nantes",
+     "activite": "Boulangerie industrielle",
+     "etudiant": "Nadia Belkacem",
+     "date": "08/12/2026",
+     "scopes": 15,
+     "include_examples": true,
+     "effectif": 52,
+     "site": "Nantes",
+     "siret": "",
+     "client": "Groupe Martin"
+    },
+    "bilan": {
+     "works": "",
+     "improve": "",
+     "verify": "",
+     "proposals": ""
+    },
+    "audit": [
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "Conforme",
+      "finding": ""
+     },
+     {
+      "status": "NC mineure",
+      "finding": ""
+     },
+     {
+      "status": "NC mineure",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     }
+    ],
+    "risks": [
+     {
+      "id": 1,
+      "category": "Risques environnementaux",
+      "title": "EX1 : Autosolisme des salariés",
+      "situation": "18 salariés sur 20 viennent travailler quotidiennement avec leur véhicule personnel thermique (diesel/essence), seuls à bord (autosolisme).",
+      "frequency": 5,
+      "scenario": "Bilan Carbone dégradé (Scope 3). Contribution au réchauffement climatique. Image de marque négative (incohérence RSE).",
+      "social": 3,
+      "economic": 2,
+      "environmental": 3,
+      "control": 0,
+      "controls_text": "",
+      "plan": "1. Mettre en place le Forfait Mobilités Durables (400 €/an).\n2. Installer un abri vélo sécurisé.\n3. Inciter au covoiturage (appli interne).",
+      "owner": "Direction",
+      "deadline": "6 mois"
+     },
+     {
+      "id": 2,
+      "category": "Risques financiers",
+      "title": "EX2 : Dépendance à un client majeur",
+      "situation": "60 % du chiffre d’affaires réalisé par an est réalisé par un même client.",
+      "frequency": 5,
+      "scenario": "Le client trouve un autre fournisseur. Nous perdons 60 % de notre chiffre d’affaires. Nous sommes obligés de fermer une branche d’activité ou licencier une partie de notre personnel.",
+      "social": 4,
+      "economic": 4,
+      "environmental": 0,
+      "control": 0,
+      "controls_text": "",
+      "plan": "",
+      "owner": "",
+      "deadline": ""
+     }
+    ],
+    "actions": [
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     }
+    ],
+    "next_risk_id": 3,
+    "duerp": {
+     "version": 1,
+     "method": "Fréquence d'exposition × gravité (1 à 5), puis criticité de 1 à 25. La gravité tient compte de la gravité réelle et du potentiel d'aggravation.",
+     "pilot": "Direction",
+     "last_update": "12/09/2026",
+     "update_reason": "Mise à jour annuelle",
+     "units": [
+      {
+       "id": 1,
+       "name": "Production / atelier",
+       "effectif": 30,
+       "activities": "Pétrissage, cuisson, découpe, nettoyage des équipements.",
+       "locations": "Atelier de 90 m², chambre froide, quai de livraison."
+      },
+      {
+       "id": 2,
+       "name": "Vente / boutique",
+       "effectif": 10,
+       "activities": "Accueil, encaissement, mise en rayon, ouverture et fermeture.",
+       "locations": "Boutique, réserve, escalier d'accès."
+      },
+      {
+       "id": 3,
+       "name": "Livraison",
+       "effectif": 6,
+       "activities": "Tournées quotidiennes en camionnette, manutention des caisses.",
+       "locations": "Véhicule utilitaire, zone de chargement."
+      },
+      {
+       "id": 4,
+       "name": "Administration",
+       "effectif": 6,
+       "activities": "Gestion des commandes, paie, travail sur écran.",
+       "locations": "Bureau, mezzanine."
+      }
+     ],
+     "next_unit_id": 5,
+     "risks": [
+      {
+       "id": 1,
+       "unit_id": 1,
+       "family": "Risques chimiques et produits dangereux",
+       "title": "Stockage des produits de nettoyage dans un local non ventilé",
+       "situation": "Les bidons de dégraissant et d'eau de Javel sont rangés sous l'évier de l'atelier, sans rétention ni ventilation. Le local est fermé la nuit.",
+       "frequency": 3,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Produits achetés en petits conditionnements, local fermé à clé.",
+       "prevention": "Installer une armoire ventilée avec rétention, supprimer le mélange eau de Javel / acide, former le personnel et afficher la fiche de données de sécurité.",
+       "residual_frequency": 1,
+       "residual_gravity": 4,
+       "owner": "Responsable production",
+       "deadline": "31/03/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 2,
+       "unit_id": 1,
+       "family": "Ergonomie, manutention et TMS",
+       "title": "Manutention répétée des sacs de farine de 25 kg",
+       "situation": "Deux boulangers portent environ 20 sacs par jour entre le quai et le pétrin, avec une torsion du dos et un sol encombré.",
+       "frequency": 5,
+       "gravity": 3,
+       "sex_impact": "Surtout les hommes",
+       "existing": "Formation gestes et postures ancienne, chariot souvent indisponible.",
+       "prevention": "Mettre à disposition un chariot à roues et un poste de dépose à hauteur, réorganiser le stockage pour limiter les ports de charge, refaire la formation gestes et postures.",
+       "residual_frequency": 3,
+       "residual_gravity": 2,
+       "owner": "Direction",
+       "deadline": "30/06/2027",
+       "status": "À traiter",
+       "c2p": true
+      },
+      {
+       "id": 3,
+       "unit_id": 1,
+       "family": "Équipements de travail et machines",
+       "title": "Accès au pétrin sans protection contre la mise en marche",
+       "situation": "Le couvercle du pétrin peut être ouvert pendant le fonctionnement ; l'arrêt d'urgence est éloigné de la zone de chargement.",
+       "frequency": 2,
+       "gravity": 5,
+       "sex_impact": "Tous concernés",
+       "existing": "Couvercle présent, consigne orale, aucun dispositif de verrouillage.",
+       "prevention": "Ajouter un interrupteur de sécurité sur le couvercle et un arrêt d'urgence accessible, vérifier la conformité de la machine, former les utilisateurs.",
+       "residual_frequency": 1,
+       "residual_gravity": 5,
+       "owner": "Responsable maintenance",
+       "deadline": "28/02/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 4,
+       "unit_id": 2,
+       "family": "Risques de chute (hauteur, plain-pied)",
+       "title": "Escalier d'accès à la réserve sans rampe continue",
+       "situation": "L'escalier étroit qui monte à la réserve a une rampe interrompue sur les trois dernières marches et un éclairage faible.",
+       "frequency": 4,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Bande antidérapante sur les marches, ampoule remplacée ponctuellement.",
+       "prevention": "Prolonger la rampe, améliorer l'éclairage, poser une signalisation et interdire le port de charges à bras dans l'escalier.",
+       "residual_frequency": 2,
+       "residual_gravity": 4,
+       "owner": "Responsable boutique",
+       "deadline": "15/05/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 5,
+       "unit_id": 2,
+       "family": "Risques psychosociaux",
+       "title": "Pic de charge et agressivité en fin de marché",
+       "situation": "Le samedi matin, deux vendeuses assurent seules la boutique et la caisse pendant le pic, avec des files d'attente et des remarques agressives de clients.",
+       "frequency": 4,
+       "gravity": 3,
+       "sex_impact": "Surtout les femmes",
+       "existing": "Renfort ponctuel d'un apprenti, aucune procédure de gestion des conflits.",
+       "prevention": "Renforcer l'effectif sur le créneau, former à la gestion des clients difficiles, afficher une procédure et permettre un retour d'expérience mensuel.",
+       "residual_frequency": 2,
+       "residual_gravity": 2,
+       "owner": "Direction",
+       "deadline": "30/09/2027",
+       "status": "À traiter",
+       "c2p": false
+      },
+      {
+       "id": 6,
+       "unit_id": 3,
+       "family": "Risques routiers et déplacements",
+       "title": "Tournées de livraison avec arrêts fréquents et chargement en hauteur",
+       "situation": "Le livreur effectue 12 arrêts par jour en centre-ville, charge les caisses au-dessus de l'épaule et recule sans aide dans une rue étroite.",
+       "frequency": 5,
+       "gravity": 4,
+       "sex_impact": "Surtout les hommes",
+       "existing": "Permis et formation routière, aide au recul non systématique.",
+       "prevention": "Aménager le chargement à hauteur, installer un système d'aide au recul, planifier les tournées hors des heures de pointe, sensibiliser aux risques routiers.",
+       "residual_frequency": 3,
+       "residual_gravity": 3,
+       "owner": "Responsable livraison",
+       "deadline": "31/12/2027",
+       "status": "Action définie",
+       "c2p": true
+      },
+      {
+       "id": 7,
+       "unit_id": 3,
+       "family": "Risques de chute (hauteur, plain-pied)",
+       "title": "Risque de chute du hayon lors du déchargement",
+       "situation": "Le hayon du véhicule est utilisé pour monter les caisses, sans garde-corps ni vérification avant usage.",
+       "frequency": 3,
+       "gravity": 4,
+       "sex_impact": "Tous concernés",
+       "existing": "Hayon entretenu annuellement, consigne d'usage affichée dans la cabine.",
+       "prevention": "Ajouter un garde-corps amovible, vérifier le hayon avant chaque tournée, former le livreur à l'utilisation et interdire de monter sur le hayon en mouvement.",
+       "residual_frequency": 1,
+       "residual_gravity": 4,
+       "owner": "Responsable livraison",
+       "deadline": "31/01/2027",
+       "status": "Action définie",
+       "c2p": false
+      },
+      {
+       "id": 8,
+       "unit_id": 4,
+       "family": "Travail sur écran",
+       "title": "Posture et écran mal réglés au bureau",
+       "situation": "L'écran est placé devant la fenêtre, le clavier est en hauteur et la chaise n'a pas de soutien lombaire réglable.",
+       "frequency": 5,
+       "gravity": 2,
+       "sex_impact": "Tous concernés",
+       "existing": "Écran plat, pause informelle.",
+       "prevention": "Régler la hauteur de l'écran et du siège, ajouter un repose-pieds et un support lombaire, former aux pauses et à l'organisation du poste.",
+       "residual_frequency": 3,
+       "residual_gravity": 1,
+       "owner": "Responsable administratif",
+       "deadline": "30/04/2027",
+       "status": "Maîtrisé",
+       "c2p": false
+      }
+     ],
+     "next_risk_id": 9,
+     "actions": [
+      {
+       "id": 1,
+       "risk_id": 1,
+       "measure": "Installer une armoire ventilée avec rétention et remplacer les produits les plus irritants.",
+       "kind": "Technique",
+       "owner": "Responsable production",
+       "deadline": "31/03/2027",
+       "budget": "1 200 €",
+       "indicator": "Armoire installée et FDS affichées",
+       "status": "En cours",
+       "conditions": "Dans le local de stockage, avant le 31 mars.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 2,
+       "risk_id": 2,
+       "measure": "Mettre à disposition un chariot et un poste de dépose à hauteur.",
+       "kind": "Prévention",
+       "owner": "Direction",
+       "deadline": "30/06/2027",
+       "budget": "850 €",
+       "indicator": "Nombre de ports de charge par jour",
+       "status": "À faire",
+       "conditions": "Commande groupée avec le nouveau fournisseur.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 3,
+       "risk_id": 3,
+       "measure": "Installer un interrupteur de sécurité sur le couvercle du pétrin.",
+       "kind": "Technique",
+       "owner": "Responsable maintenance",
+       "deadline": "28/02/2027",
+       "budget": "1 500 €",
+       "indicator": "Machine conforme et essai d'arrêt",
+       "status": "À faire",
+       "conditions": "Intervention d'un technicien agréé.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 4,
+       "risk_id": 4,
+       "measure": "Prolonger la rampe de l'escalier et remplacer l'éclairage.",
+       "kind": "Protection",
+       "owner": "Responsable boutique",
+       "deadline": "15/05/2027",
+       "budget": "600 €",
+       "indicator": "Rampe continue et éclairement mesuré",
+       "status": "En cours",
+       "conditions": "Travaux pendant la fermeture annuelle.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 5,
+       "risk_id": 5,
+       "measure": "Renforcer l'équipe du samedi matin et former à la gestion des conflits.",
+       "kind": "Organisation",
+       "owner": "Direction",
+       "deadline": "30/09/2027",
+       "budget": "0 €",
+       "indicator": "Effectif présent et nombre d'incidents",
+       "status": "À faire",
+       "conditions": "Recherche d'un contrat étudiant.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 6,
+       "risk_id": 6,
+       "measure": "Aménager le chargement à hauteur et installer une aide au recul.",
+       "kind": "Protection",
+       "owner": "Responsable livraison",
+       "deadline": "31/12/2027",
+       "budget": "2 300 €",
+       "indicator": "Nombre d'arrêts avec aide au recul",
+       "status": "À faire",
+       "conditions": "Devis demandé.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 7,
+       "risk_id": 7,
+       "measure": "Ajouter un garde-corps amovible sur le hayon.",
+       "kind": "Protection",
+       "owner": "Responsable livraison",
+       "deadline": "31/01/2027",
+       "budget": "450 €",
+       "indicator": "Garde-corps présent sur chaque tournée",
+       "status": "Réalisée",
+       "conditions": "Installé en novembre 2026.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      },
+      {
+       "id": 8,
+       "risk_id": 8,
+       "measure": "Régler les postes de travail et former aux pauses.",
+       "kind": "Formation",
+       "owner": "Responsable administratif",
+       "deadline": "30/04/2027",
+       "budget": "300 €",
+       "indicator": "Postes réglés et participation à la formation",
+       "status": "En cours",
+       "conditions": "Audit des postes prévu en mars.",
+       "resources": "Équipe interne, responsable désigné et budget dédié."
+      }
+     ],
+     "next_action_id": 9,
+     "participation": {
+      "workers_done": true,
+      "workers_date": "05/09/2026",
+      "workers_method": "Réunion d'équipe et visite de l'atelier avec les quatre unités.",
+      "workers_people": "6 boulangers, 4 vendeuses, 2 livreurs, 2 administratifs."
+     },
+     "cse": {
+      "exists": true,
+      "consulted": true,
+      "date": "10/09/2026",
+      "notes": "DUERP présenté au CSE ; deux remarques sur l'escalier et le hayon intégrées."
+     },
+     "spst": {
+      "name": "Service de prévention et de santé au travail d'Angers",
+      "transmitted": true,
+      "date": "12/09/2026",
+      "notes": "Transmission de la version 2 avec les fiches d'entreprise."
+     },
+     "access": {
+      "poster": true,
+      "location": "Panneau d'affichage de la boutique et de l'atelier",
+      "digital": true,
+      "notes": "Copie consultable sur le poste partagé du bureau."
+     },
+     "c2p": {
+      "exposed": 3,
+      "proportion": "",
+      "notes": "Deux livreurs et un boulanger exposés aux contraintes physiques et aux vibrations. Proportion à finaliser."
+     },
+     "sex_method": "",
+     "principles": {
+      "eviter": {
+       "status": "En place",
+       "note": ""
+      },
+      "evaluer": {
+       "status": "En place",
+       "note": ""
+      },
+      "source": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "adapter": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "technique": {
+       "status": "En place",
+       "note": ""
+      },
+      "remplacer": {
+       "status": "À améliorer",
+       "note": ""
+      },
+      "planifier": {
+       "status": "En place",
+       "note": ""
+      },
+      "collectif": {
+       "status": "En place",
+       "note": ""
+      },
+      "instructions": {
+       "status": "À améliorer",
+       "note": ""
+      }
+     },
+     "versions": [
+      {
+       "label": "Version 1",
+       "date": "15/01/2026",
+       "reason": "Création du DUERP",
+       "author": "Direction",
+       "file": ""
+      },
+      {
+       "label": "Version 2",
+       "date": "12/09/2026",
+       "reason": "Mise à jour annuelle et consultation du CSE",
+       "author": "Direction",
+       "file": ""
+      }
+     ],
+     "updates": [
+      {
+       "date": "12/09/2026",
+       "reason": "Mise à jour annuelle",
+       "author": "Direction",
+       "notes": "Ajout du risque escalier et du risque hayon."
+      }
+     ],
+     "deposit": {
+      "status": "En attente du portail",
+      "date": "",
+      "reference": ""
+     }
+    },
+    "eatonnement": {
+     "emetteur": "Camille Martin",
+     "destinataire": "Mme Sophie Bernard, gérante",
+     "date": "18/09/2026",
+     "objet": "Rapport d'étonnement — Premières observations en boutique et en atelier",
+     "lieu": "Boulangerie Martin — Angers",
+     "periode": "du 2 au 12 septembre 2026",
+     "entourage": "Mme Bernard (gérante), M. Lefèvre (chef boulanger) et l'équipe de vente",
+     "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+     "environnement": "Boulangerie Martin est une boulangerie-pâtisserie de 14 salariés : boutique, atelier de production et réserve dans un même local. La production démarre à 4 h 30, avec un pic entre 7 h et 9 h. Le personnel est réparti entre le fournil, la vente et la pâtisserie, en horaires décalés. Les commandes sont prises au comptoir, par téléphone et en ligne.",
+     "positifs": [
+      {
+       "titre": "Une solidarité réelle au moment du coup de feu",
+       "texte": "À 7 h 15, alors que la file s'allongeait, la vendeuse du comptoir a spontanément été renforcée par le pâtissier et la personne de la plonge. Personne n'a eu besoin de le demander.",
+       "lien": "Cette entraide est un atout pour la qualité de service et un facteur de protection contre les risques psychosociaux : elle montre une équipe soudée et habituée à ajuster son organisation."
+      },
+      {
+       "titre": "Une traçabilité des farines tenue avec sérieux",
+       "texte": "Chaque sac de farine est enregistré (numéro de lot, date de réception, fournisseur) dans un classeur à la réserve. La dernière entrée datait de la veille et était signée.",
+       "lien": "Cette pratique constitue une base saine pour la démarche qualité et pour le plan de maîtrise sanitaire : elle facilitera la traçabilité exigée par la réglementation."
+      }
+     ],
+     "surprises": [
+      {
+       "titre": "Le planning de production n'est plus à jour",
+       "fait": "Le planning affiché dans le fournil indique encore la semaine du 25 août. Les quantités produites sont décidées oralement chaque matin par le chef boulanger.",
+       "analyse": "Je m'étonne que ce document, visible de tous, soit resté affiché alors qu'il n'est plus utilisé. Cela suggère un écart entre l'organisation prévue et l'organisation réelle.",
+       "impact": "Risque de surproduction et de pertes, de rupture sur les produits les plus demandés, et de dépendance à une seule personne pour décider des quantités. Cela peut aussi générer des tensions en cas d'absence.",
+       "tendance": "Généralisé et quotidien : constaté les quatre matins observés.",
+       "facteur": "Risque"
+      },
+      {
+       "titre": "Les allergènes ne sont pas indiqués sur la vente au détail",
+       "fait": "Les étiquettes des produits vendus au détail portent le nom et le prix, mais pas la liste des allergènes. Le classeur des recettes existe en cuisine, sans affichage en boutique.",
+       "analyse": "Je m'étonne de cet écart, car le personnel sait répondre oralement lorsqu'on l'interroge. L'information existe donc, mais elle n'est pas formalisée pour le client.",
+       "impact": "Risque juridique et sanitaire : un client allergique peut être exposé sans avertissement. Le risque porte aussi sur l'image de l'entreprise en cas d'incident et sur la responsabilité de la gérante.",
+       "tendance": "Systématique : constaté sur tous les produits vus en boutique.",
+       "facteur": "Risque"
+      }
+     ],
+     "observations": [
+      {
+       "theme": "L'ambiance & Sécurité",
+       "fait": "Un carton de farine est posé au sol dans le passage entre le fournil et la réserve.",
+       "etonnement": "Je m'étonne qu'un obstacle reste dans une zone de circulation très fréquentée, alors que l'équipe se déplace vite.",
+       "hypothese": "Risque SST : chute et manutention. Risque qualité : farine renversée près des produits finis."
+      },
+      {
+       "theme": "L'organisation & Rangement",
+       "fait": "La réserve contient des produits d'entretien à côté des emballages alimentaires.",
+       "etonnement": "Cette proximité me surprend : la séparation des produits chimiques et alimentaires n'est pas visible.",
+       "hypothese": "Risque sanitaire et réglementaire : contamination, non-conformité lors d'un contrôle."
+      },
+      {
+       "theme": "La Communication",
+       "fait": "Les consignes du matin sont données oralement, sans support écrit.",
+       "etonnement": "Je m'étonne qu'aucune trace ne soit conservée, alors que l'équipe travaille tôt et en horaires décalés.",
+       "hypothese": "Risque organisationnel : perte d'information, erreurs, dépendance à une personne clé."
+      },
+      {
+       "theme": "Les outils / Informatique",
+       "fait": "La caisse affiche encore un message d'erreur au démarrage, ignoré par l'équipe.",
+       "etonnement": "Le message est présent chaque matin et personne ne semble s'en préoccuper.",
+       "hypothese": "Risque matériel : panne, perte de données de vente, retard au comptoir."
+      },
+      {
+       "theme": "L'accueil client",
+       "fait": "Le téléphone sonne plusieurs fois sans réponse pendant le pic de 8 h.",
+       "etonnement": "Je m'étonne que les commandes téléphoniques ne soient pas organisées pendant l'affluence.",
+       "hypothese": "Risque commercial : commandes perdues, insatisfaction, image dégradée."
+      }
+     ],
+     "conclusion": "Ces premières observations montrent une équipe solide et des pratiques de traçabilité déjà bien tenues. Elles mettent aussi en évidence deux points à approfondir : la formalisation du planning de production et l'information du client sur les allergènes. Ces constats orienteront le diagnostic qualité et l'analyse des risques, notamment sur la maîtrise sanitaire et l'organisation du travail.",
+     "annexe": "Prévoir un croquis des déplacements en boutique aux heures de pointe (diagramme spaghetti) et une photo anonymisée du distributeur de bouchons d'oreille, sous réserve de l'accord de la gérante.",
+     "include_grid": false,
+     "statut": "À relire"
+    },
+    "opportunite": {
+     "destinataire": "Mme Sophie Bernard, gérante",
+     "emetteur": "Camille Martin",
+     "date": "22/09/2026",
+     "objet": "Note d'opportunité — Dépendance à un client majeur",
+     "risk_id": 2,
+     "constat": "L'analyse des risques place la dépendance à un client majeur au premier rang des risques prioritaires : fréquence 5/5, gravité 5/5, soit une criticité de 25/25 pour une maîtrise de 0/5. Ce client représente environ 60 % du chiffre d'affaires. L'audit relève aussi deux non-conformités mineures : les causes d'un problème ne sont pas systématiquement recherchées (Q24) et les priorités ne sont pas réexaminées régulièrement (Q25).",
+     "priorite": "Ce risque engage la continuité de l'activité : sa réalisation ne se limiterait pas à une baisse de chiffre d'affaires, mais remettrait en cause l'organisation de la production et les emplois associés.",
+     "enjeux": {
+      "Financier": "Perte d'environ 180 000 € de chiffre d'affaires annuel, avec des charges fixes qui resteraient dues.",
+      "Commercial": "Dépendance à un donneur d'ordre unique, perte de pouvoir de négociation et image de simple sous-traitant.",
+      "Organisationnel": "Des volumes et des cadences imposés par ce client ; leur arrêt laisserait une capacité inutilisée.",
+      "Humain / Social": "Menace directe sur trois emplois et pression sur les conditions de travail.",
+      "Juridique / Réglementaire": "Contrat cadre sans préavis suffisant ni clause de continuité en cas de rupture."
+     },
+     "causes": [
+      {
+       "cause": "Absence de suivi du portefeuille clients et de la part de chaque donneur d'ordre dans le chiffre d'affaires."
+      },
+      {
+       "cause": "Absence de démarche systématique d'analyse des causes et de revue régulière des priorités (Q24, Q25)."
+      },
+      {
+       "cause": "Pas de plan de diversification commerciale depuis la signature du contrat cadre."
+      }
+     ],
+     "inaction": "Sans action, la dépendance restera identique. À la première baisse de commandes, la trésorerie sera tendue et il faudra réagir dans l'urgence, sans alternative commerciale préparée.",
+     "inaction_cost": "Estimation : environ 180 000 € de chiffre d'affaires annuel, des coûts de réorganisation et un risque sur trois emplois. Ce chiffrage reste à confirmer avec la comptabilité.",
+     "preconisations": [
+      {
+       "action": "Mettre en place un tableau de suivi du portefeuille clients (part de chaque donneur d'ordre, marge, échéances).",
+       "causes": "Absence de suivi du portefeuille.",
+       "benefices": "Rendre visible la dépendance et objectiver les décisions commerciales.",
+       "contraintes": "Mise à jour mensuelle.",
+       "cout": "Faible / court terme (1 à 2 jours)."
+      },
+      {
+       "action": "Formaliser une revue trimestrielle des risques et des priorités, avec ordre du jour et compte rendu.",
+       "causes": "Q24 et Q25 : causes non recherchées, priorités non réexaminées.",
+       "benefices": "Ancrer l'analyse des causes dans le fonctionnement habituel.",
+       "contraintes": "Discipline de réunion, animation par la gérante.",
+       "cout": "Faible / 2 h par trimestre."
+      },
+      {
+       "action": "Lancer un plan de diversification : deux nouveaux clients représentant 10 à 15 % du chiffre d'affaires chacun.",
+       "causes": "Absence de plan de diversification.",
+       "benefices": "Réduire la part du client majoritaire et sécuriser l'activité.",
+       "contraintes": "Temps commercial, capacité de production à ajuster.",
+       "cout": "Moyen / 6 à 12 mois, à estimer."
+      }
+     ],
+     "recommandation": "Je recommande de retenir conjointement le tableau de suivi et la revue trimestrielle : ces mesures sont peu coûteuses, rapides et agissent sur les causes organisationnelles. Le plan de diversification, complémentaire, devra être cadré dans un second temps.",
+     "arbitrage": "En attente de décision",
+     "arbitrage_note": "Je vous sollicite afin de valider, modifier ou écarter ces préconisations. Les actions retenues pourront ensuite faire l'objet d'un cadrage précis dans le cahier des charges du projet (objectifs, ressources, budget et délais).",
+     "statut": "À relire"
+    },
+    "attachments": [],
+    "objectives": [
+     {
+      "id": 1,
+      "title": "Réduire les non-conformités d’hygiène",
+      "created": "08/12/2026",
+      "owner": "Nadia Belkacem",
+      "priority": "Haute",
+      "status": "En cours",
+      "manual_progress": 40,
+      "linked_risk": 1,
+      "linked_action": null,
+      "notes": "",
+      "s": {
+       "result": "Réduire de 6 à 2 le nombre de non-conformités d’hygiène constatées aux audits mensuels",
+       "scope": "Boutique et atelier de production de Nantes",
+       "audience": "Équipe de vente et de production (14 salariés)",
+       "single": true
+      },
+      "m": {
+       "indicator": "Non-conformités d’hygiène par audit",
+       "unit": "non-conformités",
+       "baseline": "6",
+       "target": "2",
+       "current": "4",
+       "source": "Grille d’audit hygiène interne",
+       "frequency": "Mensuelle"
+      },
+      "a": {
+       "obstacles": "Le nettoyage de fin de service est souvent reporté les jours d’affluence. Parade : créneau dédié et check-list signée.",
+       "confidence": 4,
+       "done_before": true,
+       "means_ready": true,
+       "milestones": [
+        {
+         "label": "Plan de nettoyage affiché et équipe formée",
+         "date": "06/02/2027",
+         "target": "4"
+        },
+        {
+         "label": "Audit blanc de contrôle",
+         "date": "07/05/2027",
+         "target": "3"
+        }
+       ]
+      },
+      "r": {
+       "resources": "2 h par semaine de la responsable qualité, check-lists imprimées, accompagnement du fournisseur d’hygiène.",
+       "people": "Responsable qualité + équipe de vente",
+       "budget": "800",
+       "time": "2 h par semaine",
+       "confirmed": true
+      },
+      "t": {
+       "start": "08/12/2026",
+       "deadline": "05/08/2027"
+      },
+      "reviews": [
+       {
+        "date": "08/12/2026",
+        "progress": 40,
+        "note": "Audit de février : 4 non-conformités, plan de nettoyage appliqué."
+       }
+      ]
+     },
+     {
+      "id": 2,
+      "title": "Former l’équipe de vente à l’accueil client",
+      "created": "08/12/2026",
+      "owner": "Nadia Belkacem",
+      "priority": "Moyenne",
+      "status": "En cours",
+      "manual_progress": 50,
+      "linked_risk": null,
+      "linked_action": null,
+      "notes": "",
+      "s": {
+       "result": "Former 100 % de l’équipe de vente aux cinq étapes de l’accueil client",
+       "scope": "Boutique d’Angers, parcours d’accueil et de conseil",
+       "audience": "6 vendeurs et 2 alternants",
+       "single": true
+      },
+      "m": {
+       "indicator": "Part des vendeurs formés",
+       "unit": "%",
+       "baseline": "17",
+       "target": "100",
+       "current": "50",
+       "source": "Registre de formation interne",
+       "frequency": "Mensuelle"
+      },
+      "a": {
+       "obstacles": "Les samedis sont chargés : deux sessions courtes avant l’ouverture et une fiche mémo. Le turn-over est faible.",
+       "confidence": 4,
+       "done_before": false,
+       "means_ready": true,
+       "milestones": [
+        {
+         "label": "Première session de 4 h",
+         "date": "23/12/2026",
+         "target": "50"
+        }
+       ]
+      },
+      "r": {
+       "resources": "Animation interne par la gérante, 4 h par session, supports imprimés et fiche mémo caisse.",
+       "people": "Gérante formatrice",
+       "budget": "150",
+       "time": "2 sessions de 4 h",
+       "confirmed": true
+      },
+      "t": {
+       "start": "08/12/2026",
+       "deadline": "07/01/2027"
+      },
+      "reviews": []
+     },
+     {
+      "id": 3,
+      "title": "Diminuer les ruptures de stock de farine",
+      "created": "08/12/2026",
+      "owner": "Nadia Belkacem",
+      "priority": "Basse",
+      "status": "Brouillon",
+      "manual_progress": 10,
+      "linked_risk": null,
+      "linked_action": null,
+      "notes": "",
+      "s": {
+       "result": "Diminuer de 20 % les ruptures de stock de farine sur le pain quotidien",
+       "scope": "Atelier de production",
+       "audience": "Équipe de production",
+       "single": true
+      },
+      "m": {
+       "indicator": "Nombre de ruptures de farine",
+       "unit": "ruptures",
+       "baseline": "12",
+       "target": "9",
+       "current": "11",
+       "source": "Cahier de production",
+       "frequency": "Mensuelle"
+      },
+      "a": {
+       "obstacles": "",
+       "confidence": 2,
+       "done_before": false,
+       "means_ready": false,
+       "milestones": [
+        {
+         "label": "",
+         "date": "",
+         "target": ""
+        }
+       ]
+      },
+      "r": {
+       "resources": "",
+       "people": "",
+       "budget": "",
+       "time": "",
+       "confirmed": false
+      },
+      "t": {
+       "start": "08/12/2026",
+       "deadline": "04/10/2027"
+      },
+      "reviews": []
+     }
+    ],
+    "eatonnements": [
+     {
+      "id": "doc-26141b76e0",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "emetteur": "Camille Martin",
+       "destinataire": "Mme Sophie Bernard, gérante",
+       "date": "18/09/2026",
+       "objet": "Rapport d'étonnement — Premières observations en boutique et en atelier",
+       "lieu": "Boulangerie Martin — Angers",
+       "periode": "du 2 au 12 septembre 2026",
+       "entourage": "Mme Bernard (gérante), M. Lefèvre (chef boulanger) et l'équipe de vente",
+       "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+       "environnement": "Boulangerie Martin est une boulangerie-pâtisserie de 14 salariés : boutique, atelier de production et réserve dans un même local. La production démarre à 4 h 30, avec un pic entre 7 h et 9 h. Le personnel est réparti entre le fournil, la vente et la pâtisserie, en horaires décalés. Les commandes sont prises au comptoir, par téléphone et en ligne.",
+       "positifs": [
+        {
+         "titre": "Une solidarité réelle au moment du coup de feu",
+         "texte": "À 7 h 15, alors que la file s'allongeait, la vendeuse du comptoir a spontanément été renforcée par le pâtissier et la personne de la plonge. Personne n'a eu besoin de le demander.",
+         "lien": "Cette entraide est un atout pour la qualité de service et un facteur de protection contre les risques psychosociaux : elle montre une équipe soudée et habituée à ajuster son organisation."
+        },
+        {
+         "titre": "Une traçabilité des farines tenue avec sérieux",
+         "texte": "Chaque sac de farine est enregistré (numéro de lot, date de réception, fournisseur) dans un classeur à la réserve. La dernière entrée datait de la veille et était signée.",
+         "lien": "Cette pratique constitue une base saine pour la démarche qualité et pour le plan de maîtrise sanitaire : elle facilitera la traçabilité exigée par la réglementation."
+        }
+       ],
+       "surprises": [
+        {
+         "titre": "Le planning de production n'est plus à jour",
+         "fait": "Le planning affiché dans le fournil indique encore la semaine du 25 août. Les quantités produites sont décidées oralement chaque matin par le chef boulanger.",
+         "analyse": "Je m'étonne que ce document, visible de tous, soit resté affiché alors qu'il n'est plus utilisé. Cela suggère un écart entre l'organisation prévue et l'organisation réelle.",
+         "impact": "Risque de surproduction et de pertes, de rupture sur les produits les plus demandés, et de dépendance à une seule personne pour décider des quantités. Cela peut aussi générer des tensions en cas d'absence.",
+         "tendance": "Généralisé et quotidien : constaté les quatre matins observés.",
+         "facteur": "Risque"
+        },
+        {
+         "titre": "Les allergènes ne sont pas indiqués sur la vente au détail",
+         "fait": "Les étiquettes des produits vendus au détail portent le nom et le prix, mais pas la liste des allergènes. Le classeur des recettes existe en cuisine, sans affichage en boutique.",
+         "analyse": "Je m'étonne de cet écart, car le personnel sait répondre oralement lorsqu'on l'interroge. L'information existe donc, mais elle n'est pas formalisée pour le client.",
+         "impact": "Risque juridique et sanitaire : un client allergique peut être exposé sans avertissement. Le risque porte aussi sur l'image de l'entreprise en cas d'incident et sur la responsabilité de la gérante.",
+         "tendance": "Systématique : constaté sur tous les produits vus en boutique.",
+         "facteur": "Risque"
+        }
+       ],
+       "observations": [
+        {
+         "theme": "L'ambiance & Sécurité",
+         "fait": "Un carton de farine est posé au sol dans le passage entre le fournil et la réserve.",
+         "etonnement": "Je m'étonne qu'un obstacle reste dans une zone de circulation très fréquentée, alors que l'équipe se déplace vite.",
+         "hypothese": "Risque SST : chute et manutention. Risque qualité : farine renversée près des produits finis."
+        },
+        {
+         "theme": "L'organisation & Rangement",
+         "fait": "La réserve contient des produits d'entretien à côté des emballages alimentaires.",
+         "etonnement": "Cette proximité me surprend : la séparation des produits chimiques et alimentaires n'est pas visible.",
+         "hypothese": "Risque sanitaire et réglementaire : contamination, non-conformité lors d'un contrôle."
+        },
+        {
+         "theme": "La Communication",
+         "fait": "Les consignes du matin sont données oralement, sans support écrit.",
+         "etonnement": "Je m'étonne qu'aucune trace ne soit conservée, alors que l'équipe travaille tôt et en horaires décalés.",
+         "hypothese": "Risque organisationnel : perte d'information, erreurs, dépendance à une personne clé."
+        },
+        {
+         "theme": "Les outils / Informatique",
+         "fait": "La caisse affiche encore un message d'erreur au démarrage, ignoré par l'équipe.",
+         "etonnement": "Le message est présent chaque matin et personne ne semble s'en préoccuper.",
+         "hypothese": "Risque matériel : panne, perte de données de vente, retard au comptoir."
+        },
+        {
+         "theme": "L'accueil client",
+         "fait": "Le téléphone sonne plusieurs fois sans réponse pendant le pic de 8 h.",
+         "etonnement": "Je m'étonne que les commandes téléphoniques ne soient pas organisées pendant l'affluence.",
+         "hypothese": "Risque commercial : commandes perdues, insatisfaction, image dégradée."
+        }
+       ],
+       "conclusion": "Ces premières observations montrent une équipe solide et des pratiques de traçabilité déjà bien tenues. Elles mettent aussi en évidence deux points à approfondir : la formalisation du planning de production et l'information du client sur les allergènes. Ces constats orienteront le diagnostic qualité et l'analyse des risques, notamment sur la maîtrise sanitaire et l'organisation du travail.",
+       "annexe": "Prévoir un croquis des déplacements en boutique aux heures de pointe (diagramme spaghetti) et une photo anonymisée du distributeur de bouchons d'oreille, sous réserve de l'accord de la gérante.",
+       "include_grid": false,
+       "statut": "À relire"
+      }
+     },
+     {
+      "id": "doc-1dabc7f22a",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "emetteur": "Camille Martin",
+       "destinataire": "",
+       "date": "27/11/2026",
+       "objet": "Rapport d'étonnement — Retour à trois mois",
+       "lieu": "Angers",
+       "periode": "Trois mois après le premier passage",
+       "entourage": "",
+       "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+       "environnement": "",
+       "positifs": [
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        },
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        }
+       ],
+       "surprises": [
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        },
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        }
+       ],
+       "observations": [
+        {
+         "theme": "L'ambiance & Sécurité",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'organisation & Rangement",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "La Communication",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "Les outils / Informatique",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'accueil client",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        }
+       ],
+       "conclusion": "",
+       "annexe": "",
+       "include_grid": false,
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "eatonnement_id": "doc-26141b76e0",
+    "opportunites": [
+     {
+      "id": "doc-4c2348c9b6",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "destinataire": "Mme Sophie Bernard, gérante",
+       "emetteur": "Camille Martin",
+       "date": "22/09/2026",
+       "objet": "Note d'opportunité — Dépendance à un client majeur",
+       "risk_id": 2,
+       "constat": "L'analyse des risques place la dépendance à un client majeur au premier rang des risques prioritaires : fréquence 5/5, gravité 5/5, soit une criticité de 25/25 pour une maîtrise de 0/5. Ce client représente environ 60 % du chiffre d'affaires. L'audit relève aussi deux non-conformités mineures : les causes d'un problème ne sont pas systématiquement recherchées (Q24) et les priorités ne sont pas réexaminées régulièrement (Q25).",
+       "priorite": "Ce risque engage la continuité de l'activité : sa réalisation ne se limiterait pas à une baisse de chiffre d'affaires, mais remettrait en cause l'organisation de la production et les emplois associés.",
+       "enjeux": {
+        "Financier": "Perte d'environ 180 000 € de chiffre d'affaires annuel, avec des charges fixes qui resteraient dues.",
+        "Commercial": "Dépendance à un donneur d'ordre unique, perte de pouvoir de négociation et image de simple sous-traitant.",
+        "Organisationnel": "Des volumes et des cadences imposés par ce client ; leur arrêt laisserait une capacité inutilisée.",
+        "Humain / Social": "Menace directe sur trois emplois et pression sur les conditions de travail.",
+        "Juridique / Réglementaire": "Contrat cadre sans préavis suffisant ni clause de continuité en cas de rupture."
+       },
+       "causes": [
+        {
+         "cause": "Absence de suivi du portefeuille clients et de la part de chaque donneur d'ordre dans le chiffre d'affaires."
+        },
+        {
+         "cause": "Absence de démarche systématique d'analyse des causes et de revue régulière des priorités (Q24, Q25)."
+        },
+        {
+         "cause": "Pas de plan de diversification commerciale depuis la signature du contrat cadre."
+        }
+       ],
+       "inaction": "Sans action, la dépendance restera identique. À la première baisse de commandes, la trésorerie sera tendue et il faudra réagir dans l'urgence, sans alternative commerciale préparée.",
+       "inaction_cost": "Estimation : environ 180 000 € de chiffre d'affaires annuel, des coûts de réorganisation et un risque sur trois emplois. Ce chiffrage reste à confirmer avec la comptabilité.",
+       "preconisations": [
+        {
+         "action": "Mettre en place un tableau de suivi du portefeuille clients (part de chaque donneur d'ordre, marge, échéances).",
+         "causes": "Absence de suivi du portefeuille.",
+         "benefices": "Rendre visible la dépendance et objectiver les décisions commerciales.",
+         "contraintes": "Mise à jour mensuelle.",
+         "cout": "Faible / court terme (1 à 2 jours)."
+        },
+        {
+         "action": "Formaliser une revue trimestrielle des risques et des priorités, avec ordre du jour et compte rendu.",
+         "causes": "Q24 et Q25 : causes non recherchées, priorités non réexaminées.",
+         "benefices": "Ancrer l'analyse des causes dans le fonctionnement habituel.",
+         "contraintes": "Discipline de réunion, animation par la gérante.",
+         "cout": "Faible / 2 h par trimestre."
+        },
+        {
+         "action": "Lancer un plan de diversification : deux nouveaux clients représentant 10 à 15 % du chiffre d'affaires chacun.",
+         "causes": "Absence de plan de diversification.",
+         "benefices": "Réduire la part du client majoritaire et sécuriser l'activité.",
+         "contraintes": "Temps commercial, capacité de production à ajuster.",
+         "cout": "Moyen / 6 à 12 mois, à estimer."
+        }
+       ],
+       "recommandation": "Je recommande de retenir conjointement le tableau de suivi et la revue trimestrielle : ces mesures sont peu coûteuses, rapides et agissent sur les causes organisationnelles. Le plan de diversification, complémentaire, devra être cadré dans un second temps.",
+       "arbitrage": "En attente de décision",
+       "arbitrage_note": "Je vous sollicite afin de valider, modifier ou écarter ces préconisations. Les actions retenues pourront ensuite faire l'objet d'un cadrage précis dans le cahier des charges du projet (objectifs, ressources, budget et délais).",
+       "statut": "À relire"
+      }
+     },
+     {
+      "id": "doc-3141ceac03",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "destinataire": "",
+       "emetteur": "Camille Martin",
+       "date": "27/11/2026",
+       "objet": "Note d'opportunité — Fidélisation de la clientèle",
+       "risk_id": null,
+       "constat": "",
+       "priorite": "",
+       "enjeux": {
+        "Financier": "",
+        "Commercial": "",
+        "Organisationnel": "",
+        "Humain / Social": "",
+        "Juridique / Réglementaire": ""
+       },
+       "causes": [
+        {
+         "cause": ""
+        },
+        {
+         "cause": ""
+        }
+       ],
+       "inaction": "",
+       "inaction_cost": "",
+       "preconisations": [
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        }
+       ],
+       "recommandation": "",
+       "arbitrage": "En attente de décision",
+       "arbitrage_note": "",
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "opportunite_id": "doc-4c2348c9b6"
+   }
+  },
+  {
+   "id": "dos-atelier",
+   "name": "Dossier fictif · Atelier Bois",
+   "kind": "formation",
+   "client": "CFA des Pays de la Loire",
+   "entity": "Atelier bois",
+   "code": "DOS-003",
+   "sector": "Menuiserie",
+   "effectif": 6,
+   "site": "Nantes",
+   "owner": "Groupe BTS 1",
+   "created": "08/12/2026",
+   "updated": "08/12/2026",
+   "archived": false,
+   "sample": true,
+   "entity_id": "ent-067c3c1077",
+   "entity_name": "Dossier fictif · Atelier Bois",
+   "diagnostic_label": "Diagnostic 2026",
+   "diagnostic_date": "2026-12-08",
+   "previous_id": null,
+   "diagnostic_number": 1,
+   "state": {
+    "version": 1,
+    "meta": {
+     "entreprise": "Dossier fictif · Atelier Bois",
+     "activite": "Menuiserie",
+     "etudiant": "Groupe BTS 1",
+     "date": "08/12/2026",
+     "scopes": 15,
+     "include_examples": true,
+     "effectif": 6,
+     "site": "Nantes",
+     "siret": "",
+     "client": "CFA des Pays de la Loire"
+    },
+    "bilan": {
+     "works": "",
+     "improve": "",
+     "verify": "",
+     "proposals": ""
+    },
+    "audit": [
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     },
+     {
+      "status": "Non évalué",
+      "finding": ""
+     }
+    ],
+    "risks": [],
+    "actions": [
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     },
+     {
+      "question": null,
+      "text": "",
+      "owner": "",
+      "deadline": "",
+      "progress": "À faire"
+     }
+    ],
+    "next_risk_id": 1,
+    "duerp": {
+     "version": 1,
+     "method": "Fréquence d'exposition × gravité, de 1 à 5. La criticité va de 1 à 25.",
+     "pilot": "Groupe BTS 1",
+     "last_update": "08/12/2026",
+     "update_reason": "Création du document",
+     "units": [
+      {
+       "id": 1,
+       "name": "Atelier bois",
+       "effectif": 4,
+       "activities": "Découpe, assemblage, finition.",
+       "locations": "Atelier de 120 m²."
+      },
+      {
+       "id": 2,
+       "name": "Bureau / vente",
+       "effectif": 2,
+       "activities": "Devis, accueil clients, gestion des commandes.",
+       "locations": "Bureau et showroom."
+      }
+     ],
+     "next_unit_id": 3,
+     "risks": [],
+     "next_risk_id": 1,
+     "actions": [],
+     "next_action_id": 1,
+     "participation": {
+      "workers_done": false,
+      "workers_date": "",
+      "workers_method": "",
+      "workers_people": ""
+     },
+     "cse": {
+      "exists": false,
+      "consulted": false,
+      "date": "",
+      "notes": ""
+     },
+     "spst": {
+      "name": "",
+      "transmitted": false,
+      "date": "",
+      "notes": ""
+     },
+     "access": {
+      "poster": false,
+      "location": "",
+      "digital": false,
+      "notes": ""
+     },
+     "c2p": {
+      "exposed": 0,
+      "proportion": "",
+      "notes": ""
+     },
+     "sex_method": "",
+     "principles": {
+      "eviter": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "evaluer": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "source": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "adapter": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "technique": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "remplacer": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "planifier": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "collectif": {
+       "status": "Non examiné",
+       "note": ""
+      },
+      "instructions": {
+       "status": "Non examiné",
+       "note": ""
+      }
+     },
+     "versions": [
+      {
+       "label": "Version initiale",
+       "date": "08/12/2026",
+       "reason": "Création du document",
+       "author": "",
+       "file": ""
+      }
+     ],
+     "updates": [],
+     "deposit": {
+      "status": "En attente du portail",
+      "date": "",
+      "reference": ""
+     }
+    },
+    "eatonnement": {
+     "emetteur": "Groupe BTS 1",
+     "destinataire": "",
+     "date": "08/12/2026",
+     "objet": "Rapport d'étonnement — Premières observations",
+     "lieu": "Nantes",
+     "periode": "",
+     "entourage": "",
+     "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+     "environnement": "",
+     "positifs": [
+      {
+       "titre": "",
+       "texte": "",
+       "lien": ""
+      },
+      {
+       "titre": "",
+       "texte": "",
+       "lien": ""
+      }
+     ],
+     "surprises": [
+      {
+       "titre": "",
+       "fait": "",
+       "analyse": "",
+       "impact": "",
+       "tendance": "",
+       "facteur": "Risque"
+      },
+      {
+       "titre": "",
+       "fait": "",
+       "analyse": "",
+       "impact": "",
+       "tendance": "",
+       "facteur": "Risque"
+      }
+     ],
+     "observations": [
+      {
+       "theme": "L'ambiance & Sécurité",
+       "fait": "",
+       "etonnement": "",
+       "hypothese": ""
+      },
+      {
+       "theme": "L'organisation & Rangement",
+       "fait": "",
+       "etonnement": "",
+       "hypothese": ""
+      },
+      {
+       "theme": "La Communication",
+       "fait": "",
+       "etonnement": "",
+       "hypothese": ""
+      },
+      {
+       "theme": "Les outils / Informatique",
+       "fait": "",
+       "etonnement": "",
+       "hypothese": ""
+      },
+      {
+       "theme": "L'accueil client",
+       "fait": "",
+       "etonnement": "",
+       "hypothese": ""
+      }
+     ],
+     "conclusion": "",
+     "annexe": "",
+     "include_grid": false,
+     "statut": "Brouillon"
+    },
+    "opportunite": {
+     "destinataire": "",
+     "emetteur": "Groupe BTS 1",
+     "date": "08/12/2026",
+     "objet": "Note d'opportunité — ",
+     "risk_id": null,
+     "constat": "",
+     "priorite": "",
+     "enjeux": {
+      "Financier": "",
+      "Commercial": "",
+      "Organisationnel": "",
+      "Humain / Social": "",
+      "Juridique / Réglementaire": ""
+     },
+     "causes": [
+      {
+       "cause": ""
+      },
+      {
+       "cause": ""
+      }
+     ],
+     "inaction": "",
+     "inaction_cost": "",
+     "preconisations": [
+      {
+       "action": "",
+       "causes": "",
+       "benefices": "",
+       "contraintes": "",
+       "cout": ""
+      },
+      {
+       "action": "",
+       "causes": "",
+       "benefices": "",
+       "contraintes": "",
+       "cout": ""
+      },
+      {
+       "action": "",
+       "causes": "",
+       "benefices": "",
+       "contraintes": "",
+       "cout": ""
+      }
+     ],
+     "recommandation": "",
+     "arbitrage": "En attente de décision",
+     "arbitrage_note": "",
+     "statut": "Brouillon"
+    },
+    "attachments": [],
+    "objectives": [],
+    "eatonnements": [
+     {
+      "id": "doc-3d34b34110",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "emetteur": "Groupe BTS 1",
+       "destinataire": "",
+       "date": "08/12/2026",
+       "objet": "Rapport d'étonnement — Premières observations",
+       "lieu": "Nantes",
+       "periode": "",
+       "entourage": "",
+       "finalite": "Ce rapport rend compte de mes premières observations sur le terrain. Il prépare le diagnostic qualité et l'analyse des risques du dossier, sans se substituer à l'évaluation qui sera menée ensuite.",
+       "environnement": "",
+       "positifs": [
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        },
+        {
+         "titre": "",
+         "texte": "",
+         "lien": ""
+        }
+       ],
+       "surprises": [
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        },
+        {
+         "titre": "",
+         "fait": "",
+         "analyse": "",
+         "impact": "",
+         "tendance": "",
+         "facteur": "Risque"
+        }
+       ],
+       "observations": [
+        {
+         "theme": "L'ambiance & Sécurité",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'organisation & Rangement",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "La Communication",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "Les outils / Informatique",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        },
+        {
+         "theme": "L'accueil client",
+         "fait": "",
+         "etonnement": "",
+         "hypothese": ""
+        }
+       ],
+       "conclusion": "",
+       "annexe": "",
+       "include_grid": false,
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "eatonnement_id": "doc-3d34b34110",
+    "opportunites": [
+     {
+      "id": "doc-0482de4842",
+      "created": "2026-12-08",
+      "updated": "2026-12-08",
+      "generated": "",
+      "last_docx": "",
+      "data": {
+       "destinataire": "",
+       "emetteur": "Groupe BTS 1",
+       "date": "08/12/2026",
+       "objet": "Note d'opportunité — ",
+       "risk_id": null,
+       "constat": "",
+       "priorite": "",
+       "enjeux": {
+        "Financier": "",
+        "Commercial": "",
+        "Organisationnel": "",
+        "Humain / Social": "",
+        "Juridique / Réglementaire": ""
+       },
+       "causes": [
+        {
+         "cause": ""
+        },
+        {
+         "cause": ""
+        }
+       ],
+       "inaction": "",
+       "inaction_cost": "",
+       "preconisations": [
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        },
+        {
+         "action": "",
+         "causes": "",
+         "benefices": "",
+         "contraintes": "",
+         "cout": ""
+        }
+       ],
+       "recommandation": "",
+       "arbitrage": "En attente de décision",
+       "arbitrage_note": "",
+       "statut": "Brouillon"
+      }
+     }
+    ],
+    "opportunite_id": "doc-0482de4842"
+   }
+  }
+ ]
+}

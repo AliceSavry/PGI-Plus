@@ -1,0 +1,273 @@
+{
+ "source": "Diagnostic_Risque_Qualite_3.4.xlsx",
+ "sheet": "Echèles de cotation",
+ "frequencies": {
+  "address": "A5:C9",
+  "rows": [
+   [
+    1,
+    "Très rare",
+    "Moins d’une fois en 5 ans"
+   ],
+   [
+    2,
+    "Rare",
+    "Une fois tous les 1 à 5 ans"
+   ],
+   [
+    3,
+    "Régulier",
+    "Au moins une fois par an"
+   ],
+   [
+    4,
+    "Fréquent",
+    "Au moins une fois par mois"
+   ],
+   [
+    5,
+    "Très fréquent",
+    "Au moins une fois par semaine"
+   ]
+  ]
+ },
+ "gravities": {
+  "address": "A13:C17",
+  "rows": [
+   [
+    1,
+    "Négligeable",
+    "Le scénario entraîne des conséquences très limitées dans un ou plusieurs domaines. Les effets sont ponctuels, sans dommage significatif, sans perturbation notable de l'activité et sans nécessité de mesures correctives particulières."
+   ],
+   [
+    2,
+    "Faible",
+    "Le scénario entraîne des conséquences mineures, temporaires et réversibles dans un ou plusieurs domaines. Les dommages restent limités et peuvent être traités par des mesures simples, sans répercussion durable sur les personnes, l'environnement ou le fonctionnement de l'entreprise."
+   ],
+   [
+    3,
+    "Significative",
+    "Le scénario entraîne des conséquences importantes dans au moins un domaine. Les dommages nécessitent des mesures correctives et peuvent perturber temporairement l'activité. Les conséquences restent maîtrisables et ne compromettent pas durablement la santé des personnes, l'environnement ou la stabilité de l'entreprise."
+   ],
+   [
+    4,
+    "Grave",
+    "Le scénario entraîne des conséquences majeures dans au moins un domaine. Les dommages sont importants, durables ou difficilement réversibles. Ils peuvent provoquer une atteinte grave à la santé, des pertes financières majeures, une désorganisation prolongée de l'activité ou des dommages environnementaux importants, sans atteindre le niveau catastrophique."
+   ],
+   [
+    5,
+    "Catastrophique",
+    "Le scénario entraîne des conséquences extrêmes dans au moins un domaine, caractérisées par des dommages irréversibles ou une menace majeure sur la vie humaine, la pérennité de l'entreprise ou l'intégrité de l'environnement. Il peut notamment provoquer un décès, une invalidité permanente majeure, la cessation de l'activité ou des dommages environnementaux irréversibles."
+   ]
+  ]
+ },
+ "social": {
+  "address": "A24:C29",
+  "rows": [
+   [
+    0,
+    "Aucun impact",
+    "Aucun dommage humain ou social identifié."
+   ],
+   [
+    1,
+    "Négligeable",
+    "Gêne ponctuelle ou inconfort léger, sans atteinte à la santé ni perturbation significative du travail."
+   ],
+   [
+    2,
+    "Faible",
+    "Blessure légère ou trouble temporaire, sans séquelle durable. Perturbation limitée des conditions de travail."
+   ],
+   [
+    3,
+    "Significative",
+    "Blessure ou maladie nécessitant des soins et pouvant entraîner un arrêt de travail. Désorganisation temporaire ou tensions sociales importantes."
+   ],
+   [
+    4,
+    "Grave",
+    "Atteinte importante à la santé, incapacité prolongée, séquelles durables ou conséquences sociales majeures."
+   ],
+   [
+    5,
+    "Catastrophique",
+    "Décès, invalidité permanente majeure ou conséquences humaines irréversibles d'une extrême gravité."
+   ]
+  ]
+ },
+ "economic": {
+  "address": "A34:C39",
+  "rows": [
+   [
+    0,
+    "Aucun impact",
+    "Aucune conséquence économique identifiée."
+   ],
+   [
+    1,
+    "Négligeable",
+    "Coût très limité, absorbable par les dépenses courantes, sans perturbation de l'activité."
+   ],
+   [
+    2,
+    "Faible",
+    "Perte financière mineure ou perturbation ponctuelle, sans conséquence significative sur la trésorerie ou les résultats."
+   ],
+   [
+    3,
+    "Significative",
+    "Perte financière importante, diminution sensible de la rentabilité ou interruption temporaire de l'activité nécessitant des mesures correctives."
+   ],
+   [
+    4,
+    "Grave",
+    "Pertes financières majeures, déséquilibre important de trésorerie ou interruption prolongée de l'activité menaçant la stabilité financière de l'entreprise."
+   ],
+   [
+    5,
+    "Catastrophique",
+    "Pertes compromettant la continuité de l'exploitation, risque de cessation des paiements ou disparition de l'entreprise."
+   ]
+  ]
+ },
+ "financial_thresholds": {
+  "address": "A44:B48",
+  "rows": [
+   [
+    1,
+    "Inférieure à 0,1 % du CA"
+   ],
+   [
+    2,
+    "De 0,1 % à moins de 1 % du CA"
+   ],
+   [
+    3,
+    "De 1 % à moins de 5 % du CA"
+   ],
+   [
+    4,
+    "De 5 % à moins de 15 % du CA"
+   ],
+   [
+    5,
+    "À partir de 15 % du CA, si la continuité d'exploitation est compromise"
+   ]
+  ]
+ },
+ "environmental": {
+  "address": "A52:C57",
+  "rows": [
+   [
+    0,
+    "Aucun impact",
+    "Aucun dommage environnemental identifié."
+   ],
+   [
+    1,
+    "Négligeable",
+    "Impact très localisé et ponctuel, sans dégradation notable du milieu naturel."
+   ],
+   [
+    2,
+    "Faible",
+    "Pollution ou dégradation mineure, limitée dans l'espace et rapidement réversible avec des mesures simples."
+   ],
+   [
+    3,
+    "Significative",
+    "Pollution ou dégradation nécessitant une intervention corrective, avec des effets temporaires sur l'environnement."
+   ],
+   [
+    4,
+    "Grave",
+    "Pollution importante, atteinte durable à un milieu naturel ou dégradation nécessitant des opérations de dépollution conséquentes."
+   ],
+   [
+    5,
+    "Catastrophique",
+    "Dommages environnementaux majeurs, étendus ou irréversibles, compromettant durablement les écosystèmes ou les ressources naturelles."
+   ]
+  ]
+ },
+ "control": {
+  "address": "A60:C65",
+  "rows": [
+   [
+    0,
+    "Absence de maîtrise",
+    "Aucune mesure de prévention, de protection ou de contrôle n'est identifiée. Le risque n'est pas pris en compte par l'entreprise."
+   ],
+   [
+    1,
+    "Maîtrise très insuffisante",
+    "Le risque est identifié, mais les mesures mises en place sont inexistantes, très limitées ou inadaptées. Leur efficacité n'est pas démontrée."
+   ],
+   [
+    2,
+    "Maîtrise insuffisante",
+    "Des mesures de prévention ou de protection existent, mais elles sont partielles, inadaptées à certaines situations ou irrégulièrement appliquées. Le risque demeure insuffisamment maîtrisé."
+   ],
+   [
+    3,
+    "Maîtrise partielle",
+    "Des mesures adaptées sont mises en place et généralement appliquées. Toutefois, certaines situations restent insuffisamment couvertes ou l'efficacité des dispositifs n'est pas régulièrement vérifiée."
+   ],
+   [
+    4,
+    "Bonne maîtrise",
+    "Les mesures de prévention et de protection adaptées sont mises en place, appliquées et contrôlées. Leur efficacité est globalement démontrée, malgré quelques améliorations possibles."
+   ],
+   [
+    5,
+    "Maîtrise optimale",
+    "L'ensemble des mesures nécessaires est mis en place, correctement appliqué et régulièrement contrôlé. Leur efficacité est démontrée et les dispositifs sont actualisés lorsque les conditions évoluent."
+   ]
+  ]
+ },
+ "criticality_bands": {
+  "address": "'Matrice de criticité'!C29:E33",
+  "rows": [
+   {
+    "min": 25,
+    "max": 25,
+    "label": "Critique"
+   },
+   {
+    "min": 15,
+    "max": 20,
+    "label": "Majeur"
+   },
+   {
+    "min": 8,
+    "max": 12,
+    "label": "Important"
+   },
+   {
+    "min": 3,
+    "max": 6,
+    "label": "Faible"
+   },
+   {
+    "min": 1,
+    "max": 2,
+    "label": "Mineur"
+   }
+  ]
+ },
+ "categories": {
+  "address": "'Nature des risques'!A1:A9",
+  "rows": [
+   "Risques stratégiques",
+   "Risques financiers",
+   "Risques opérationnels",
+   "Risques humains",
+   "Risques juridiques et de conformité",
+   "Risques technologiques",
+   "Risques environnementaux",
+   "Risques liés à la santé et à la sécurité",
+   "Risques informatiques"
+  ]
+ }
+}

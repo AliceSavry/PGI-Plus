@@ -7116,9 +7116,9 @@ def run_self_test(path):
             path=os.path.join(tempfile.gettempdir(), "gp_selftest_owner_legal.json"),
             demo=True, autosave=False)
         legal.settings["company"].update({
-            "name": "SAVRY Alice", "legal_form": "Micro-entreprise",
-            "city": "Cordemais", "siren": "123456789",
-            "rcs": "RCS Cordemais 123456789", "nda": "11751234567",
+            "name": "Entreprise Démonstration", "legal_form": "Micro-entreprise",
+            "city": "Paris", "siren": "123456789",
+            "rcs": "RCS Paris 123456789", "nda": "11751234567",
         })
         legal.save()
         rcs_cleared = not str(legal.company.get("rcs") or "").strip()
@@ -7140,8 +7140,8 @@ def run_self_test(path):
             path=os.path.join(tempfile.gettempdir(), "gp_selftest_owner_free.json"),
             demo=True, autosave=False)
         free.settings["company"].update({
-            "name": "SAVRY Alice", "address1": "1 rue du Stade",
-            "zip": "44360", "city": "Cordemais",
+            "name": "Entreprise Démonstration", "address1": "1 rue de l’Exemple",
+            "zip": "75001", "city": "Paris",
             "siret": "12345678900012", "nda": "11751234567",
             "doc_header_text": "Assurance décennale AXA 123456",
             "doc_footer_text": "Mention libre de pied de page",

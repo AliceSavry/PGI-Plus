@@ -2506,7 +2506,8 @@ def export_docx(doc, dossier, path):
 <Application>Gestion Plus Document</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>
 <Company>Gestion Plus</Company><AppVersion>1.0</AppVersion>
 </Properties>"""
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    if isinstance(path,(str,bytes,os.PathLike)):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     logo_bytes = None
     if logo_ok:
         try:

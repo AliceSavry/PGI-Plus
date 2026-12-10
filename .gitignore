@@ -11,3 +11,11 @@ __pycache__/
 *.bak
 /.build/
 /dist/
+
+# Solution Plus : données locales et ressources téléchargées
+/donnees-travail/
+/epure/assets/craft/*/
+/epure/assets/pdfjs/
+/epure/gedon-vision
+*.sqlite3*
+.env*

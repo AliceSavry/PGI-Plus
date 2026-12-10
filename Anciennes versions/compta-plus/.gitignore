@@ -1,0 +1,6 @@
+/native/target/
+/native/comptaplus-data/
+/plateformes/android/.gradle/
+/plateformes/android/local.properties
+/plateformes/android/build/
+/plateformes/android/app/build/

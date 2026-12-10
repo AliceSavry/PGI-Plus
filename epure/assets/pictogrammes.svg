@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<symbol id="gestion" viewBox="0 0 24 24"><path d="M4 20h16 M6 16v-5h3v5z M11 16V7h3v9z M16 16V4h3v12z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="compta" viewBox="0 0 24 24"><path d="M5 4h14v16H5z M5 10h14 M10 10v10 M13 14h3 M13 17h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="projet" viewBox="0 0 24 24"><path d="M4 6h6v4H4z M14 14h6v4h-6z M7 10v6h7 M10 8h7v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="risk" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="gedon" viewBox="0 0 24 24"><path d="M6 4h8l4 4v11H6z M14 4v5h4 M9 12h6 M9 15h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="rh" viewBox="0 0 24 24"><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2.5 19v-2a5.5 5.5 0 0 1 11 0v2 M15 5a3 3 0 0 1 0 6 M16 13a5 5 0 0 1 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="budget" viewBox="0 0 24 24"><path d="M11 3a9 9 0 1 0 10 10H11z M14 3v7h7a9 9 0 0 0-7-7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="planif" viewBox="0 0 24 24"><path d="M4 6h16v14H4z M4 10h16 M8 4v4 M16 4v4 M8 14h3 M13 14h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9l-2 10H4z M4 7V5h6l2 2h7v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="analytic" viewBox="0 0 24 24"><path d="M4 4v16h16 M8 15l4-5 3 2 5-7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="ledger" viewBox="0 0 24 24"><path d="M4 4h16v16H4z M9 4v16 M12 9h5 M12 14h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14 M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="switch" viewBox="0 0 24 24"><path d="M4 8h15l-4-4 M20 16H5l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5 M4 17h2m4 0h10 M11 4v6 M8 14v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><path d="M16 16l5 5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="stack" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5-9 5z M4 12l8 4 8-4 M4 16l8 4 8-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4 M5 5c5-4 9 3 15-1l-2 5 2 3c-6 4-10-3-15 1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0z M12 6v6l4 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="panel" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M14 5v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M4 6h16 M4 12h16 M4 18h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14 M5 12h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="external" viewBox="0 0 24 24"><path d="M14 4h6v6 M20 4l-9 9 M10 6H5v13h14v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>

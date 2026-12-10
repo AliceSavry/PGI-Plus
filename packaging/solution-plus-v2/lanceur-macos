@@ -1,0 +1,12 @@
+#!/bin/bash
+set -e
+base="$(cd -- "$(dirname -- "$0")/../Resources/application-v2" && pwd -P)"
+export PYTHONDONTWRITEBYTECODE=1
+version_test='import sys; sys.exit(sys.version_info < (3, 10))'
+for python in "$(command -v python3 || true)" /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3"; do
+  if [[ -x "$python" ]] && "$python" -c "$version_test" 2>/dev/null; then
+    exec "$python" "$base/lancement.py" "$@"
+  fi
+done
+/usr/bin/osascript -e 'display alert "Python 3.10 ou plus récent est nécessaire" message "Installez Python depuis python.org puis rouvrez Solution Plus V2."' >/dev/null 2>&1 || true
+exit 1

@@ -1,3 +1,5 @@
+**[Solution Plus V2 : démarrage, dépendances et archives](SOLUTION-PLUS.md)**
+
 # PGI Plus
 
 - [Gestion Plus](https://alicesavry.github.io/PGI-Plus/#telecharger) pour les clients, les devis, les factures et les stocks.
