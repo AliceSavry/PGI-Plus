@@ -26,6 +26,8 @@ jobs:
           python-version: "3.12"
       - name: Vérifier et intégrer les ressources officielles
         run: python3 scripts/installer-ressources.py
+      - name: Vérifier les parcours de numérotation sur dossier fictif
+        run: PYTHONPATH=tests python3 -m unittest -v test_numerotation_journaux.Numerotation.test_journaux_et_reference_achat test_numerotation_journaux.Numerotation.test_legacy_inchange_et_rupture_reelle_bloquee
       - name: Compiler et vérifier les paquets
         run: |
           python3 packaging/solution-plus-v2/construire-installateurs.py --source . --sortie "$RUNNER_TEMP/Installateurs"
@@ -61,7 +63,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="solution-plus-v2.0.1"
+          tag="solution-plus-v2.0.2"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "La version $tag existe déjà. Aucun fichier ne sera remplacé automatiquement."
             exit 0
@@ -74,5 +76,5 @@ jobs:
           gh release create "$tag" \
             Solution-Plus-V2-macOS.dmg Solution-Plus-V2-Linux-Chromebook.tar.gz \
             Solution-Plus-V2-Windows-WSL2.zip Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip SHA256SUMS \
-            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.1 · Bureau" \
-            --notes "macOS : Python 3.10+ et application non notariée. Linux/Chromebook : Python 3.10+ (Chromebook : environnement Linux). Windows : WSL2 avec Ubuntu et Python 3.10+, pas d’EXE natif. Nouvelle icône macOS et correctifs issus de la recette d’un dossier de démonstration. Aucun dossier utilisateur ni aucune donnée de travail n’est inclus."
+            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.2 · Numérotation des journaux" \
+            --notes "Compta : compteurs par journal pour les nouveaux dossiers, référence de facture conservée et avertissement non bloquant sur les écarts de référence, numéro de pièce d’achat AA-MM-NNN. Aucune renumérotation ni réparation automatique des journaux existants. macOS : application non notariée. Windows : WSL2. Chromebook : environnement Linux. Serveur local : Python 3.12 recommandé. Android : APK inchangé, le correctif est fourni par le serveur Solution Plus V2 à mettre à jour. Aucun dossier utilisateur inclus."
