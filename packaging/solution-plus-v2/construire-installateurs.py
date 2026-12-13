@@ -4,7 +4,7 @@ import argparse, hashlib, os, plistlib, shutil, subprocess, sys, tarfile, zipfil
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parent
-VERSION="2.0.2"
+VERSION="2.0.3"
 APP="Solution Plus V2"
 TREE=("application","epure","compta-plus/web","risk-plus/web","projet-plus/tablette","gedon-plus/web")
 PATHS=["solution_plus.py","SOLUTION-PLUS.md"]

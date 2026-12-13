@@ -55,8 +55,7 @@ REVISION_CYCLES = {
 REVISION_STATUS = {"a-faire":"À faire","en-cours":"En cours","a-revoir":"À revoir","verifie":"Vérifié","sans-objet":"Sans objet"}
 
 
-def retraits_test_autorises(store, key):
-    """Autorisation locale à la base de test, jamais depuis une requête ou un dossier importé."""
+def _manifeste_retraits(store,key,migration=False):
     path = getattr(store, "path", None)
     if path is None:
         return {}
@@ -68,7 +67,13 @@ def retraits_test_autorises(store, key):
         return {}
     except (OSError, ValueError):
         raise ValueError("Le fichier local des retraits de test est illisible.") from None
-    if not isinstance(manifest, dict) or manifest.get("base_bac_a_sable") != str(database) or manifest.get("dossier") != key:
+    if not isinstance(manifest, dict) or manifest.get("dossier") != key:
+        return {}
+    source = manifest.get("base_bac_a_sable")
+    if migration:
+        if not isinstance(source,str) or not Path(source).is_absolute() or source==str(database):
+            return {}
+    elif source != str(database):
         return {}
     pairs = manifest.get("signatures")
     if not isinstance(pairs, dict) or any(
@@ -77,6 +82,24 @@ def retraits_test_autorises(store, key):
     ):
         raise ValueError("Le fichier local des retraits de test est invalide.")
     return pairs
+
+
+def retraits_test_autorises(store, key):
+    """Autorisation locale à la base de test, jamais depuis une requête."""
+    return _manifeste_retraits(store,key)
+
+
+def retraits_migres_verifies(book, exo, candidats):
+    """Un retrait n'est confirmable que si toute la séquence et l'audit concordent."""
+    prefix = exo.replace("-", "")+"-"
+    candidats = {n:s for n,s in candidats.items() if n.startswith(prefix)}
+    if not candidats:
+        return {}
+    try:
+        _, _, numeros = controle_sequence(book,exo,candidats)
+    except ValueError:
+        return {}
+    return {n:candidats[n] for n in numeros}
 
 
 class ComptaTravail:
@@ -272,7 +295,7 @@ class ComptaTravail:
         if managed:
             book=ouvrir_livre(dict(book_state["dossiers"]),managed["id"])
             parties.update({a["id"]:f"{a['compte']} · {a['libelle']}" for a in book.auxiliaires() if a["actif"]})
-            for exo, _, _, statut, *_ in (r for r in book.rows("exercices") if len(r) >= 4):
+            for exo, debut, fin, statut, *_ in (r for r in book.rows("exercices") if len(r) >= 4):
                 if statut != "ouvert":
                     continue
                 if par_journal(book, exo):
@@ -289,7 +312,11 @@ class ComptaTravail:
                     if retires:
                         sequence.append({"exercice":exo,"suivant":suivant,"retires":retires})
                 except ValueError as exc:
-                    sequence.append({"exercice":exo,"erreur":str(exc)})
+                    migres = retraits_migres_verifies(book,exo,_manifeste_retraits(self.store,self.key,migration=True))
+                    if migres:
+                        sequence.append({"exercice":exo,"debut":debut,"fin":fin,"retraits_migres":list(migres)})
+                    else:
+                        sequence.append({"exercice":exo,"erreur":str(exc)})
         native_sources = self.sources_livre(native)
         csv=self.refs_importees_csv(book)
         drafts=[self.acquisitions().afficher(self.actualiser_brouillon(draft,sources))
@@ -682,6 +709,8 @@ class ComptaTravail:
         avertissements = []
         receptions=set()
         retraits = retraits_test_autorises(self.store, self.key)
+        candidats_migres = _manifeste_retraits(self.store,self.key,migration=True)
+        confirmations = set()
         for key,row in zip(ids,selected):
             original = self.drafts[key]
             try:
@@ -723,6 +752,16 @@ class ComptaTravail:
                     if any(len(r)>11 and r[3]==exo_an and r[10]=="validee" and
                            (r[2] in journaux_an or r[11]=="cloture") for r in book.rows("ecritures")):
                         raise ValueError("Des à-nouveaux sont déjà validés pour cet exercice.")
+                exo = book.exercice_ouvert(draft["date"],draft["journal"])
+                if exo not in confirmations and not par_journal(book,exo) and candidats_migres:
+                    migres = retraits_migres_verifies(book,exo,candidats_migres)
+                    if migres:
+                        if payload.get("confirm_retraits_migres") is not True:
+                            raise ValueError("Confirmez l’avertissement lié aux retraits d’essai avant de valider.")
+                        retraits.update(migres)
+                        confirmations.add(exo)
+                        book.audit("confirmation_retraits_migres",exo,
+                                   "Retraits d’essai vérifiés, numéros non réutilisés : "+", ".join(migres),author)
                 avertissement = avertissement_facture(book,draft,reference)
                 if avertissement:
                     avertissements.append(avertissement)

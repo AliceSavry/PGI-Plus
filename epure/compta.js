@@ -58,6 +58,7 @@ export function extensionsCompta(ui) {
       }
       const sequence=(data.drafts.controle_sequence||[]).map(s=>s.erreur
         ? `<p class="gestion-notes" role="status">${esc(s.erreur)}</p>`
+        : s.retraits_migres ? `<p class="gestion-notes" role="status">Migration : retraits d’essai vérifiés (${esc(s.retraits_migres.join(", "))}). Validation possible après confirmation. Les numéros ne seront pas réutilisés.</p>`
         : `<p class="caption" role="status">Bac à sable : ${esc(s.retires.join(", "))} retirés et conservés dans l’historique. Prochain numéro : ${esc(s.suivant)}.</p>`).join("");
       return `<div class="brouillard-panel">`+sequence+(batch&&entries.length?`<div class="row-actions brouillard-selection" role="group" aria-label="Actions sur la sélection">
         ${action("Sélectionner les lignes visibles","cp-selection")}
@@ -609,6 +610,8 @@ export function extensionsCompta(ui) {
       return notify(entry.reference+" · "+entry.blocage_source);
     }
     const batch=entries.length>1;
+    const migres=[...new Set((state.controle_sequence||[]).filter(s=>entries.some(e=>s.debut<=e.date&&e.date<=s.fin))
+      .flatMap(s=>s.retraits_migres||[]))];
     const viewer=batch?"":renduPieces(esc,piecesEcriture(entries[0]));
     const piecesPour=entry=>entry.pieces_gedon||[];
     const refGED=entry=>piecesPour(entry).find(p=>p.id===entry.reception_gedon)||piecesPour(entry)[0];
@@ -632,13 +635,16 @@ export function extensionsCompta(ui) {
         ${!entry.source&&!entry.reference&&refAuto(entry).startsWith("GED-")?`<p class="caption">Référence interne GED&ON, modifiable si le document porte sa propre référence.</p>`:""}
         ${entry.reception_gedon?`<button type="button" class="button" data-reception-relire="${i}">Relire le justificatif</button>
           <p role="status" class="caption" data-reception-resultat></p>`:""}</fieldset>`).join("")}</div>
+      ${migres.length?`<p class="gestion-notes" role="status">Les numéros ${esc(migres.join(", "))} correspondent à des écritures d’essai retirées avant la migration. Ils ne seront pas recréés. Ce contrôle ne remplace pas un rapprochement du journal avec la comptabilité d’origine.</p>
+      <label class="check"><input type="checkbox" name="confirm_retraits_migres" required>OK, j’ai pris connaissance de cet avertissement</label>`:""}
       <label class="check"><input type="checkbox" name="confirm" required>Je confirme la validation définitive</label></div>${viewer}</div>`,
       async fields=>{
         const rows=entries.map((entry,i)=>({id:entry.id,reference:fields["reference_"+i],
           date_piece:fields["date_piece_"+i],version_gestion:entry.version_gestion}));
         const result=await call(route(batch?"valider-lot":"valider"),{
           ...(batch?{ecritures:rows}:rows[0]),auteur:fields.auteur,revision:state.revision,
-          revision_livre:state.revision_livre,confirm:fields.confirm==="on"});
+          revision_livre:state.revision_livre,confirm:fields.confirm==="on",
+          confirm_retraits_migres:fields.confirm_retraits_migres==="on"});
         for(const id of ids) checked.delete(id);
         selected="";
         await refresh([result.message,...(result.avertissements||[])].join(" "));

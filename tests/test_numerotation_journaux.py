@@ -1,4 +1,6 @@
 """Recette HTTP Solution Plus sur un dossier fictif, sans données réelles."""
+import json
+from pathlib import Path
 from urllib.error import HTTPError
 from uuid import uuid4
 
@@ -75,6 +77,61 @@ class Numerotation(fixture.HeritageAndDates):
             self.ecriture("AC","TICKET-BLOQUE",day)
         self.assertIn("a été validé mais manque au journal",err.exception.read().decode())
         self.assertEqual(len(self.cp("espace")["ecritures"]),1)
+
+    def test_retrait_migre_confirme_sans_reutilisation_ni_saut_inconnu(self):
+        self.cp("initialiser-plan", {"modele":"simplifie","revision":0})
+        store=self.server.store
+        def modification(fn):
+            version,data=store.lire(self.key,"compta")
+            files=dict(data["dossiers"])
+            book=ouvrir_livre(files,"epure-"+self.key)
+            result=fn(book)
+            book.save()
+            store.ecrire(self.key,"compta","",version,{**data,"dossiers":list(files.items())})
+            return result
+        def legacy(book):
+            for i,_ in reversed(book.indexed("numerotation_journaux")):
+                del book.lines[i]
+        modification(legacy)
+        day=self.cp("espace")["debut"]
+        _, test=self.ecriture("VE","FACT-TEST",day)
+        _, keep=self.ecriture("VE","FACT-ORIGINALE",day)
+        missing=test["numeros"][0]
+        def retirer(book):
+            orig=next(row for row in book.rows("ecritures") if row[1]==missing)
+            idx=[i for i,row in book.indexed("lignes") if row[1]==orig[0]]
+            idx.extend(i for i,row in book.indexed("ecritures") if row[0]==orig[0])
+            for i in sorted(idx,reverse=True):del book.lines[i]
+            book.audit("retrait_facture_test",missing,"FACT-TEST · CLIENT-FICTIF · bac à sable uniquement · empreinte "+"a"*64,"Test")
+            return book.rows("audit")[-1][8]
+        signature=modification(retirer)
+        marker=Path(store.path).parent/"sequence-test-locale.json"
+        marker.write_text(json.dumps({"base_bac_a_sable":str(marker.parent/"bac-a-sable"/"solution-plus.sqlite3"),"dossier":self.key,"signatures":{missing:signature}}))
+        state=self.cp("espace")
+        self.assertIn(missing,state["controle_sequence"][0]["retraits_migres"])
+        id=uuid4().hex
+        self.cp("enregistrer",{"id":id,"revision":state["revision"],"journal":"AC","date":day,"libelle":"Parking fictif",
+            "reference":"TICKET-3","lignes":[{"compte":"625","debit":3.50},{"compte":"512000","credit":3.50}]})
+        state=self.cp("espace")
+        payload={"id":id,"revision":state["revision"],"revision_livre":state["revision_livre"],
+                 "date_piece":day,"reference":"TICKET-3","confirm":True,"auteur":"Valideur fictif"}
+        with self.assertRaises(HTTPError) as err:self.cp("valider",payload)
+        self.assertIn("Confirmez l’avertissement",err.exception.read().decode())
+        self.assertEqual(self.cp("espace")["revision_livre"],state["revision_livre"])
+        # Une empreinte incorrecte ne devient pas confirmable.
+        saved=marker.read_text()
+        marker.write_text(saved.replace(signature,"b"*64))
+        with self.assertRaises(HTTPError) as err:self.cp("valider",{**payload,"confirm_retraits_migres":True})
+        self.assertIn("manque au journal",err.exception.read().decode())
+        marker.write_text(saved)
+        actual=self.cp("valider",{**payload,"confirm_retraits_migres":True})
+        self.assertTrue(actual["numeros"][0].endswith("-000003"))
+        _,data=store.lire(self.key,"compta")
+        book=ouvrir_livre(dict(data["dossiers"]),"epure-"+self.key)
+        rows=book.rows("ecritures")
+        self.assertEqual([r[1] for r in rows],[keep["numeros"][0],actual["numeros"][0]])
+        self.assertEqual(rows[-1][9],"TICKET-3")
+        self.assertEqual(len([r for r in book.rows("audit") if r[4]=="confirmation_retraits_migres"]),1)
 
 
 if __name__ == "__main__":
