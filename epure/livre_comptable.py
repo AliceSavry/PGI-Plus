@@ -60,6 +60,7 @@ def creer_livre(files, key, company, report, profile, education=False):
         ("siret", company.get("siret", "")), ("forme", company.get("legal_form", "")),
     ], "exercices": [(exo, start, end, "ouvert")],
         "journaux": [(*row, "exercice") for row in JOURNAUX],
+        "numerotation_journaux": [(exo, "1")],
         "axes": [(AXE, "Projets Solution Plus", 0, "")],
         "comptes": [], "tiers": [], "ecritures": [], "lignes": [], "audit": []}
     files[path] = encode("#COMTAPLUS 1\n" + "".join(f"[{s}]\n{tsv(rows)}" for s, rows in raw.items()))
@@ -71,6 +72,64 @@ def creer_livre(files, key, company, report, profile, education=False):
     files[REGISTRE] = encode(registry + tsv([(ref, name, kind, exo, end, "ouvert")]))
     book.save()
     return ref
+
+
+def par_journal(livre, exo):
+    return any(row[:2] == [exo, "1"] for row in livre.rows("numerotation_journaux"))
+
+
+def controle_sequence_journal(livre, exo, journal):
+    # La référence de facture n'est pas le numéro de l'écriture (PieceRef / EcritureNum).
+    periode = exo.replace("-", "")
+    prefix = f"{journal}{periode}-"
+    entries = [r for r in livre.rows("ecritures") if len(r) >= 11 and r[3] == exo
+               and r[2] == journal and r[10] == "validee"]
+    for numero, row in enumerate(entries, 1):
+        attendu = f"{prefix}{numero:06d}"
+        if len(row) < 24 or row[1] != attendu:
+            raise ValueError(f"Séquence {journal} {exo} : numéro attendu {attendu}. Vérifiez le journal avant de valider.")
+    audits = {r[5] for r in livre.rows("audit") if len(r) >= 6 and r[4] == "validation"
+              and (r[5].startswith(prefix) or r[5].startswith(periode + "-"))}
+    if audits - {r[1] for r in entries}:
+        raise ValueError(f"Séquence {journal} {exo} : historique incohérent. Vérifiez le journal avant de valider.")
+    return entries, f"{prefix}{len(entries)+1:06d}"
+
+
+def numero_piece_achat(livre, day):
+    mois = day[:7]
+    prefix = f"{mois[2:4]}-{mois[5:7]}-"
+    indices = []
+    for row in livre.rows("pieces_achat"):
+        if len(row) == 3 and row[1] == mois:
+            if not re.fullmatch(re.escape(prefix)+r"[0-9]{3,}", row[2]):
+                raise ValueError(f"Numérotation des pièces d’achat incohérente pour {mois}.")
+            indices.append(int(row[2].rsplit("-", 1)[1]))
+    if sorted(indices) != list(range(1, len(indices)+1)):
+        raise ValueError(f"Numérotation des pièces d’achat incohérente pour {mois}.")
+    return prefix + f"{len(indices)+1:03d}"
+
+
+def avertissement_facture(livre, draft, reference):
+    if draft.get("journal") != "VE" or draft.get("extourne") or not reference:
+        return ""
+    exos = [r[0] for r in livre.rows("exercices") if len(r)>=3 and r[1]<=draft["date"]<=r[2]]
+    if len(exos)!=1:
+        return ""
+    refs = [r[9] for r in livre.rows("ecritures") if len(r)>11 and r[2]=="VE" and r[3]==exos[0]
+            and r[10]=="validee" and r[11]!="extourne"]
+    if reference in refs:
+        return f"Référence de vente déjà présente : {reference}. Vérifiez la pièce."
+    numero = re.fullmatch(r"(.*?)([0-9]+)", reference)
+    if not numero:
+        return ""
+    prefix, suffix = numero.groups()
+    for prev in reversed(refs):
+        avant = re.fullmatch(r"(.*?)([0-9]+)", prev)
+        if avant and prefix == avant[1] and max(len(suffix), len(avant[2])) <= 18:
+            if int(suffix) != int(avant[2])+1:
+                return f"Écart dans les références de vente : {prev} → {reference}. Vérifiez la pièce."
+            break
+    return ""
 
 
 def controle_sequence(livre, exo, retraits_autorises=None):
@@ -291,7 +350,10 @@ class Livre:
         day = draft["date"]
         journal = draft["journal"]
         exo = self.exercice_ouvert(day,journal)
-        entries, number, _ = controle_sequence(self, exo, retraits_autorises)
+        if par_journal(self, exo):
+            entries, number = controle_sequence_journal(self, exo, journal)
+        else:
+            entries, number, _ = controle_sequence(self, exo, retraits_autorises)
         accounts = self.table("comptes")
         lines = draft["lignes"]
         if len(lines)<2 or sum(row["debit"]-row["credit"] for row in lines):
@@ -361,8 +423,11 @@ class Livre:
         content = f"{doc_id}|{number}|{journal}|{day}|{day}|{label}|{reference}"
         content += "".join("|"+":".join(str(line[i]) for i in (3,4,6,7,8,9)) for line in rows)
         digest = hashlib.sha256(content.encode()).hexdigest()
+        numero_piece = numero_piece_achat(self, day) if journal=="AC" and not reverse else ""
         self.insert("ecritures",[(doc_id,number,journal,exo,day,date_piece,day,today,label,reference,"validee",
             origin,doc_type,source,reverse,source,int(bool(source)),reverse,"","",stamp,auteur,draft.get("motif",""),digest)])
+        if numero_piece:
+            self.insert("pieces_achat",[(doc_id,day[:7],numero_piece)])
         self.insert("lignes",rows)
         self.insert("gedon_liens",[(doc_id,pin,"facture" if pin==draft.get("gedon_import") else "justificatif")
                                    for pin in draft.get("gedon_pieces",[])])

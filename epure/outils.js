@@ -61,6 +61,8 @@ export function outils({esc, euro, date, title, action, table, field, sel, form,
       if(direct) try {focus=JSON.parse(decodeURIComponent(view.slice("journaux-piece-".length)));} catch {}
       const entry=direct?entries.find(e=>e.bookId===focus?.[0]&&e.id===focus?.[1]):entries.find(e=>e.key===selection);
       const reader=renduPieces(esc,piecesEcriture(entry));
+      const numeroPiece=entry?.numero_piece_achat
+        ? `<p><strong>N° de pièce achat : ${esc(entry.numero_piece_achat)}</strong></p>` : "";
       if(direct) {
         const retour={"grand-livre":"Retour au grand livre","grand-livre-auxiliaire":"Retour au grand livre auxiliaire"};
         const back='<a class="button" href="#compta/'+(Object.hasOwn(retour,focus?.[2])?focus[2]:"journaux")+'">'+
@@ -72,6 +74,7 @@ export function outils({esc, euro, date, title, action, table, field, sel, form,
         return title(entry.libelle||entry.reference||"Détail de l’écriture",entry.book+" · "+entry.journal+" · "+date(entry.date),
           back+(reverse?primary("Préparer une contrepassation…","cp-extourne",entry.key):"")+openDraft+sourceJournal(entry))+
           `<section class="card gestion-card ${reader?"cp-detail-piece-grid":""}"><div><p class="caption">N° ${esc(entry.numero||"—")} · Pièce ${esc(entry.reference||"—")} · ${esc(entry.statut)}</p>
+          ${numeroPiece}
           ${entry.date_piece?`<p class="caption">Date de pièce : ${date(entry.date_piece)}${entry.date_validation?" · Validation : "+date(entry.date_validation):""}
             ${entry.valideur?" · "+esc(entry.valideur):""}</p>`:""}
           ${entry.statut==="validee"?'<p>Écriture validée définitivement (PCG, art. 1031-3). Pour corriger : préparez une contrepassation, puis saisissez séparément la nouvelle écriture correcte si nécessaire.</p>':""}
@@ -80,11 +83,12 @@ export function outils({esc, euro, date, title, action, table, field, sel, form,
       }
       return title("Journaux enregistrés","Consultation des écritures du dossier comptable partagé",
         action("Mettre à jour","cp-actualiser")+primary("Ouvrir le brouillard","cp-ouvrir-brouillard"))+
-        `<div class="work-columns${reader?" cp-avec-piece":""}"><div>${table(["Dossier comptable","Journal","Date","Écriture","Statut"],entries.map(e=>
-          `<tr><td>${esc(e.book)}</td><td>${esc(e.journal)}</td><td>${date(e.date)}</td><td>${action(esc(e.reference||e.libelle||e.id),"journal-detail",e.key)}</td><td>${esc(e.statut)}</td></tr>`),"Aucune écriture enregistrée dans ce dossier comptable.")}</div>
+        `<div class="work-columns${reader?" cp-avec-piece":""}"><div>${table(["Dossier comptable","Journal","Date","Écriture","N° de pièce achat","Statut"],entries.map(e=>
+          `<tr><td>${esc(e.book)}</td><td>${esc(e.journal)}</td><td>${date(e.date)}</td><td>${action(esc(e.reference||e.libelle||e.id),"journal-detail",e.key)}</td><td>${esc(e.numero_piece_achat||"—")}</td><td>${esc(e.statut)}</td></tr>`),"Aucune écriture enregistrée dans ce dossier comptable.")}</div>
         <aside class="card details" ${entry?"":"hidden"}>${entry?`<div class="card-head"><h2>${esc(entry.libelle)}</h2>${action("Fermer","journal-detail")}</div><div class="${reader?"cp-detail-piece-grid":"stack"}"><div>
           ${entry.numero?`<p class="caption">${esc(entry.numero)}${entry.date_validation?" · Validée le "+date(entry.date_validation):""}
             ${entry.valideur?" · "+esc(entry.valideur):""}</p>`:""}
+          ${numeroPiece}
           ${lignesJournal(entry)}
           ${entry.motif?`<p class="gestion-notes">${esc(entry.motif)}</p>`:""}
           ${entry.extourne_par?`<p class="caption">Contrepassée par ${esc(entry.extourne_par)}</p>`:""}

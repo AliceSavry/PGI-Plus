@@ -22,7 +22,8 @@ from base_commune import Conflit
 from compta_snapshot import journaux_existants
 from auxiliaires import auxiliaires
 from metier import centimes, texte, uuid
-from livre_comptable import controle_sequence, creer_livre, ouvrir_livre
+from livre_comptable import (avertissement_facture, controle_sequence, controle_sequence_journal,
+                              creer_livre, ouvrir_livre, par_journal)
 from plans_comptables import MODELES
 from parametres import nom_utilisateur, profils_utilisateurs
 from model import education_enabled
@@ -274,6 +275,15 @@ class ComptaTravail:
             for exo, _, _, statut, *_ in (r for r in book.rows("exercices") if len(r) >= 4):
                 if statut != "ouvert":
                     continue
+                if par_journal(book, exo):
+                    for row in book.rows("journaux"):
+                        if len(row)<4 or row[3]!="1":
+                            continue
+                        try:
+                            controle_sequence_journal(book, exo, row[0])
+                        except ValueError as exc:
+                            sequence.append({"exercice":exo,"journal":row[0],"erreur":str(exc)})
+                    continue
                 try:
                     _, suivant, retires = controle_sequence(book, exo, retraits_test_autorises(self.store, self.key))
                     if retires:
@@ -282,9 +292,14 @@ class ComptaTravail:
                     sequence.append({"exercice":exo,"erreur":str(exc)})
         native_sources = self.sources_livre(native)
         csv=self.refs_importees_csv(book)
+        drafts=[self.acquisitions().afficher(self.actualiser_brouillon(draft,sources))
+                if draft.get("immobilisations") else self.actualiser_brouillon(draft,sources)
+                for draft in self.drafts.values()]
+        if book is not None:
+            drafts=[{**entry, "avertissement_reference":avertissement_facture(book,entry,entry.get("reference",""))}
+                    for entry in drafts]
         utilisateurs,valideur=profils_utilisateurs(d.settings)
-        return {"revision":self.revision,"ecritures":[self.acquisitions().afficher(self.actualiser_brouillon(draft,sources))
-                if draft.get("immobilisations") else self.actualiser_brouillon(draft,sources) for draft in self.drafts.values()],
+        return {"revision":self.revision,"ecritures":drafts,
                 "journaux":list(DRAFT_JOURNALS.items()),"debut":start,"fin":end,
                 "valideur":valideur,"valideurs":utilisateurs,
                 "revision_livre":version,"livre":managed["nom"] if managed else "","controle_sequence":sequence,
@@ -664,6 +679,7 @@ class ComptaTravail:
         refs_csv=self.refs_importees_csv(book) if sources else set()
         reconciliation = ImportBancaire(self.store,self.key,self.service) if any(self.drafts[key].get("banque_ligne") for key in ids) else None
         numbers = []
+        avertissements = []
         receptions=set()
         retraits = retraits_test_autorises(self.store, self.key)
         for key,row in zip(ids,selected):
@@ -707,6 +723,9 @@ class ComptaTravail:
                     if any(len(r)>11 and r[3]==exo_an and r[10]=="validee" and
                            (r[2] in journaux_an or r[11]=="cloture") for r in book.rows("ecritures")):
                         raise ValueError("Des à-nouveaux sont déjà validés pour cet exercice.")
+                avertissement = avertissement_facture(book,draft,reference)
+                if avertissement:
+                    avertissements.append(avertissement)
                 number = book.valider(draft,self.service,reference,date_piece,author,retraits_autorises=retraits)
                 numbers.append(number)
                 if draft.get("immobilisations") or draft.get("extourne"):
@@ -740,7 +759,7 @@ class ComptaTravail:
             {"format":"compta-plus/1","dossiers":list(files.items())},payload["revision"],next_drafts,
             revision_gestion=getattr(d,"revision",None),documents_recus=receptions,**self._liaisons())
         message = f"Écriture {numbers[0]} validée définitivement." if len(numbers)==1 else f"{len(numbers)} écritures validées définitivement."
-        return {"message":message,"numeros":numbers}
+        return {"message":message,"numeros":numbers,"avertissements":avertissements}
 
     @staticmethod
     def report(books, mode, selection):

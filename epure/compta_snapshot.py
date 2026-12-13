@@ -98,13 +98,13 @@ def journaux_existants(state):
         book_id = path.split("/")[-2]
         book = {"id": book_id, "nom": book_id, "courant": "", "plan_version":"", "ecritures": [],
                 "comptes": [], "exercices": [], "auxiliaires":[]}
-        section, postings, links = "", {}, {}
+        section, postings, links, purchase_codes = "", {}, {}, {}
         for raw in lines[1:]:
             line = raw.rstrip("\r")
             if line.startswith("[") and line.endswith("]"):
                 section = line[1:-1]
                 continue
-            if not line or section not in ("dossier", "ecritures", "lignes", "comptes", "exercices", "gedon_liens", "tiers"):
+            if not line or section not in ("dossier", "ecritures", "lignes", "comptes", "exercices", "gedon_liens", "tiers", "pieces_achat"):
                 continue
             row = [unquote(field) for field in line.split("\t")]
             if section == "dossier" and len(row) >= 2:
@@ -132,6 +132,8 @@ def journaux_existants(state):
                     "extourne_de":row[17] if len(row)>17 else "",
                     "extourne_par":row[18] if len(row)>18 else "",
                     "motif":row[22] if len(row)>22 and row[11]=="extourne" else ""})
+            elif section == "pieces_achat" and len(row)==3:
+                purchase_codes[row[0]]=row[2]
             elif section == "gedon_liens" and len(row)>=3:
                 links.setdefault(row[0],[]).append((row[1],row[2]))
             elif section == "lignes" and len(row) >= 8:
@@ -141,6 +143,8 @@ def journaux_existants(state):
         book["auxiliaires"]=[a for a in book["auxiliaires"] if a["id"] and ids[a["id"]]==1]
         for entry in book["ecritures"]:
             entry["lignes"] = postings.get(entry["id"], [])
+            if entry["id"] in purchase_codes:
+                entry["numero_piece_achat"] = purchase_codes[entry["id"]]
             pins=links.get(entry["id"],[])
             entry["gedon_pieces"]=[ref for ref,_ in pins]
             entry["gedon_import"]=next((ref for ref,nature in pins if nature=="facture"),"")

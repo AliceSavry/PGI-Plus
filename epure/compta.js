@@ -623,6 +623,7 @@ export function extensionsCompta(ui) {
       <p class="caption"><a href="#compta/parametres">Gérer la liste dans les paramètres du dossier</a></p>
       <div class="stack">${entries.map((entry,i)=>`<fieldset class="gestion-group">
         <legend>${esc(entry.journal+" · "+entry.libelle)}</legend>
+        ${entry.avertissement_reference?`<p class="gestion-notes" role="status">${esc(entry.avertissement_reference)} La validation reste possible.</p>`:""}
         <p class="caption">${esc([...new Set(entry.lignes.map(l=>l.compte))].join(" · "))} · ${euro(entry.lignes.reduce((n,l)=>n+l.debit,0))}</p>
         <div class="gestion-fields">
           ${input("reference_"+i,"Référence de la pièce justificative",entry.reference||(!entry.source?refAuto(entry):""),"text",entry.source||entry.import_csv?"readonly":"required")}
@@ -640,7 +641,7 @@ export function extensionsCompta(ui) {
           revision_livre:state.revision_livre,confirm:fields.confirm==="on"});
         for(const id of ids) checked.delete(id);
         selected="";
-        await refresh(result.message);
+        await refresh([result.message,...(result.avertissements||[])].join(" "));
       },batch?"Valider les écritures":"Valider l’écriture");
     document.querySelectorAll("#formulaire [data-reception-relire]").forEach(btn=>btn.addEventListener("click",async()=>{
       const index=Number(btn.dataset.receptionRelire), entry=entries[index], scope=btn.closest("fieldset");
