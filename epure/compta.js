@@ -58,7 +58,7 @@ export function extensionsCompta(ui) {
       }
       const sequence=(data.drafts.controle_sequence||[]).map(s=>s.erreur
         ? `<p class="gestion-notes" role="status">${esc(s.erreur)}</p>`
-        : s.retraits_migres ? `<p class="gestion-notes" role="status">Migration : retraits d’essai vérifiés (${esc(s.retraits_migres.join(", "))}). Validation possible après confirmation. Les numéros ne seront pas réutilisés.</p>`
+        : s.retraits_migres ? `<p class="gestion-notes" role="status">Migration : retraits d’essai vérifiés (${esc(s.retraits_migres.join(", "))}). ${s.confirmation_requise===false?"Avertissement déjà confirmé.":"Validation possible après confirmation."} Les numéros ne seront pas réutilisés.</p>`
         : `<p class="caption" role="status">Bac à sable : ${esc(s.retires.join(", "))} retirés et conservés dans l’historique. Prochain numéro : ${esc(s.suivant)}.</p>`).join("");
       return `<div class="brouillard-panel">`+sequence+(batch&&entries.length?`<div class="row-actions brouillard-selection" role="group" aria-label="Actions sur la sélection">
         ${action("Sélectionner les lignes visibles","cp-selection")}
@@ -610,7 +610,7 @@ export function extensionsCompta(ui) {
       return notify(entry.reference+" · "+entry.blocage_source);
     }
     const batch=entries.length>1;
-    const migres=[...new Set((state.controle_sequence||[]).filter(s=>entries.some(e=>s.debut<=e.date&&e.date<=s.fin))
+    const migres=[...new Set((state.controle_sequence||[]).filter(s=>s.confirmation_requise!==false&&entries.some(e=>s.debut<=e.date&&e.date<=s.fin))
       .flatMap(s=>s.retraits_migres||[]))];
     const viewer=batch?"":renduPieces(esc,piecesEcriture(entries[0]));
     const piecesPour=entry=>entry.pieces_gedon||[];

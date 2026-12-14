@@ -102,6 +102,18 @@ def retraits_migres_verifies(book, exo, candidats):
     return {n:candidats[n] for n in numeros}
 
 
+def details_confirmation_retraits(migres):
+    return "Retraits d’essai vérifiés, numéros non réutilisés : "+", ".join(migres)
+
+
+def retraits_deja_confirmes(book, exo, migres):
+    # Appeler seulement après vérification de la séquence et de la chaîne d’audit.
+    details = details_confirmation_retraits(migres)
+    return any(len(row) == 9 and row[2] and
+               row[4:7] == ["confirmation_retraits_migres", exo, details]
+               for row in book.rows("audit"))
+
+
 class ComptaTravail:
     def __init__(self, store, key, service):
         self.store = store
@@ -314,7 +326,8 @@ class ComptaTravail:
                 except ValueError as exc:
                     migres = retraits_migres_verifies(book,exo,_manifeste_retraits(self.store,self.key,migration=True))
                     if migres:
-                        sequence.append({"exercice":exo,"debut":debut,"fin":fin,"retraits_migres":list(migres)})
+                        sequence.append({"exercice":exo,"debut":debut,"fin":fin,"retraits_migres":list(migres),
+                                         "confirmation_requise":not retraits_deja_confirmes(book,exo,migres)})
                     else:
                         sequence.append({"exercice":exo,"erreur":str(exc)})
         native_sources = self.sources_livre(native)
@@ -756,12 +769,13 @@ class ComptaTravail:
                 if exo not in confirmations and not par_journal(book,exo) and candidats_migres:
                     migres = retraits_migres_verifies(book,exo,candidats_migres)
                     if migres:
-                        if payload.get("confirm_retraits_migres") is not True:
-                            raise ValueError("Confirmez l’avertissement lié aux retraits d’essai avant de valider.")
+                        if not retraits_deja_confirmes(book,exo,migres):
+                            if payload.get("confirm_retraits_migres") is not True:
+                                raise ValueError("Confirmez l’avertissement lié aux retraits d’essai avant de valider.")
+                            book.audit("confirmation_retraits_migres",exo,
+                                       details_confirmation_retraits(migres),author)
                         retraits.update(migres)
                         confirmations.add(exo)
-                        book.audit("confirmation_retraits_migres",exo,
-                                   "Retraits d’essai vérifiés, numéros non réutilisés : "+", ".join(migres),author)
                 avertissement = avertissement_facture(book,draft,reference)
                 if avertissement:
                     avertissements.append(avertissement)

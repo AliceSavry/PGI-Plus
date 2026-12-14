@@ -97,7 +97,7 @@ class Numerotation(fixture.HeritageAndDates):
         _, test=self.ecriture("VE","FACT-TEST",day)
         _, keep=self.ecriture("VE","FACT-ORIGINALE",day)
         missing=test["numeros"][0]
-        def retirer(book):
+        def retirer(book, missing=missing):
             orig=next(row for row in book.rows("ecritures") if row[1]==missing)
             idx=[i for i,row in book.indexed("lignes") if row[1]==orig[0]]
             idx.extend(i for i,row in book.indexed("ecritures") if row[0]==orig[0])
@@ -109,6 +109,7 @@ class Numerotation(fixture.HeritageAndDates):
         marker.write_text(json.dumps({"base_bac_a_sable":str(marker.parent/"bac-a-sable"/"solution-plus.sqlite3"),"dossier":self.key,"signatures":{missing:signature}}))
         state=self.cp("espace")
         self.assertIn(missing,state["controle_sequence"][0]["retraits_migres"])
+        self.assertTrue(state["controle_sequence"][0]["confirmation_requise"])
         id=uuid4().hex
         self.cp("enregistrer",{"id":id,"revision":state["revision"],"journal":"AC","date":day,"libelle":"Parking fictif",
             "reference":"TICKET-3","lignes":[{"compte":"625","debit":3.50},{"compte":"512000","credit":3.50}]})
@@ -132,6 +133,28 @@ class Numerotation(fixture.HeritageAndDates):
         self.assertEqual([r[1] for r in rows],[keep["numeros"][0],actual["numeros"][0]])
         self.assertEqual(rows[-1][9],"TICKET-3")
         self.assertEqual(len([r for r in book.rows("audit") if r[4]=="confirmation_retraits_migres"]),1)
+        self.assertFalse(self.cp("espace")["controle_sequence"][0]["confirmation_requise"])
+        _, suivante=self.ecriture("AC","TICKET-4",day)
+        self.assertTrue(suivante["numeros"][0].endswith("-000004"))
+        _,data=store.lire(self.key,"compta")
+        book=ouvrir_livre(dict(data["dossiers"]),"epure-"+self.key)
+        self.assertEqual(len([r for r in book.rows("audit") if r[4]=="confirmation_retraits_migres"]),1)
+        marker.write_text(saved.replace(signature,"b"*64))
+        with self.assertRaises(HTTPError) as err:
+            self.ecriture("AC","TICKET-5",day)
+        self.assertIn("manque au journal",err.exception.read().decode())
+        marker.write_text(saved)
+        nouvelle_rupture = suivante["numeros"][0]
+        autre_signature = modification(lambda book: retirer(book, nouvelle_rupture))
+        manifeste = json.loads(saved)
+        manifeste["signatures"][nouvelle_rupture] = autre_signature
+        marker.write_text(json.dumps(manifeste))
+        sequence = self.cp("espace")["controle_sequence"][0]
+        self.assertCountEqual(sequence["retraits_migres"], [missing, nouvelle_rupture])
+        self.assertTrue(sequence["confirmation_requise"])
+        with self.assertRaises(HTTPError) as err:
+            self.ecriture("AC","TICKET-6",day)
+        self.assertIn("Confirmez l’avertissement",err.exception.read().decode())
 
 
 if __name__ == "__main__":
