@@ -441,6 +441,9 @@ dialog :is(input,select):focus-visible {outline-color:var(--accent)}
 .gestion-parcours {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:-8px 0 16px}
 .gestion-parcours span {min-width:88px;text-align:center;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 @media(max-width:570px) {.gestion-parcours {justify-content:center;margin-top:0}}
+.parcours-formulaire {justify-content:flex-start;margin:0}
+.parcours-formulaire span {min-width:76px}
+
 
 .epure-kanban {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
 .epure-kanban-three {grid-template-columns:repeat(3,minmax(0,1fr))}

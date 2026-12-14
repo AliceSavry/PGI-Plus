@@ -108,7 +108,12 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
         ${t.format==="ca12"?`<p class="caption">${link("Transition du régime simplifié en 2027",t.transition)}</p>`:""}
 
         <h3>${t.format==="ca3"?"A · Montant des opérations réalisées":"I · TVA brute"}</h3>
-        <p class="caption">La ventilation utilise le taux et la base de la pièce et de l’écriture appariées. Un compte de classe 7 n’établit pas à lui seul un taux.</p>
+        <p class="caption">La ventilation utilise le taux et la base de la pièce et de l’écriture appariées. Un profil de compte n’établit ni l’exigibilité ni le droit à déduction.</p>
+        ${t.comptes_sans_profil?.length?`<details><summary>Comptes 6/7 sans profil de TVA (${t.comptes_sans_profil.length})</summary>
+          <p>Un profil facilite la saisie future. Il ne modifie aucune écriture existante et ne suffit pas pour prendre une opération dans la déclaration.</p>
+          ${link("Ouvrir le plan comptable","#compta/plan-comptable")}
+          ${table(["Compte","Intitulé","Mouvement sur la période"],t.comptes_sans_profil.map(c=>"<tr>"+
+            cell(c.compte)+cell(c.libelle)+cell(c.mouvement?"Oui":"—")+"</tr>"),"")}</details>`:""}
         ${table(["Rubrique / référence","Montant HT rapproché","Taux","TVA rapprochée"],t.ventes_par_taux.map(l=>`<tr>
           ${cell(l.case||"—")}${cell(valeurTva(l.base_centimes))}${cell(l.taux_centiemes/100+" %")}${cell(valeurTva(l.tva_centimes))}</tr>`),"Aucun taux calculable.")}
         <p><strong>${esc(casInterieur+"Total HT des ventes taxables rapprochées :")}</strong> ${euro(t.base_ventes_classees_centimes)}.
@@ -175,9 +180,10 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
         ${h?`<p class="caption">Justification de la saisie manuelle : ${esc(h.preuve)}.</p>`:""}
         ${h||ventilations.length||enAttente.size?'<p class="caption">Saisies et coches de contrôle non enregistrées : imprimer cette feuille avant de quitter.</p>':""}
         <h3>Écritures et contrôles</h3>
-        ${table(["Date","Journal","N° / Référence","Compte","TVA","Contrôle"],t.lignes.map(l=>`<tr>
+        ${table(["Date","Journal","N° / Référence","Compte","Taux","Base HT","TVA","Contrôle"],t.lignes.map(l=>`<tr>
           ${cell(date(l.date))}${cell(l.journal)}${cell([l.numero,l.reference].filter(Boolean).join(" · "))}
-          ${cell(l.compte)}${l.montant_centimes==null?cell("—"):money(l.montant_centimes)}${cell(l.motif||l.statut)}</tr>`),
+          ${cell(l.compte)}${cell(l.taux_centiemes?l.taux_centiemes/100+" %":"—")}${cell(valeurTva(l.base_centimes))}
+          ${l.montant_centimes==null?cell("—"):money(l.montant_centimes)}${cell(l.motif||l.statut)}</tr>`),
           "Aucune ligne à afficher. Vérifiez la couverture du journal et de la période.")}
         ${t.limites.map(x=>`<p class="caption">${esc(x)}</p>`).join("")}</section>
       ${calendrier(r,"tva")}</div>`;

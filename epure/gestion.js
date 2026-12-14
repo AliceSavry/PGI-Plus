@@ -1,3 +1,4 @@
+import {profilTvaFields,tvaProfileData,wireProfilTva,comptesTvaArticle,lireComptesTvaArticle,wireTvaArticle} from "./tva-saisie-ui.js";
 
 export function gestionMetier({esc,euro,date,title,action,link,table,metrics,icon,call,gestion,urlFor,form,refresh,go,
                               enabled,notify,show}) {
@@ -240,7 +241,10 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
       return title(i.caption,i.id+" · "+i.type_label,link("Retour au catalogue",href("catalogue"))+primary("Modifier l’article","gp-article",i.id))+
         recordNavigation(data.navigation,"article",i.id)+
         `<div class="gestion-modules">${card("Tarifs et comptes",metrics([["Prix d’achat HT",amount(i.purchase_price)],["Prix de vente HT",amount(i.sale_price_ht)],
-        ["TVA",i.vat_rate+" %"],["Compte de vente",i.account_sale||i.account_service||"—"],["Compte d’achat",i.account_purchase||i.account_purchase_service||"—"]]))}
+        ["TVA",i.vat_rate+" %"],["Compte de vente",i.account_sale||i.account_service||"—"],["Compte d’achat",i.account_purchase||i.account_purchase_service||"—"],
+        ...Object.entries(i.vat_accounts_by_rate||{}).flatMap(([rate,profiles])=>
+          Object.entries(profiles).filter(([side])=>[side,"both"].includes(i.usage)).map(([side,c])=>
+            [(side==="sale"?"Vente":"Achat")+" · "+(Number(rate)/100).toLocaleString("fr-FR")+" %",c.base+" → "+c.tva]))]))}
         ${card("Stock",metrics([["Stock réel",i.real_stock],["Stock virtuel",i.virtual_stock],["Stock réservé",i.reserved_stock],
         ["Seuil de commande",i.reorder_level],["Dépôt",i.storehouse||"—"],["Emplacement",i.location||"—"],["Valorisation",amount(i.stock_value)]]),
         i.manage_stock?action("Ajuster le stock","gp-ajustement",i.id):"")}
@@ -539,11 +543,12 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
       ${aux?select("general","Compte général de rattachement",collectifs,defaultGeneral,"Choisir un compte collectif"):
         check("collectif","Compte collectif",/^(401|411)/.test(code))+check("lettrable","Lettrable",/^(401|411)/.test(code))+
         check("analytique","Analytique",/^[67]/.test(code))}
-      ${check("actif","Compte actif",true)}
+      ${check("actif","Compte actif",true)}${aux?"":profilTvaFields()}
       <p class="form-error" role="alert"></p><div class="row-actions"><button type="submit" class="primary">Créer le compte</button></div></form>`;
     document.body.append(dialog);
     const local=dialog.querySelector("form");
     if(aux) local.elements.general.required=true;
+    else wireProfilTva(local,()=>local.elements.compte.value,plan.comptes||[]);
     dialog.querySelector(".dialog-head button").onclick=()=>dialog.close();
     dialog.addEventListener("close",()=>dialog.remove(),{once:true});
     local.onsubmit=async event=>{
@@ -552,7 +557,7 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
       submit.disabled=true;
       try {
         const route=aux?"enregistrer-auxiliaire":"enregistrer-compte";
-        const result=await call(planPath+route,{...fields,type:tier,gestion:true,revision:plan.revision,
+        const result=await call(planPath+route,{...fields,...(aux?{}:tvaProfileData(fields)),type:tier,gestion:true,revision:plan.revision,
           ...Object.fromEntries(["collectif","lettrable","analytique","actif"].map(k=>[k,valOf(fields,k)]))});
         created(result.compte,fields);
         dialog.close();
@@ -627,7 +632,9 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
           number("min_stock","Stock minimum",i.min_stock,"0.001"),number("reorder_level","Seuil de commande",i.reorder_level,"0.001")]))+
       group("Comptes et taxes",grid([accountField("account_sale","Compte de vente de biens",i.account_sale),
         accountField("account_purchase","Compte d’achat de biens",i.account_purchase),accountField("account_service","Compte de vente de services",i.account_service),
-        accountField("account_purchase_service","Compte d’achat de services",i.account_purchase_service),number("ecotax","Écotaxe",i.ecotax)]))+
+        accountField("account_purchase_service","Compte d’achat de services",i.account_purchase_service),number("ecotax","Écotaxe",i.ecotax)])+
+        '<p class="caption">Le taux réellement facturé détermine les deux comptes des nouvelles lignes. Une imputation existante n’est pas changée par la modification de la fiche.</p>'+
+        comptesTvaArticle(plan.comptes||[],i.vat_accounts_by_rate))+
       group("Paramètres complémentaires",grid(["charge_rate","margin_rate","stock_account","stock_variation_account","exclude_discount","exclude_financial"].map(k=>
         parameterField(k,...refs.family_fields.article[k],i[k],look,"Par défaut")))+
         check("epure_margin_price","Calculer le prix de vente d’après le coût et la marge",i.epure_margin_price))+
@@ -635,19 +642,21 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
       accountLists+textarea("description","Description",i.description),async fields=>{
         const values={...fields,type:Number(fields.type),manage_stock:fields.type!=="1"&&valOf(fields,"manage_stock"),
           allow_negative:valOf(fields,"allow_negative"),item_id:i.id,
+          vat_accounts_by_rate:lireComptesTvaArticle(fields,i.vat_accounts_by_rate),
           epure_margin_price:valOf(fields,"epure_margin_price"),epure_inherited:inheritance(fields,refs.family_fields.article)};
         // Une fiche neuve reçoit les comptes du moteur lorsqu'ils ne sont pas saisis.
         if(!i.id) for(const k of Object.keys(values)) if(k.startsWith("account_")&&!values[k]) delete values[k];
         await api("article",values); await refresh(i.id?"Article mis à jour.":"Article créé.");
       });
     bindAccounts(formElement(),plan);
+    wireTvaArticle(formElement());
   }
   function lineFields(items,refs,l={},editing=false) {
     return grid([...(editing?[]:[select("item_id","Article ou prestation",pair(items),l.item_id,"Ligne libre")]),
       text("caption","Désignation libre",l.caption),req("qty","Quantité",l.qty??1,"number",'min="0.001" step="any"'),
       number("pu_ht","Prix unitaire HT (€)",l.pu_ht,"0.00001",'min="0" placeholder="Tarif du dossier"'),
       number("discount","Remise de ligne (%)",l.discount,"0.01",'min="0" max="100"'),
-      number("vat_rate","Taux de TVA (%)",l.vat_rate,"0.01",'min="0" max="100" placeholder="Taux de l’article"'),
+      number("vat_rate","Taux de TVA (%)",l.vat_rate,"0.01",'min="0" max="100" placeholder="Taux de l’article" list="tva-taux-courants"'),
       select("purchase_nature","Nature d’achat",options(refs.purchase_natures),l.purchase_nature,"Par défaut")])+lineDescription(l.description);
   }
 
@@ -792,7 +801,10 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
       '<output class="caption" data-gp-echeance aria-live="polite"></output>':"";
     form(creating?"Nouvelle pièce commerciale":adding?"Ajouter une ligne":"Modifier la ligne",
       refsBlock+(imported.length?check("lignes_ocr",`Reprendre les ${imported.length} lignes reconnues`,true):"")+
-      lineFields(articles(flow),refs,fromExpense,editing)+(editing?check("exclude_footer","Exclure de la remise de pied",l.exclude_footer)+
+      lineFields(articles(flow),refs,fromExpense,editing)+'<datalist id="tva-taux-courants"><option value="5.5"><option value="10"><option value="20"></datalist>'+
+      (editing&&l.item_id?check("reprendre_imputation_tva","Reprendre les comptes de la fiche pour ce taux",false):"")+
+      '<output class="caption" data-vat-line-preview aria-live="polite"></output>'+
+      (editing?check("exclude_footer","Exclure de la remise de pied",l.exclude_footer)+
         check("exclude_finance","Exclure de l’escompte",l.exclude_finance):""),
       async fields=>{
         const line=Object.fromEntries(["item_id","caption","description","qty","pu_ht","discount","vat_rate","purchase_nature"].map(k=>[k,fields[k]]));
@@ -814,7 +826,8 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
           go("piece-"+target(result.data.document.id));
         } else {
           const endpoint=editing?lineEndpoint(d.id,key):"documents/"+target(d.id)+"/lines";
-          await gestion(endpoint,editing?{...line,exclude_footer:valOf(fields,"exclude_footer"),exclude_finance:valOf(fields,"exclude_finance")}:line);
+          await gestion(endpoint,editing?{...line,exclude_footer:valOf(fields,"exclude_footer"),exclude_finance:valOf(fields,"exclude_finance"),
+            reprendre_imputation_tva:valOf(fields,"reprendre_imputation_tva")}:line);
           await refresh(editing?"Ligne modifiée.":"Ligne ajoutée.");
         }
       },creating?"Créer le brouillon":adding?"Ajouter":"Enregistrer");
@@ -826,6 +839,30 @@ export function gestionMetier({esc,euro,date,title,action,link,table,metrics,ico
       repl(el.partner_id,parties,"Choisir un tiers");
       repl(el.item_id,articles(buy?"purchase":"sale"),"Ligne libre");
     };
+    const rate=el.vat_rate;
+    let tauxPropose="";
+    const afficheTva=()=>{
+      const point=formElement().querySelector("[data-vat-line-preview]");
+      const item=look.items.find(i=>i.value===(el.item_id?.value||l.item_id));
+      const sens=(creating?Number(el.type.value)>=20:purchase)?"purchase":"sale";
+      const effect=rate.value===""?item?.vat_rate:Number(rate.value);
+      const n=String(Math.round((effect||0)*100));
+      const snap=l.vat_profile_snapshot;
+      const selection=editing&&snap?.taux===n&&!el.reprendre_imputation_tva?.checked?snap:item?.vat_accounts_by_rate?.[n]?.[sens];
+      point.textContent=selection?.base&&selection?.tva?("Comptes HT / TVA : "+selection.base+" / "+selection.tva+" à "+(effect||0).toLocaleString("fr-FR")+" %."):
+        (n!=="0"&&Object.values(item?.vat_accounts_by_rate||{}).some(p=>p[sens])?"Aucune imputation pour ce taux et ce sens ; la proposition comptable devra être contrôlée.":"");
+    };
+    rate.addEventListener("input",afficheTva);
+    el.reprendre_imputation_tva?.addEventListener("change",afficheTva);
+    el.item_id?.addEventListener("change",()=>{
+      const item=look.items.find(i=>i.value===el.item_id.value);
+      if(rate.value===""||rate.value===tauxPropose) {
+        tauxPropose=item?String(item.vat_rate):"";
+        rate.value=tauxPropose;
+      }
+      afficheTva();
+    });
+    afficheTva();
     if(creating) bindDuePreview(formElement(),fromCode);
   }
 

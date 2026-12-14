@@ -277,6 +277,7 @@ def _item_row(dossier, it):
         "purchase_price": model.parse_number(it.get("purchase_price")),
         "sale_price_ht": model.parse_number(it.get("sale_price_ht")),
         "vat_rate": model.parse_number(it.get("vat_rate"), 20),
+        "vat_accounts_by_rate": it.get("vat_accounts_by_rate") or {},
         "sale_price_ttc": model.round2(
             model.parse_number(it.get("sale_price_ht"))
             * (1 + model.parse_number(it.get("vat_rate"), 20) / 100)),
@@ -362,6 +363,7 @@ def _doc_detail(dossier, doc):
             "discount": model.parse_number(line.get("discount")),
             "customer_reference": line.get("customer_reference", ""),
             "vat_rate": model.parse_number(line.get("vat_rate"), 20),
+            "vat_profile_snapshot": line.get("vat_profile_snapshot") or {},
             "amount_ht": model.parse_number(line.get("amount_ht")),
             "purchase_nature": model.line_purchase_nature(line),
             "purchase_account": model.line_purchase_account(
@@ -491,6 +493,7 @@ def _lookups(dossier):
             "price": model.parse_number(it.get("sale_price_ht")),
             "purchase_price": model.parse_number(it.get("purchase_price")),
             "vat_rate": model.parse_number(it.get("vat_rate"), 20),
+            "vat_accounts_by_rate": it.get("vat_accounts_by_rate") or {},
             "unit": it.get("unit", "U"),
             "real_stock": model.parse_number(it.get("real_stock")),
             "type": int(it.get("type", 0) or 0),
@@ -956,6 +959,8 @@ def api_update_line(dossier, doc_id, line_id, payload):
     for key in ("exclude_footer", "exclude_finance"):
         if key in payload:
             values[key] = bool(payload.get(key))
+    if payload.get("reprendre_imputation_tva") is True:
+        values["reprendre_imputation_tva"]=True
     if "purchase_nature" in payload:
         nature = str(payload.get("purchase_nature") or "").strip()
         values["purchase_nature"] = nature if nature in model.PURCHASE_LINE_NATURES else ""
@@ -2267,7 +2272,7 @@ def run_self_test(output_path):
         step("serve", status == 200 and body.get("ok")
              and status_index == 200 and b"Gestion Plus" in body_index,
              f"sant\u00e9 {status}, page {status_index}, interface "
-             f"{'pr\u00e9sente' if b'Gestion Plus' in body_index else 'absente'}")
+             f"{'présente' if b'Gestion Plus' in body_index else 'absente'}")
 
         status, body, _, _ = _json_response(base, "/api/bootstrap")
         data = body.get("data") or {}
@@ -2589,7 +2594,7 @@ def run_self_test(output_path):
             detail = body.get("detail") or {}
             step("validate", status == 200 and valid
                  and (detail.get("document") or {}).get("validated"),
-                 f"validation {'accept\u00e9e' if valid else 'refus\u00e9e'} \u00b7 "
+                 f"validation {'acceptée' if valid else 'refusée'} \u00b7 "
                  f"{body.get('message', '')}")
 
             status, pdf, headers = _http(

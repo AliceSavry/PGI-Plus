@@ -58,7 +58,7 @@ class PreparationTVA(unittest.TestCase):
                settings={"exercise_start":"2026-01-01","exercise_end":"2026-12-31"},
                doc=docs.get,partner=lambda x:co,data={"documents":list(docs.values())})
         tv=TvaDeclaration(SimpleNamespace(lire=lambda *_:(1,{})),"test",SimpleNamespace(dossier=dossier))
-        with patch("tva_declaration.ouvrir_livre",return_value=SimpleNamespace(rows=lambda k:rows[k])):
+        with patch("tva_declaration.ouvrir_livre",return_value=SimpleNamespace(rows=lambda k:rows.get(k,[]))):
             r=tv.lire({"format":"ca3","exigibilite":"debits","debut":"2026-03-01","fin":"2026-03-31",
                        "debits_confirmes_depuis":"2026-01-01"})
             caisse=tv.lire({"format":"ca3","exigibilite":"encaissements","debut":"2026-03-01","fin":"2026-03-31"})

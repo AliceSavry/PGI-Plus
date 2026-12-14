@@ -206,7 +206,7 @@ class EpureTest(unittest.TestCase):
         work=ComptaTravail(store,self.key,self.s)
         book=work.modifier_plan("initialiser-plan",{"revision":0,"modele":"simplifie"})["dossier"]
         work.modifier_plan("enregistrer-compte",{"revision":1,"dossier":book,"actuel":"706000",
-            "libelle":"Formation professionnelle","actif":True,"analytique":True})
+            "libelle":"Formation professionnelle","tva_mode":"sans-tva","actif":True,"analytique":True})
         work.modifier_plan("appliquer-modele",{"revision":2,"dossier":book,"modele":"association"})
         work.modifier_plan("appliquer-modele",{"revision":3,"dossier":book,"modele":"liberal"})
         plan={c["compte"]:c for c in work.lire_etat("plan-comptable",{})["rows"]}

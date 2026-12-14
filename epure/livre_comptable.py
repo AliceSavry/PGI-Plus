@@ -8,8 +8,9 @@ from uuid import uuid4
 
 from compta_snapshot import field, tsv
 from metier import AXE, texte
-from plans_comptables import MODELES, comptes_modele
+from plans_comptables import MODELES, comptes_modele, profils_tva_modele
 import imputation_gedon
+import tva_saisie
 
 REGISTRE = "/compta/registry.tsv"
 JOURNAUX = [
@@ -246,9 +247,18 @@ class Livre:
         seed = comptes_modele(profile)
         version = MODELES[profile][1]
         existing = self.table("comptes")
+        profils = profils_tva_modele(profile, seed)
+        # L'application du modèle est explicite. Compléter uniquement un compte
+        # nouveau ou un compte identique au modèle ; conserver tout profil déjà choisi.
+        deja_parametres = self.table(tva_saisie.SECTION) if profils else {}
+        nouveaux_profils = []
         for account, label in sorted(seed.items()):
             if account not in existing:
                 self.ajouter_compte(account,label,version)
+            if (account in profils and account not in deja_parametres
+                    and (account not in existing or existing[account][1] == label)):
+                nouveaux_profils.append(profils[account])
+        self.insert(tva_saisie.SECTION, nouveaux_profils)
         self.set_meta("plan_version",version)
         return len(set(seed) - existing.keys())
 
@@ -256,6 +266,7 @@ class Livre:
         current = texte(payload,"actuel",required=False)
         account = current or numero_compte(texte(payload,"compte"))
         label = texte(payload,"libelle")
+        tva = tva_saisie.preparer_profil(self,account,payload)
         meta = self.table("dossier")
         version = meta.get("plan_version",["",""])[1]
         flags = tuple(1 if payload.get(key) is True else 0
@@ -274,6 +285,12 @@ class Livre:
             raise ValueError("Ce numéro de compte existe déjà.")
         else:
             self.insert("comptes",[row])
+        if tva is not None:
+            previous=next((i for i,r in self.indexed(tva_saisie.SECTION) if r[0]==account),None)
+            if previous is None:
+                self.insert(tva_saisie.SECTION,[tva])
+            else:
+                self.lines[previous]=tsv([tva])
         return account
 
     def auxiliaires(self):
@@ -433,5 +450,10 @@ class Livre:
                                    for pin in draft.get("gedon_pieces",[])])
         imputation_gedon.inscrire(self,draft,doc_id,reference,day,service.dossier)
         details = f"Pièce {reference}" + (f" · Extourne de {draft['original']} · {draft['motif']}" if reverse else "")
+        if draft.get("tva_saisie"):
+            for row in draft["tva_saisie"]["ventilation"]:
+                self.insert("tva_saisie_controles",[(doc_id,row["ligne"],row["compte"],row["mode"],
+                  row["taux"],row["compte_tva"],row["base"],row["montant"],row["origine"])])
+            details += " · TVA proposée puis rapprochée par le saisissant."
         self.audit("validation",number,details,auteur,stamp)
         return number

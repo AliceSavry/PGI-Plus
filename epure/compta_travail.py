@@ -14,6 +14,7 @@ import gedon_coffre
 import gedon_mail
 import gedon_reception
 import imputation_gedon
+import tva_saisie
 from import_csv_compta import cle as cle_csv, ref_dans_exercice
 from acquisitions_compta import Acquisitions
 from comptabilite import propositions
@@ -405,6 +406,53 @@ class ComptaTravail:
                     return {"validee":[library["id"],existing["id"]],"numero":existing["numero"]}
         return {}
 
+    def _lignes_saisie(self,payload,journal,label,contrepartie_vide=False):
+        rows = payload.get("lignes")
+        maximum=1000 if journal=="AN" else 100
+        if not isinstance(rows,list) or not 2 <= len(rows) <= maximum or any(not isinstance(line,dict) for line in rows):
+            raise ValueError(f"Saisissez entre 2 et {maximum} lignes.")
+        lines = []
+        parties=self.tiers_disponibles()
+        for line in rows:
+            account = texte(line,"compte")
+            if not re.fullmatch(r"[1-9][0-9A-Z]{1,14}",account):
+                raise ValueError("Saisissez un numéro de compte commençant par un chiffre.")
+            if journal=="AN" and account[0] not in "12345":
+                raise ValueError("Les à-nouveaux reprennent uniquement des comptes de bilan (classes 1 à 5).")
+            debit, credit = (centimes(line.get(k) or 0) for k in ("debit","credit"))
+            if not (debit>0 and credit==0 or credit>0 and debit==0 or contrepartie_vide and
+                    debit==credit==0 and account.startswith("401" if journal=="AC" else "411")):
+                raise ValueError("Sur chaque ligne, renseignez un montant positif au débit ou au crédit.")
+            third_id = texte(line,"tiers",required=False)
+            if third_id and third_id not in parties:
+                raise ValueError("Sélectionnez un tiers du dossier.")
+            movement={"compte":account,"libelle":texte(line,"libelle",required=False) or label,
+                      "debit":debit,"credit":credit,"tiers":third_id}
+            if "immobilisation_ligne" in line:
+                movement["immobilisation_ligne"]=uuid(line["immobilisation_ligne"])
+            # Préférence d’édition du brouillard, ignorée par la validation comptable.
+            if type(line.get("libelle_auto")) is bool:
+                movement["libelle_auto"]=bool(lines) and line["libelle_auto"]
+            lines.append(movement)
+        return lines
+
+    def proposer_tva_saisie(self,payload):
+        journal=texte(payload,"journal")
+        label=texte(payload,"libelle")
+        day=dt.date.fromisoformat(texte(payload,"date")).isoformat()
+        ident=uuid(payload.get("id"))
+        current=self.drafts.get(ident,{})
+        if any(current.get(k) or payload.get(k) for k in ("source","extourne","import_csv","banque_ligne",
+                                                           "gedon_import","reception_gedon")):
+            raise ValueError("Aucune TVA supplémentaire n’est calculée sur une écriture importée, bancaire ou issue d’une contrepassation.")
+        revision,state=self.store.lire(self.key,"compta")
+        book=ouvrir_livre(dict((state or {}).get("dossiers",[])),"epure-"+self.key)
+        book.exercice_ouvert(day,journal)
+        rows=self._lignes_saisie(payload,journal,label,contrepartie_vide=True)
+        proposal=tva_saisie.proposer(book,journal,rows,payload.get("tva_derogations",{}))
+        content=json.dumps([proposal["empreinte"],day,texte(payload,"reference",required=False)])
+        return {**proposal,"revision_livre":revision,"empreinte":hashlib.sha256(content.encode()).hexdigest()}
+
     def change(self, name, payload):
         if type(payload.get("revision")) is not int:
             raise ValueError("Révision de brouillard invalide.")
@@ -437,36 +485,28 @@ class ComptaTravail:
                 if pending and pending["id"]!=key:
                     raise ValueError("Une balance d’ouverture est déjà au brouillard. Ouvrez-la dans Clôture et à-nouveaux.")
                 revision_livre=opening["revision_livre"]
-            rows = payload.get("lignes")
-            maximum=1000 if journal=="AN" else 100
-            if not isinstance(rows,list) or not 2 <= len(rows) <= maximum or any(not isinstance(line,dict) for line in rows):
-                raise ValueError(f"Saisissez entre 2 et {maximum} lignes.")
-            lines = []
-            parties=self.tiers_disponibles()
-            for line in rows:
-                account = texte(line,"compte")
-                if not re.fullmatch(r"[1-9][0-9A-Z]{1,14}",account):
-                    raise ValueError("Saisissez un numéro de compte commençant par un chiffre.")
-                if journal=="AN" and account[0] not in "12345":
-                    raise ValueError("Les à-nouveaux reprennent uniquement des comptes de bilan (classes 1 à 5).")
-                debit, credit = (centimes(line.get(k) or 0) for k in ("debit","credit"))
-                if not (debit>0 and credit==0 or credit>0 and debit==0):
-                    raise ValueError("Sur chaque ligne, renseignez un montant positif au débit ou au crédit.")
-                third_id = texte(line,"tiers",required=False)
-                if third_id and third_id not in parties:
-                    raise ValueError("Sélectionnez un tiers du dossier.")
-                movement={"compte":account,"libelle":texte(line,"libelle",required=False) or label,
-                          "debit":debit,"credit":credit,"tiers":third_id}
-                if "immobilisation_ligne" in line:
-                    movement["immobilisation_ligne"]=uuid(line["immobilisation_ligne"])
-                # Préférence d’édition du brouillard, ignorée par la validation comptable.
-                if type(line.get("libelle_auto")) is bool:
-                    movement["libelle_auto"]=bool(lines) and line["libelle_auto"]
-                lines.append(movement)
+            details_tva=payload.get("tva_confirmee")
+            if details_tva:
+                if not isinstance(details_tva,dict) or details_tva.get("confirme") is not True:
+                    raise ValueError("Vérifiez la ventilation et confirmez la comparaison avec la pièce.")
+                calc=self.proposer_tva_saisie(payload)
+                if calc["empreinte"]!=details_tva.get("empreinte") or calc["revision_livre"]!=details_tva.get("revision_livre"):
+                    raise ValueError("Les lignes ou le plan ont changé. Recalculez la TVA et contrôlez à nouveau.")
+                revision_livre=calc["revision_livre"]
+                lines=calc["lignes"]
+                trace_tva={"ventilation":calc["ventilation"],"lignes_base":self._lignes_saisie(payload,journal,label,True),
+                           "derogations":payload.get("tva_derogations",{})}
+            else:
+                if current.get("tva_saisie"):
+                    raise ValueError("Cette écriture comporte une TVA calculée. Recalculez la ventilation après vos modifications.")
+                lines=self._lignes_saisie(payload,journal,label)
+                trace_tva=None
             if sum(l["debit"]-l["credit"] for l in lines):
                 raise ValueError("Le total du débit doit être égal au total du crédit.")
             self.drafts[key] = {**current,"id":key,"journal":journal,"date":day,"libelle":label,
                                 "reference":reference,"lignes":lines}
+            if trace_tva:
+                self.drafts[key]["tva_saisie"]=trace_tva
             gedon=payload.get("gedon_import")
             if gedon:
                 piece=gedon_coffre.chercher(self.store,self.key,gedon)
@@ -659,7 +699,9 @@ class ComptaTravail:
             return {"revision":revision,"dossier":"","comptes":[],"auxiliaires":[],
                     "modeles":[[k,v[0]] for k,v in MODELES.items()]}
         book=ouvrir_livre(files,book_id)
-        comptes=[{"compte":row[0],"libelle":row[1],"collectif":row[3]=="1","actif":row[6]=="1"}
+        profils=book.table(tva_saisie.SECTION)
+        comptes=[{"compte":row[0],"libelle":row[1],"collectif":row[3]=="1","actif":row[6]=="1",
+                  "profil_tva":tva_saisie.profil(book,row[0],profils)}
                  for row in book.rows("comptes") if len(row)>=7]
         return {"revision":revision,"dossier":book_id,"comptes":sorted(comptes,key=lambda c:c["compte"]),
                 "auxiliaires":book.auxiliaires(),"modeles":[]}

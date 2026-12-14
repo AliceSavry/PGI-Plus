@@ -16,7 +16,7 @@ class Corrections(fixture.HeritageAndDates):
         def compta(route, payload=None):
             return self.ask("/api/compta/travail/" + route, payload)
         book=compta("initialiser-plan",{"modele":"simplifie","revision":0})["dossier"]
-        compta("enregistrer-compte",{"dossier":book,"revision":1,"compte":"706123","libelle":"Formation fictive B","actif":True})
+        compta("enregistrer-compte",{"dossier":book,"revision":1,"compte":"706123","libelle":"Formation fictive B","tva_mode":"sans-tva","actif":True})
         self.ask("/api/gestion/tiers",{"id":"C1","name":"Client fictif","kind":"customer","epure_inherited":[]})
         for item, caption in (("TEST1","Article de la pièce"),("TEST2","Article sans rapport")):
             self.ask("/api/gestion/article",{"id":item,"caption":caption,"type":1,"account_service":"706000",

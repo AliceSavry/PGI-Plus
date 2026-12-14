@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import re
 
 import model
+import tva_saisie
 from livre_comptable import ouvrir_livre
 from metier import centimes, FACTURES
 
@@ -85,6 +86,8 @@ def _territoire(partner):
 
 def _event(dossier, doc, nature, entry, opt_debits, advanced):
    if not doc or not doc.get("validation_state"):
+       if len(entry)>11 and entry[11]=="saisie":
+           return "TVA comptabilisée en saisie manuelle : contrôler le justificatif, la période et le droit à déduction. Hors du total automatique."
        return "Pièce source validée introuvable ; vérifier la nature, la période et le justificatif."
    if doc.get("flow") != ("sale" if nature == "collectee" else "purchase"):
        return "Sens de la pièce source incompatible avec le compte de TVA."
@@ -253,6 +256,7 @@ class TvaDeclaration:
            alerts.append("Aucun journal comptable tenu dans ce dossier. Aucun montant ne peut être préparé.")
        validated, covered = 0, False
        known_source_ids=set()
+       comptes_sans_profil=[]
        format_tva=params.get("format")
        modele=FORMULAIRES.get(format_tva)
        if modele and (e[:4] != "2026" if format_tva=="ca3" else e[:4] != "2025"):
@@ -269,6 +273,12 @@ class TvaDeclaration:
                alerts.append("La période demandée n’est pas entièrement couverte par les exercices du journal.")
            posted = [r for r in book.rows("ecritures") if len(r)>=11 and r[10]=="validee" and _date(r[6])]
            validated = sum(s<=r[6]<=e for r in posted)
+           periode_ids={r[0] for r in posted if s<=r[6]<=e}
+           actifs={r[0]:r[1] for r in book.rows("comptes") if len(r)>=7 and r[6]=="1" and r[0].startswith(("6","7"))}
+           profils={r[0]:r for r in book.rows(tva_saisie.SECTION) if len(r)==4}
+           actifs_periode={r[3] for r in book.rows("lignes") if len(r)>=4 and r[1] in periode_ids}
+           comptes_sans_profil=[{"compte":k,"libelle":v,"mouvement":k in actifs_periode} for k,v in sorted(actifs.items())
+                               if not tva_saisie.profil(book,k,profils)]
            known_source_ids = {row[13] for row in posted if len(row)>13 and row[13]}
            source_freq = Counter(r[13] for r in posted if len(r)>13 and r[13])
            posted_by_source = {r[13]:r for r in posted if len(r)>13 and r[13]}
@@ -391,7 +401,7 @@ class TvaDeclaration:
            "mouvements_4456":[{"compte":k,**v,"variation_centimes":v["debit_centimes"]-v["credit_centimes"]}
                               for k,v in sorted(mouvements.items())],
            "achats_service_a_verifier":verification, "ventes_a_rapprocher":ventes_a_rapprocher,
-           "encaissements_a_ventiler":allocations_vente,
+           "encaissements_a_ventiler":allocations_vente,"comptes_sans_profil":comptes_sans_profil,
            "base_ventes_classees_centimes":sum(x["base_collectee_centimes"] for x in par_taux),
            "tva_immobilisations_classee_centimes":immos,
            "tva_autres_biens_services_classee_centimes":deductible-immos,

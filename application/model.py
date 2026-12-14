@@ -1294,6 +1294,27 @@ def line_purchase_account(line, item=None) -> str:
     return item_purchase_account(item)
 
 
+def comptes_tva_ligne(item,flow,rate):
+    """Instantané du taux et des comptes de la ligne, jamais des autres taux."""
+    profiles=(item or {}).get("vat_accounts_by_rate") or {}
+    code=str(round(parse_number(rate)*100))
+    if not isinstance(profiles,dict) or not any(isinstance(v,dict) and v.get(flow) for v in profiles.values()) or code=="0":
+        return {}
+    mapping=profiles.get(code) or {}
+    choice=mapping.get(flow) if isinstance(mapping,dict) else None
+    return {"taux":code,"sens":flow,**(choice if isinstance(choice,dict) else {})}
+
+
+def imputation_base_ligne(line,flow,item):
+    fallback=item_sale_account(item) if flow=="sale" else line_purchase_account(line,item)
+    if flow=="purchase" and line_purchase_nature(line):
+        return fallback
+    tax=line.get("vat_profile_snapshot")
+    if not tax:
+        return fallback
+    return tax.get("base","") if tax.get("sens")==flow and tax.get("taux")==str(round(parse_number(line.get("vat_rate"))*100)) else ""
+
+
 def stock_account_keys(destination) -> tuple:
     return STOCK_ACCOUNT_KEYS.get(destination or "", ("", ""))
 
@@ -5768,9 +5789,7 @@ class Dossier:
                         "axis_code": (self.analytical_axis_for(section) or {}).get("code", ""),
                         "axis_label": (self.analytical_axis_for(section) or {}).get("label", ""),
                         "caption": line.get("caption", ""),
-                        "account": (item_sale_account(self.item(line.get("item_id")))
-                                    if doc.get("flow") == "sale"
-                                    else line_purchase_account(line, self.item(line.get("item_id")))),
+                        "account": imputation_base_ligne(line,doc.get("flow"),self.item(line.get("item_id"))),
                         "ht": amount, "vat": vat, "ttc": round_amount(amount + vat),
                         "sign": sign,
                     })
@@ -11903,7 +11922,7 @@ class Dossier:
         old_vat = parse_number(previous.get("vat_rate"))
         new_vat = parse_number(item.get("vat_rate"), parse_number(line.get("vat_rate")))
         current_vat = parse_number(line.get("vat_rate"))
-        if (force_prices or abs(current_vat - old_vat) < 0.000001
+        if not line.get("vat_profile_snapshot") and (force_prices or abs(current_vat - old_vat) < 0.000001
                 or abs(current_vat - new_vat) < 0.000001):
             line["vat_rate"] = new_vat
         old_price = self._item_flow_price(previous, doc.get("flow"))
@@ -12251,12 +12270,15 @@ class Dossier:
             discount = link.get("discount", 0) if link else 0
         pu = parse_number(pu)
         labor_unit = item_labor_amount(it) if item_is_assembly(it) else 0.0
+        rate=parse_number(vat if vat is not None else (it.get("vat_rate", 20) if it else 20))
+        profil=comptes_tva_ligne(it,flow,rate)
         return {
             "id": uid("L"), "item_id": item_id or "", "caption": caption if caption is not None else (it.get("caption", "") if it else ""),
             "description": "", "qty": qty, "unit": it.get("unit", "U") if it else "U",
             "pu_ht": pu, "discount": parse_number(discount),
             "customer_reference": (link.get("reference", "") if link else ""),
-            "vat_rate": parse_number(vat if vat is not None else (it.get("vat_rate", 20) if it else 20)),
+            "vat_rate": rate,
+            **({"vat_profile_snapshot":profil} if profil else {}),
             "exclude_footer": bool(it.get("exclude_discount", False)) if it else False,
             "exclude_finance": bool(it.get("exclude_financial", False)) if it else False,
             "cost": item_unit_cost(it) if it else 0.0,
@@ -12316,7 +12338,13 @@ class Dossier:
                             self.item(values.get("item_id")), doc.get("flow"))):
                     return
                 old_section = str(line.get("analytical_section_id") or "")
-                line.update(values)
+                old_article, old_rate = line.get("item_id"), line.get("vat_rate")
+                line.update({k:v for k,v in values.items() if k!="reprendre_imputation_tva"})
+                if values.get("reprendre_imputation_tva") or old_article!=line.get("item_id") or old_rate!=line.get("vat_rate"):
+                    nouveau=self.item(line.get("item_id")) if line.get("item_id") else None
+                    profil=comptes_tva_ligne(nouveau,doc.get("flow","sale"),line.get("vat_rate"))
+                    if profil: line["vat_profile_snapshot"]=profil
+                    else: line.pop("vat_profile_snapshot",None)
                 new_section = str(line.get("analytical_section_id") or "")
                 if "analytical_section_id" in values and new_section != old_section:
                     # Changer la section de la ligne remplace sa ventilation :

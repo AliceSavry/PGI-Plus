@@ -1,3 +1,4 @@
+import {profilTvaFields,tvaProfileData,tvaCaption,wireProfilTva,syncProfilTva} from "./tva-saisie-ui.js";
 
 import {GEDON} from "./gedon-coffre-ui.js";
 import {acquisitionsBrouillard} from "./assets/acquisitions-compta.js";
@@ -7,7 +8,7 @@ import {suivisCompta} from "./suivis-compta.js";
 import {declarationsUI} from "./declarations-ui.js";
 
 export function extensionsCompta(ui) {
-  const {esc,euro,date,title,action,link,table,metrics,form,call,refresh,newId,show,notify,enabled}=ui;
+  const {esc,euro,date,title,action,link,table,metrics,form,call,refresh,newId,show,notify,enabled,parcoursFormulaire}=ui;
   const gedon=GEDON(ui);
   const auxiliary=["grand-livre-auxiliaire","balance-auxiliaire"];
   const readings=["plan-comptable","grand-livre","balance-comptable",...auxiliary];
@@ -239,8 +240,8 @@ export function extensionsCompta(ui) {
           <option value="__sans_auxiliaire__">Sans auxiliaire</option></datalist>`:"")}
       ${view==="plan-comptable"?"":action("Appliquer","cp-filtrer")}</div>`:"";
     let rows;
-    if(view==="plan-comptable") rows=table(["Compte","Intitulé","Classe","Collectif","Lettrable","Analytique","État"],r.rows.map(c=>`<tr>
-      <td>${action(esc(c.compte),"cp-compte",c.compte)}</td>${cell(c.libelle)}${cell(c.classe)}${cell(c.collectif?"Oui":"—")}
+    if(view==="plan-comptable") rows=table(["Compte","Intitulé","Classe","TVA par défaut","Collectif","Lettrable","Analytique","État"],r.rows.map(c=>`<tr>
+      <td>${action(esc(c.compte),"cp-compte",c.compte)}</td>${cell(c.libelle)}${cell(c.classe)}${cell(/^[67]/.test(c.compte)?tvaCaption(c.profil_tva):"—")}${cell(c.collectif?"Oui":"—")}
       ${cell(c.lettrable?"Oui":"—")}${cell(c.analytique?"Oui":"—")}${cell(c.actif?"Actif":"Inactif")}</tr>`),
       "Aucun compte disponible dans le dossier comptable.");
     else if(view==="grand-livre") rows=table(["Compte","Auxiliaire enregistré","Date","Journal","N° / Référence","Libellé","Débit","Crédit","Solde"],r.rows.map(l=>`<tr>
@@ -281,6 +282,13 @@ export function extensionsCompta(ui) {
   function draftForm(data,key,proposal=null) {
     const d=data.drafts, old=d.ecritures.find(e=>e.id===key)||proposal||{};
     const ouverture=old.journal==="AN"&&!old.extourne;
+    const tvaPossible=!ouverture&&!proposal&&!old.import_csv&&!old.source&&!old.banque_ligne&&!old.gedon_import&&!old.reception_gedon;
+    const saisieTva=old.tva_saisie;
+    let propositionTva=null;
+    const oldProfil=i=>{
+      const p=saisieTva?.derogations?.[i];
+      return p&&{mode:p.tva_mode,taux:Math.round(Number(String(p.tva_taux).replace(",","."))*100),compte:p.tva_compte};
+    };
     const iso=new Date().toLocaleDateString("sv-SE");
     const day=iso>=d.debut&&iso<=d.fin?iso:d.debut;
     const searchKey=value=>String(value??"").normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
@@ -307,7 +315,12 @@ export function extensionsCompta(ui) {
           }
         }
       }
-      for(const entry of lines.children)accountLabel(entry);
+      for(const entry of lines.children) {
+        accountLabel(entry);
+        const creation=entry.querySelector(".cp-compte-creation:not([hidden])");
+        if(creation)syncProfilTva(creation,creation.dataset.code,refs.comptes||[]);
+      }
+      rafraichirTva();
     };
     const acquisitions=acquisitionsBrouillard({esc,euro,newId,old});
     const openingLabel=(old.lignes?.[0]?.libelle||"").trim();
@@ -326,12 +339,15 @@ export function extensionsCompta(ui) {
       ${input("libelle","Libellé de la ligne",l.libelle,"text",'maxlength="180"')}${opts("tiers","Tiers auxiliaire",d.tiers,l.tiers,"Aucun")}
       ${input("debit","Débit (€)",l.debit?l.debit/100:"","number",'min="0" step="0.01"')}
       ${input("credit","Crédit (€)",l.credit?l.credit/100:"","number",'min="0" step="0.01"')}<button type="button" class="cp-remove-line">Retirer</button>
+      ${tvaPossible?`<details class="cp-compte-panel" data-tva-derogation hidden><summary>Dérogation TVA pour cette pièce seulement</summary>
+      ${profilTvaFields(oldProfil(position))}</details>`:""}
       <div class="cp-compte-panel" data-immob-panel hidden><div class="row-actions">
         <button type="button" data-immob-config>Renseigner l’immobilisation…</button>
         <small data-immob-statut role="status"></small></div></div>
       <section id="${id}-creation" class="cp-compte-panel cp-compte-creation" aria-label="Créer un compte dans le plan" hidden>
         <p class="caption cp-compte-code"></p>
         <label class="gestion-field">Intitulé du nouveau compte<input type="text" class="cp-compte-libelle" maxlength="180" autocomplete="off"></label>
+        ${profilTvaFields()}
         <div class="row-actions"><button type="button" class="cp-compte-confirmer">Créer le compte</button>
         <button type="button" class="cp-compte-annuler">Annuler</button></div>
         <p role="status" class="cp-compte-statut"></p>
@@ -355,13 +371,15 @@ export function extensionsCompta(ui) {
       ${input("date","Date",(proposal ? old.date||"" : old.date||day),"date",`required min="${esc(d.debut)}" max="${esc(d.fin)}" ${ouverture||old.import_csv?"readonly":""}`)}
       ${input("libelle_ecriture","Libellé",old.libelle,"text","required")}${input("reference","Référence",old.reference,"text",old.import_csv?"readonly":"")}</div>
       <p class="caption">Le libellé de la première ligne se répète sur les autres lignes, sauf si vous le personnalisez.</p>
-      <div id="compta-saisie">${(old.lignes||[{},{}]).map(row).join("")}</div>${gedon.memoryFields(memory)}<div class="row-actions">
-      <button type="button" id="compta-add-line">Ajouter une ligne</button><output id="compta-totaux" aria-live="polite"></output></div></div>${viewer}</div>`,async fields=>{
+      <div id="compta-saisie">${(saisieTva?.lignes_base||old.lignes||[{},{}]).map(row).join("")}</div>${gedon.memoryFields(memory)}<div class="row-actions">
+      <button type="button" id="compta-add-line">Ajouter une ligne</button><output id="compta-totaux" aria-live="polite"></output></div>
+      ${tvaPossible?`<section class="card gestion-card" id="cp-tva-zone" hidden><h3>TVA de cette pièce</h3>
+      <p class="caption">Facture française ordinaire. Saisis les lignes HT (coût TTC si la TVA n’est pas déductible), puis le compte 401 ou 411 ; laisse son montant vide pour calculer le TTC. Les cas particuliers se saisissent à part.</p>
+      ${saisieTva?'<p class="caption">La ventilation précédente est conservée au brouillard tant que cette modification n’est pas enregistrée. Recalcule-la avant d’enregistrer.</p>':""}
+      <button type="button" id="cp-tva-calculer">Proposer la TVA et le TTC</button>
+      <div id="cp-tva-apercu" aria-live="polite"></div></section>`:""}</div>${viewer}</div>`,async fields=>{
         syncLabels();
-        const lignes=[...lines.children].map((el,index)=>({
-          ...Object.fromEntries([...el.querySelectorAll("input[name],select[name]")].map(f=>[f.name,f.value])),
-          libelle_auto:index>0&&el.dataset.libelleAuto==="true",immobilisation_ligne:el.dataset.immobLine
-        }));
+        const lignes=lireLignes();
         if (d.livre) {
           await pendingAccountWrite;
           const state=await call(planAPI);updatePlan(state);
@@ -378,7 +396,10 @@ export function extensionsCompta(ui) {
         }
         const context=ouverture?[]:await acquisitions.collect(lignes,fields);
         const result=await call(route("enregistrer"),{id:uid,revision:d.revision,journal:fields.journal,date:fields.date,acquisitions:context,
-          libelle:fields.libelle_ecriture,reference:fields.reference,lignes,...(proposal?.gedon_import?{gedon_import:proposal.gedon_import}:{}),
+          libelle:fields.libelle_ecriture,reference:fields.reference,lignes,
+          ...(propositionTva?{tva_derogations:lireDerogations(),tva_confirmee:{empreinte:propositionTva.empreinte,
+            revision_livre:propositionTva.revision_livre,confirme:fields.tva_verifie==="on"}}:{}),
+          ...(proposal?.gedon_import?{gedon_import:proposal.gedon_import}:{}),
           ...(proposal?.justificatif?{gedon_justificatif:proposal.justificatif}:{}),
           ...(proposal?.reception?{reception_gedon:proposal.reception}:{}),
           ...(memory?{gedon_nature:fields.gedon_nature,gedon_memoriser:fields.gedon_memoriser==="on"}:{})});
@@ -389,6 +410,57 @@ export function extensionsCompta(ui) {
         } else await refresh(result.message);
       },"Enregistrer au brouillard");
     const lines=document.querySelector("#compta-saisie"), out=document.querySelector("#compta-totaux");
+    const saisie=document.querySelector("#action-form");
+    const zoneTVA=document.querySelector("#cp-tva-zone"), apercuTVA=document.querySelector("#cp-tva-apercu");
+    const journalTva=()=>saisie.querySelector('[name="journal"]')?.value;
+    const lireLignes=()=>[...lines.children].map((el,index)=>({
+      ...Object.fromEntries(["compte","libelle","tiers","debit","credit"].map(n=>[n,el.querySelector(`[name="${n}"]`).value])),
+      libelle_auto:index>0&&el.dataset.libelleAuto==="true",immobilisation_ligne:el.dataset.immobLine
+    }));
+    const lireDerogations=()=>Object.fromEntries([...lines.children].flatMap((el,i)=>{
+      const box=el.querySelector("[data-tva-derogation]:not([hidden])");
+      if(!box)return [];
+      const f=Object.fromEntries([...box.querySelectorAll("[name]")].map(x=>[x.name,x.value]));
+      return f.tva_mode?[[String(i),tvaProfileData(f)]]:[];
+    }));
+    const rafraichirTva=()=>{
+      if(!zoneTVA)return;
+      const journal=journalTva(), prefix=journal==="AC"?"6":"7";
+      zoneTVA.hidden=!["AC","VE"].includes(journal);
+      for(const row of lines.children) {
+        const box=row.querySelector("[data-tva-derogation]");
+        if(!box)continue;
+        const code=row.querySelector('[name="compte"]').value.trim();
+        box.hidden=zoneTVA.hidden||!code.startsWith(prefix);
+        syncProfilTva(box,box.hidden?"":code,plan?.comptes||[]);
+      }
+    };
+    if(zoneTVA) {
+      const invalider=e=>{
+        if(e.target.name==="tva_verifie")return;
+        if(propositionTva)apercuTVA.textContent="Lignes modifiées. Recalcule la TVA avant d’enregistrer.";
+        propositionTva=null;rafraichirTva();
+      };
+      saisie.addEventListener("input",invalider);
+      // Le formulaire est réutilisé : les gestionnaires sont propres à ce dialogue.
+      document.querySelector("#formulaire").addEventListener("close",()=>saisie.removeEventListener("input",invalider),{once:true});
+      const btn=zoneTVA.querySelector("button");
+      btn.onclick=async()=>{
+        propositionTva=null;apercuTVA.textContent="Calcul…";btn.disabled=true;
+        try {
+          syncLabels();
+          const fields=Object.fromEntries(new FormData(saisie));
+          propositionTva=await call(route("proposer-tva-saisie"),{id:uid,journal:fields.journal,date:fields.date,
+            libelle:fields.libelle_ecriture,reference:fields.reference,lignes:lireLignes(),tva_derogations:lireDerogations()});
+          apercuTVA.innerHTML=table(["Compte HT","Traitement","Taux","Compte TVA","Montant TVA","Origine"],propositionTva.ventilation.map(v=>
+            "<tr>"+cell(v.compte)+cell(tvaCaption({mode:v.mode,taux:v.taux}))+cell(v.taux?(v.taux/100).toLocaleString("fr-FR")+" %":"—")+
+            cell(v.compte_tva||"—")+money(v.montant)+cell(v.origine)+"</tr>"),"Aucune ligne")+
+            `<p><strong>Total TTC de la pièce : ${euro(propositionTva.ttc)}</strong></p><label class="check">
+              <input type="checkbox" name="tva_verifie" required>Je confirme le régime et le total de la pièce. Pour un achat, je vérifie le justificatif et le droit à déduction.</label>`;
+        } catch(e) {apercuTVA.textContent=e.message;} finally {btn.disabled=false;}
+      };
+      rafraichirTva();
+    }
     let pendingAccountWrite=Promise.resolve();
     gedon.wireMemory(memory,lines,proposal);
     if(!ouverture) acquisitions.observer(lines,()=>Object.fromEntries(new FormData(document.querySelector("#action-form"))));
@@ -432,10 +504,14 @@ export function extensionsCompta(ui) {
       closePickers();
       for(const other of lines.children)if(other!==entry)hideCreation(other);
       const panel=entry.querySelector(".cp-compte-creation");
-      if(panel.dataset.code!==code)panel.querySelector(".cp-compte-libelle").value="";
+      if(panel.dataset.code!==code) {
+        panel.querySelector(".cp-compte-libelle").value="";
+        for(const x of panel.querySelectorAll("[data-tva-profil] [name]"))x.value="";
+      }
       panel.dataset.code=code;
       panel.querySelector(".cp-compte-code").textContent="Nouveau compte "+code+" dans le plan du dossier";
       panel.querySelector(".cp-compte-statut").textContent="";
+      syncProfilTva(panel,code,plan?.comptes||[]);
       panel.hidden=false;
       entry.querySelector(".cp-compte-nouveau").setAttribute("aria-expanded","true");
       panel.querySelector(".cp-compte-libelle").focus();
@@ -456,7 +532,8 @@ export function extensionsCompta(ui) {
           const existing=allCodes.get(code);
           if(existing&&!existing.actif)throw Error("Ce compte existe déjà, mais il est inactif dans le plan.");
           if(!existing) {
-            await call(route("enregistrer-compte"),{compte:code,libelle:label,dossier:latest.dossier,
+            const vat=Object.fromEntries([...panel.querySelectorAll("[data-tva-profil] [name]")].map(x=>[x.name,x.value]));
+            await call(route("enregistrer-compte"),{...tvaProfileData(vat),compte:code,libelle:label,dossier:latest.dossier,
               revision:latest.revision,actif:true,
               collectif:/^(401|411)/.test(code),lettrable:/^(401|411)/.test(code),analytique:false});
             updatePlan(await call(planAPI));
@@ -490,6 +567,8 @@ export function extensionsCompta(ui) {
     };
     lines.oninput=e=>{
       const entry=e.target.closest(".compta-line");
+      const creation=e.target.closest(".cp-compte-creation");
+      if(creation)syncProfilTva(creation,creation.dataset.code,plan?.comptes||[]);
       if(e.target.matches(".cp-compte-recherche")) return showResults(e.target.closest(".cp-compte-panel"));
       if(e.target.matches('[name="compte"]')) accountLabel(entry);
       if(e.target.matches('[name="libelle"]')) {
@@ -677,7 +756,55 @@ export function extensionsCompta(ui) {
         await refresh(result.message);
       },"Reprendre les comptes de Gestion");
   }
-  async function act(name,key,data,view) {
+  function comptesVisibles(origin, name, key, disponibles) {
+    if(!key) return [];
+    const liste=origin?.closest("table");
+    if(!liste) return [key];
+    return [...liste.querySelectorAll("tbody tr:not([hidden]) button[data-action]")]
+      .filter(el=>el.dataset.action===name&&disponibles.has(el.dataset.key))
+      .map(el=>el.dataset.key);
+  }
+
+  function ficheCompte(state,key,ids,direction="") {
+    const account=state.rows.find(c=>c.compte===key);
+    if(key&&!account) throw Error("Ce compte n’est plus disponible.");
+    const dialog=form(account?"Modifier le compte":"Ajouter un compte",`<div data-form-compte><div class="gestion-fields">
+      ${input("compte","Numéro de compte",account?.compte,"text",account?"readonly":'required maxlength="15" pattern="[1-9][0-9][0-9A-Za-z]{0,13}"')}
+      ${input("libelle","Intitulé",account?.libelle,"text",'required maxlength="180"')}</div>
+      ${check("collectif","Compte collectif",account?.collectif)}${check("lettrable","Lettrable",account?.lettrable)}
+      ${check("analytique","Analytique",account?.analytique)}${check("actif","Compte actif",account?.actif??true)}${profilTvaFields(account?.profil_tva)}</div>`,async fields=>{
+        const result=await call(route("enregistrer-compte"),{...fields,...tvaProfileData(fields),actuel:key,dossier:state.selection.dossier,revision:state.revision,
+          ...Object.fromEntries(["collectif","lettrable","analytique","actif"].map(flag=>[flag,fields[flag]==="on"]))});
+        await refresh(result.message);
+      });
+    const root=document.querySelector("[data-form-compte]");
+    const accountInput=root.querySelector('[name="compte"]');
+    wireProfilTva(root,()=>accountInput.value,state.rows);
+    if(account) parcoursFormulaire(ids,key,"Compte",(id,sens)=>ficheCompte(state,id,ids,sens),direction);
+    return dialog;
+  }
+  function ficheAuxiliaire(state,key,ids,direction="") {
+    const account=state.auxiliaires.find(c=>c.id===key);
+    if(key&&!account) throw Error("Cet auxiliaire n’est plus disponible.");
+    const parents=state.rows.filter(c=>c.compte.startsWith("4")&&c.collectif&&c.actif)
+      .map(c=>[c.compte,c.compte+" · "+c.libelle]);
+    if(account?.general&&!parents.some(([code])=>code===account.general)) parents.push([account.general,account.general]);
+    const dialog=form(account?"Modifier l’auxiliaire":"Ajouter un compte auxiliaire",`<div class="gestion-fields">
+      ${input("compte","Numéro de compte",account?.compte,"text",account?"readonly":'required maxlength="32"')}
+      ${input("libelle","Libellé du compte",account?.libelle,"text",'required maxlength="180"')}
+      ${opts("type","Type de tiers",[["client","Client"],["fournisseur","Fournisseur"]],account?.type||"client")}
+      ${opts("general","Compte général de rattachement",parents,account?.general,"Choisir un compte collectif")}</div>
+      ${check("actif","Compte actif",account?.actif??true)}`,async fields=>{
+        const r=await call(route("enregistrer-auxiliaire"),{...fields,actuel:key,dossier:state.selection.dossier,
+          revision:state.revision,actif:fields.actif==="on"});
+        await refresh(r.message);
+      });
+    if(account) parcoursFormulaire(ids,key,"Auxiliaire",(id,sens)=>ficheAuxiliaire(state,id,ids,sens),direction);
+    return dialog;
+  }
+
+
+  async function act(name,key,data,view,origin=null) {
     if(name==="cp-an-saisir"){
       const opening=data.ouverture;
       if(!opening?.saisissable) throw Error(opening?.raison||"La balance d’ouverture n’est pas ouverte à la saisie.");
@@ -831,7 +958,7 @@ export function extensionsCompta(ui) {
     if(name==="cp-initialiser-plan"||name==="cp-modele") {
       const state=data.reading, initial=name==="cp-initialiser-plan";
       return form(initial?"Créer la comptabilité du dossier":"Choisir un modèle de plan",
-        (initial?"":`<p>Les comptes manquants du modèle seront ajoutés aux comptes déjà configurés.</p>`)+
+        (initial?"":`<p>Les comptes manquants seront ajoutés. Le modèle Standard complète aussi la TVA des comptes qui ont exactement le même numéro et le même intitulé que le modèle et n’ont pas encore de réglage. Les paramètres existants et les écritures sont conservés.</p>`)+
         opts("modele","Modèle du plan",state.modeles,"standard"),async fields=>{
           const result=await call(route(initial?"initialiser-plan":"appliquer-modele"),{
             modele:fields.modele,dossier:state.selection.dossier,revision:state.revision});
@@ -839,33 +966,12 @@ export function extensionsCompta(ui) {
           await refresh(result.message);
         },initial?"Créer le plan":"Appliquer le modèle");
     }
-    if(name==="cp-compte") {
-      const state=data.reading,account=state.rows.find(c=>c.compte===key);
-      return form(account?"Modifier le compte":"Ajouter un compte",`<div class="gestion-fields">
-        ${input("compte","Numéro de compte",account?.compte,"text",account?"readonly":'required maxlength="15" pattern="[1-9][0-9][0-9A-Za-z]{0,13}"')}
-        ${input("libelle","Intitulé",account?.libelle,"text",'required maxlength="180"')}</div>
-        ${check("collectif","Compte collectif",account?.collectif)}${check("lettrable","Lettrable",account?.lettrable)}
-        ${check("analytique","Analytique",account?.analytique)}${check("actif","Compte actif",account?.actif??true)}`,async fields=>{
-          const result=await call(route("enregistrer-compte"),{...fields,actuel:key,dossier:state.selection.dossier,revision:state.revision,
-            ...Object.fromEntries(["collectif","lettrable","analytique","actif"].map(flag=>[flag,fields[flag]==="on"]))});
-          await refresh(result.message);
-        });
-    }
-    if(name==="cp-auxiliaire") {
-      const state=data.reading, account=state.auxiliaires.find(c=>c.id===key);
-      const parents=state.rows.filter(c=>c.compte.startsWith("4")&&c.collectif&&c.actif)
-        .map(c=>[c.compte,c.compte+" · "+c.libelle]);
-      if(account?.general&&!parents.some(([code])=>code===account.general)) parents.push([account.general,account.general]);
-      return form(account?"Modifier l’auxiliaire":"Ajouter un compte auxiliaire",`<div class="gestion-fields">
-        ${input("compte","Numéro de compte",account?.compte,"text",account?"readonly":'required maxlength="32"')}
-        ${input("libelle","Libellé du compte",account?.libelle,"text",'required maxlength="180"')}
-        ${opts("type","Type de tiers",[["client","Client"],["fournisseur","Fournisseur"]],account?.type||"client")}
-        ${opts("general","Compte général de rattachement",parents,account?.general,"Choisir un compte collectif")}</div>
-        ${check("actif","Compte actif",account?.actif??true)}`,async fields=>{
-          const r=await call(route("enregistrer-auxiliaire"),{...fields,actuel:key,dossier:state.selection.dossier,
-            revision:state.revision,actif:fields.actif==="on"});
-          await refresh(r.message);
-        });
+    if(name==="cp-compte"||name==="cp-auxiliaire") {
+      const state=data.reading;
+      const isAux=name==="cp-auxiliaire";
+      const available=new Set(isAux?state.auxiliaires.map(c=>c.id):state.rows.map(c=>c.compte));
+      const ids=comptesVisibles(origin,name,key,available);
+      return (isAux?ficheAuxiliaire:ficheCompte)(state,key,ids);
     }
     if(name==="cp-valider") return validationForm([key]);
     if(name==="cp-extourne") {

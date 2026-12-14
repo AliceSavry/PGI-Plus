@@ -557,6 +557,35 @@ function abandonForm() {
   if (saving) return false;
   return !formDirty || window.confirm("Quitter cette saisie et abandonner les modifications ?");
 }
+function parcoursFormulaire(ids, key, label, open, direction="") {
+  const index=ids.indexOf(key);
+  if(index<0) return;
+  const slot=$("#actions-form-module");
+  const nav=document.createElement("nav");
+  nav.className="gestion-parcours parcours-formulaire";
+  nav.setAttribute("aria-label","Navigation entre les fiches");
+  const compteur=document.createElement("span");
+  compteur.setAttribute("aria-live","polite");
+  compteur.textContent=label+" "+(index+1)+" sur "+ids.length;
+  const control=(step,caption,which)=>{
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="button";
+    button.textContent=caption;
+    button.dataset.ficheDirection=which;
+    const target=ids[index+step];
+    button.disabled=target===undefined;
+    button.onclick=()=>{
+      if(!abandonForm()) return;
+      Promise.resolve(open(target,which)).catch(e=>notify(e.message));
+    };
+    return button;
+  };
+  nav.append(control(-1,"Précédent","prev"),compteur,control(1,"Suivant","next"));
+  slot.replaceChildren(nav);
+  if(direction) (nav.querySelector('[data-fiche-direction="'+direction+'"]:not([disabled])')||
+      nav.querySelector("button:not([disabled])"))?.focus({preventScroll:true});
+}
 $("#action-form").addEventListener("input",()=>{formDirty=true;});
 $("#formulaire").addEventListener("cancel",e=>{if (!abandonForm()) e.preventDefault();});
 $("#formulaire").addEventListener("close",()=>{formDirty=false;});
@@ -621,7 +650,7 @@ function closeIntro() {
   introFocus?.focus();
 }
 
-async function act(name,key) {
+async function act(name,key,origin=null) {
   if (name==="actualiser-accueil-compta") return actualiserAccueilCompta(true);
   if (name==="rubrique-module" && rubriques[active]?.some(r=>r.id===key)) {
     basculerRubrique(key);
@@ -634,7 +663,7 @@ async function act(name,key) {
   if (name.startsWith("px-") && active==="projet") return projetExtra.act(name,key,donnees);
   if (name.startsWith("rx-") && active==="risk") return riskExtra.act(name,key,donnees);
   if (name.startsWith("ged-")&&active==="gedon") return gedonNative.act(name,key,donnees);
-  if (name.startsWith("cp-") && active==="compta") return comptaExtra.act(name,key,donnees,view);
+  if (name.startsWith("cp-") && active==="compta") return comptaExtra.act(name,key,donnees,view,origin);
   if (name.startsWith("gp-") && active==="gestion") return commerce.act(name,key,donnees,espace,view);
   if (name.startsWith("planif-")) return agenda.act(name,key);
   if (await metiers.act(name,key,donnees,espace,view)) return;
@@ -712,7 +741,7 @@ document.addEventListener("click", ev=>{
   if (close) { if (close.dataset.close!=="formulaire" || abandonForm()) document.getElementById(close.dataset.close).close(); return; }
   const b=ev.target.closest("[data-action]");
   if (!b) return;
-  Promise.resolve(act(b.dataset.action,b.dataset.key)).catch(e=>notify(e.message));
+  Promise.resolve(act(b.dataset.action,b.dataset.key,b)).catch(e=>notify(e.message));
 });
 content.addEventListener("change", ev=>{
   const extensions={projet:()=>projetExtra.change(ev.target,donnees),risk:()=>riskExtra.change(ev.target,donnees,show),
@@ -815,5 +844,5 @@ const agenda=planification({esc,date,euro,action,link,table,title,metrics,icon,c
 const projetExtra=extensionsProjets({esc,euro,date,title,action,link,table,form,call,refresh,newId,urlFor,icon});
 const riskExtra=extensionsRisk({esc,title,action,link,table,form,call,refresh});
 const gedonNative=GEDNative({scope,esc,form,notify,refresh,call,action,icon,link,title,urlFor,date});
-const comptaExtra=extensionsCompta({esc,euro,date,title,action,link,table,metrics,form,call,refresh,newId,show,notify,enabled:id=>rubriquesActives().includes(id)});
+const comptaExtra=extensionsCompta({esc,euro,date,title,action,link,table,metrics,form,call,refresh,newId,show,notify,parcoursFormulaire,enabled:id=>rubriquesActives().includes(id)});
 start().catch(e=>{content.innerHTML=title("Dossier indisponible",e.message,link("Retour aux dossiers","/"));});

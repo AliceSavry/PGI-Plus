@@ -1,10 +1,13 @@
 
 """Projections et actions de Gestion Plus pour les écrans Épure."""
+import tva_saisie
+from livre_comptable import ouvrir_livre
 import base64
 import csv
 import io
 import json
 import math
+import re
 import tempfile
 import unicodedata
 from uuid import uuid4
@@ -420,8 +423,46 @@ class Gestion:
                 raise ValueError("Ce code article existe déjà.")
             allowed = {"id","item_id","caption","type","usage","family","unit","barcode","purchase_price","sale_price_ht",
                        "vat_rate","manage_stock","allow_negative","storehouse","location","min_stock","reorder_level",
-                       "account_sale","account_purchase","account_service","account_purchase_service","ecotax","description"}
+                       "account_sale","account_purchase","account_service","account_purchase_service","ecotax","description",
+                       "vat_accounts_by_rate"}
             values = {k:v for k,v in payload.items() if k in allowed}
+            if "vat_accounts_by_rate" in values:
+                modifications=values["vat_accounts_by_rate"]
+                old=(current or {}).get("vat_accounts_by_rate") or {}
+                profils={k:dict(v) for k,v in old.items()}
+                if not isinstance(modifications,dict) or set(modifications)-{"550","1000","2000"}:
+                    raise ValueError("Taux acceptés pour l’imputation par article : 5,50 %, 10 % et 20 %.")
+                livre=None
+                for taux,sens in modifications.items():
+                    if not isinstance(sens,dict) or set(sens)-{"sale","purchase"}:
+                        raise ValueError("Sens du compte TVA d’article invalide.")
+                    for flow,mapping in sens.items():
+                        if values.get("usage",(current or {}).get("usage","both")) not in (flow,"both"):
+                            raise ValueError("Cette imputation ne correspond pas au sens d’utilisation de l’article.")
+                        choix=profils.setdefault(taux,{})
+                        if mapping is None:
+                            choix.pop(flow,None)
+                            continue
+                        if not isinstance(mapping,dict) or set(mapping)!={"base","tva"}:
+                            raise ValueError("Sélectionnez le compte HT et le compte de TVA du taux.")
+                        if mapping==choix.get(flow):
+                            continue
+                        if not hasattr(d,"store"):
+                            raise ValueError("Initialisez le plan comptable pour choisir les comptes d’un article.")
+                        if livre is None:
+                            _,state=d.store.lire(d.key,"compta")
+                            livre=ouvrir_livre(dict((state or {}).get("dossiers",[])),"epure-"+d.key)
+                        classe="7" if flow=="sale" else "6"
+                        base,dest=mapping["base"],mapping["tva"]
+                        comptes=livre.table("comptes")
+                        if (not isinstance(base,str) or not re.fullmatch(classe+r"[0-9]{2,14}",base)
+                                or len(comptes.get(base,[]))<7 or comptes[base][6]!="1"):
+                            raise ValueError(f"Sélectionnez un compte HT actif de classe {classe}.")
+                        if not isinstance(dest,str):
+                            raise ValueError("Compte de TVA invalide.")
+                        tva_saisie.verifier_compte_tva(livre,classe,dest)
+                        choix[flow]={"base":base,"tva":dest}
+                values["vat_accounts_by_rate"]={k:v for k,v in profils.items() if v}
             values.update(familles.normalize({k:payload[k] for k in familles.ARTICLE if k in payload},familles.ARTICLE))
             for k in familles.ARTICLE:
                 if k in values and values[k]=="": values.pop(k)

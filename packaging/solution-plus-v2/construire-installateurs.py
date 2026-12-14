@@ -4,7 +4,7 @@ import argparse, hashlib, os, plistlib, shutil, subprocess, sys, tarfile, zipfil
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parent
-VERSION="2.0.5"
+VERSION="2.0.8"
 APP="Solution Plus V2"
 TREE=("application","epure","compta-plus/web","risk-plus/web","projet-plus/tablette","gedon-plus/web")
 PATHS=["solution_plus.py","SOLUTION-PLUS.md"]
@@ -121,18 +121,40 @@ def build_windows(archive,out):
             "Ni EXE natif ni installation automatique de WSL. Les donnees restent dans votre repertoire utilisateur Linux. Sauvegardez-les avant de retirer Ubuntu.\r\n")
         if z.testzip(): raise ValueError("Archive Windows invalide")
 
+def build_web(payload, src, out):
+    """Bundle the same verified local engine/assets; no first-start asset downloads."""
+    archive=out/"Solution-Plus-V2-Lecteur-web.zip"
+    prefix=Path("Solution-Plus-V2-Lecteur-web")
+    with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
+        for path in sorted(payload.rglob("*")):
+            if path.is_file():
+                if path.is_symlink(): raise ValueError(f"Ressource liée : {path}")
+                z.write(path,(prefix/path.relative_to(payload)).as_posix())
+        for name in ("ouvrir.py","README.md"):
+            path=src/"lecteur-web"/name
+            if not path.is_file() or path.is_symlink(): raise ValueError(f"Fichier absent : {path}")
+            z.write(path,(prefix/"lecteur-web"/name).as_posix())
+        z.writestr((prefix/"VERSION").as_posix(),VERSION+"\n")
+        if z.testzip(): raise ValueError("Archive du lecteur web invalide.")
+    return archive
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--source",required=True,type=Path)
     parser.add_argument("--sortie",required=True,type=Path)
-    parser.add_argument("--sans-mac",action="store_true")
+    target=parser.add_mutually_exclusive_group()
+    target.add_argument("--sans-mac",action="store_true",help="Linux/Chromebook, Windows WSL2 et lecteur web")
+    target.add_argument("--mac-seulement",action="store_true",help="DMG macOS universel uniquement")
     args=parser.parse_args()
     args.sortie.mkdir(parents=True)
+    src=args.source.resolve()
     payload=args.sortie/"application-v2"
-    build_payload(args.source.resolve(),payload)
-    linux=build_linux(payload,args.sortie)
-    build_windows(linux,args.sortie)
-    archives = [linux, args.sortie/"Solution-Plus-V2-Windows-WSL2.zip"]
+    build_payload(src,payload)
+    archives=[]
+    if not args.mac_seulement:
+        linux=build_linux(payload,args.sortie)
+        build_windows(linux,args.sortie)
+        archives.extend((linux,args.sortie/"Solution-Plus-V2-Windows-WSL2.zip",build_web(payload,src,args.sortie)))
     if not args.sans_mac:
         build_dmg(payload,args.sortie)
         archives.append(args.sortie/"Solution-Plus-V2-macOS.dmg")

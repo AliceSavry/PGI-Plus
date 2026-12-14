@@ -77,7 +77,7 @@ GEDON_CSP = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-sr
              "img-src 'self' data: blob:; connect-src 'self'; worker-src 'none'; frame-ancestors 'self'; "
              "base-uri 'none'; form-action 'none'; object-src 'none'")
 
-EPURE_FILES = {"gedon-coffre-ui.js", "index.html", "shell.js", "registre.js", "declarations-ui.js", "micro-urssaf-ui.js", "lettrage-ui.js", "suivis-compta.js", "outils.js", "gestion.js", "projets.js", "risk.js", "compta.js", "planif.js", "tableaux.js", "parametres.js", "banque.js", "epure.css"}
+EPURE_FILES = {"tva-saisie-ui.js", "gedon-coffre-ui.js", "index.html", "shell.js", "registre.js", "declarations-ui.js", "micro-urssaf-ui.js", "lettrage-ui.js", "suivis-compta.js", "outils.js", "gestion.js", "projets.js", "risk.js", "compta.js", "planif.js", "tableaux.js", "parametres.js", "banque.js", "epure.css"}
 
 
 class Dossier(model.Dossier):
@@ -663,6 +663,8 @@ class Handler(webapp.WebHandler):
                     return self._json(200,tiers_interne.enregistrer(self.server.store,key,self._read_json(max_body=4096)))
                 if operation=="suggestion-gedon":
                     return self._json(200,compta.proposer_imputation(self._read_json(max_body=4096)))
+                if operation=="proposer-tva-saisie":
+                    return self._json(200,compta.proposer_tva_saisie(self._read_json(max_body=65536)))
                 if operation=="rattacher-justificatif-indy":
                     return self._json(200,justificatifs_indy.attach(self.server.store,key,self._read_json(max_body=8*1024*1024)))
                 if operation=="document-cloture":

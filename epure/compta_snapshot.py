@@ -98,13 +98,13 @@ def journaux_existants(state):
         book_id = path.split("/")[-2]
         book = {"id": book_id, "nom": book_id, "courant": "", "plan_version":"", "ecritures": [],
                 "comptes": [], "exercices": [], "auxiliaires":[]}
-        section, postings, links, purchase_codes = "", {}, {}, {}
+        section, postings, links, purchase_codes, tax_profiles = "", {}, {}, {}, {}
         for raw in lines[1:]:
             line = raw.rstrip("\r")
             if line.startswith("[") and line.endswith("]"):
                 section = line[1:-1]
                 continue
-            if not line or section not in ("dossier", "ecritures", "lignes", "comptes", "exercices", "gedon_liens", "tiers", "pieces_achat"):
+            if not line or section not in ("dossier", "ecritures", "lignes", "comptes", "exercices", "gedon_liens", "tiers", "pieces_achat", "tva_profils_comptes"):
                 continue
             row = [unquote(field) for field in line.split("\t")]
             if section == "dossier" and len(row) >= 2:
@@ -132,6 +132,9 @@ def journaux_existants(state):
                     "extourne_de":row[17] if len(row)>17 else "",
                     "extourne_par":row[18] if len(row)>18 else "",
                     "motif":row[22] if len(row)>22 and row[11]=="extourne" else ""})
+            elif section == "tva_profils_comptes" and len(row)==4 and row[1] in ("taxe","sans-tva","non-deductible","sans-taux"):
+                if row[2].isdecimal() and len(row[2])<=5:
+                    tax_profiles[row[0]]={"mode":row[1],"taux":int(row[2]),"compte":row[3]}
             elif section == "pieces_achat" and len(row)==3:
                 purchase_codes[row[0]]=row[2]
             elif section == "gedon_liens" and len(row)>=3:
@@ -139,6 +142,8 @@ def journaux_existants(state):
             elif section == "lignes" and len(row) >= 8:
                 postings.setdefault(row[1], []).append({
                     "id":row[0],"compte": row[3], "tiers":row[4],"libelle": row[5], "debit": int(row[6]), "credit": int(row[7])})
+        for compte in book["comptes"]:
+            compte["profil_tva"]=tax_profiles.get(compte["compte"])
         ids=Counter(row["id"] for row in book["auxiliaires"])
         book["auxiliaires"]=[a for a in book["auxiliaires"] if a["id"] and ids[a["id"]]==1]
         for entry in book["ecritures"]:

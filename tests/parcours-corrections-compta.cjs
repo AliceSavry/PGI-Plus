@@ -27,7 +27,7 @@ const {chromium}=require(process.env.PW||"playwright");
     },{base,endpoint,payload});
     const cp="api/compta/travail/";
     const {dossier}=await api(cp+"initialiser-plan",{revision:0,modele:"simplifie"});
-    await api(cp+"enregistrer-compte",{revision:1,dossier,compte:"706123",libelle:"Prestations fictives",actif:true});
+    await api(cp+"enregistrer-compte",{revision:1,dossier,compte:"706123",libelle:"Prestations fictives",tva_mode:"sans-tva",actif:true});
     await page.goto(url.slice(0,-1)+base+"#compta/saisie-compta");
     await btn("Reprendre des propositions").click();
     await page.getByLabel(/FA-FICTIVE/).check();

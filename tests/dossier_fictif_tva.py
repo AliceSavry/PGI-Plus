@@ -35,7 +35,7 @@ def fx_lire(self,params):
     self.service=SimpleNamespace(dossier=SimpleNamespace(settings=settings,company=tiers,data=records,
                          partner=lambda k:tiers,doc={d["id"]:d for d in records["documents"]}.get))
     try:
-        with patch.object(tva,"ouvrir_livre",return_value=SimpleNamespace(rows=lambda k:livres[k])):
+        with patch.object(tva,"ouvrir_livre",return_value=SimpleNamespace(rows=lambda k:livres.get(k,[]))):
             return original_lire(self,params)
     finally:
         self.service=original

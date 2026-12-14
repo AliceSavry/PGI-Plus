@@ -53,6 +53,50 @@ def ligne_tiers(partner, signed, default):
     return row
 
 
+def comptes_tva_groupes(doc,sale,groups):
+    """Le taux et le montant restent ceux de la facture ; seule l’imputation change."""
+    default="445710" if sale else "445660"
+    prefix="44571" if sale else "44566"
+    lignes=doc.get("lines") or []
+    if not any(l.get("vat_profile_snapshot") for l in lignes):
+        return {centimes(g["rate"]):default for g in groups}
+    choices=defaultdict(set)
+    rates=defaultdict(set)
+    for l in lignes:
+        if not centimes(l.get("net_financial_ht",l.get("amount_ht",0)) or 0) and not centimes(l.get("ecotax_ht",0) or 0):
+            continue
+        rate=centimes(l.get("vat_rate",0))
+        if not rate: continue
+        snap=l.get("vat_profile_snapshot") or {}
+        if snap and (snap.get("taux")!=str(rate) or snap.get("sens")!=("sale" if sale else "purchase") or not snap.get("tva")):
+            raise ValueError(f"Pas de compte TVA figé à {rate/100:g} % pour « {l.get('caption') or 'article'} ». "
+                             "Vérifiez la fiche et rechoisissez le taux sur le brouillon, ou ventilez manuellement une pièce émise.")
+        if not sale and model.line_purchase_nature(l)=="Immobilisation":
+            if snap:
+                raise ValueError("Une immobilisation nécessite une imputation de TVA dédiée, distincte du profil d’achat courant de l’article.")
+        account=snap.get("tva") or default
+        if not isinstance(account,str) or not re.fullmatch(prefix+r"[0-9A-Z]{0,10}",account):
+            raise ValueError("Le compte de TVA de l’article ne correspond pas au sens de la pièce.")
+        k=f"{rate/100:.1f}"
+        choices[k].add(account)
+        rates[k].add(rate)
+    for amount,champ in (("shipping_ht","shipping_vat_rate"),("ecotax_ht","ecotax_vat_rate")):
+        if centimes(doc.get(amount,0) or 0):
+            rate=centimes(doc.get(champ,20))
+            if rate:
+                k=f"{rate/100:.1f}"
+                choices[k].add(default)
+                rates[k].add(rate)
+    result={}
+    for g in groups:
+        rate=centimes(g["rate"])
+        k=f"{rate/100:.1f}"
+        if len(choices[k])>1 or rates[k] and rates[k]!={rate}:
+            raise ValueError(f"Taux {rate/100:g} % : plusieurs imputations TVA ou taux voisins sur cette pièce. Saisissez une ventilation dans Compta Plus sans doubler l’import.")
+        result[rate]=next(iter(choices[k]),default)
+    return result
+
+
 def facture(dossier, doc, analytical, sale):
     kind = doc["type"]
     totals = doc["totals"]
@@ -71,6 +115,11 @@ def facture(dossier, doc, analytical, sale):
         vat and doc.get("vat_payment_mode", "").casefold().startswith("encaissement")
     ):
         raise ValueError("Traitement de TVA à contrôler dans Compta Plus.")
+    if vat:
+        groups = [group for group in totals.get("vat_groups", []) if centimes(group.get("vat",0))]
+        if not groups or sum(centimes(g["vat"]) for g in groups) != vat:
+            raise ValueError("La TVA par taux ne correspond pas au total de la pièce.")
+        compte_tva=comptes_tva_groupes(doc,sale,groups)
     rows = [ligne_tiers(partner,direction*ttc,third)]
     if kind in ACOMPTES:
         account = "419100" if sale else "409100"
@@ -91,11 +140,8 @@ def facture(dossier, doc, analytical, sale):
                 rows.append(line(account, (-1 if sale else 1) * amount,
                                  model.doc_type_label(kind), section))
     if vat:
-        groups = [group for group in totals.get("vat_groups", []) if centimes(group.get("vat",0))]
-        if not groups or sum(centimes(g["vat"]) for g in groups) != vat:
-            raise ValueError("La TVA par taux ne correspond pas au total de la pièce.")
         for group in groups:
-            row = line("445710" if sale else "445660", -direction * centimes(group["vat"]), "TVA")
+            row = line(compte_tva[centimes(group["rate"])], -direction * centimes(group["vat"]), "TVA")
             row.update({"taux":centimes(group["rate"]), "base":centimes(group["base"]),
                         "tva":"collectee" if sale else "deductible"})
             rows.append(row)

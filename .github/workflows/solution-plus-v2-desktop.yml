@@ -1,6 +1,11 @@
-name: Solution Plus V2 · Installateurs bureau
+name: Solution Plus V2 · Installateurs
 on:
   workflow_dispatch:
+    inputs:
+      publier:
+        description: Publier après vérification de tous les paquets
+        type: boolean
+        default: false
   push:
     branches: [solution-plus-v2]
     paths:
@@ -10,73 +15,126 @@ on:
       - "epure/**"
       - "application/**"
       - "scripts/installer-ressources.py"
+      - "lecteur-web/**"
+      - "installateurs/Android/Solution-Plus-V2-Android.apk"
+      - "tests/test_tva_*.py"
+      - "tests/test_packaging_windows_wsl.py"
 concurrency:
-  group: solution-plus-v2-desktop
+  group: solution-plus-v2-installateurs-${{ github.ref }}
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: macos-26
+  local-packs:
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Vérifier les parcours sur dossiers fictifs
+        run: PYTHONPATH=tests python3 -m unittest -v test_numerotation_journaux test_mode_enseignement test_tva_preparation test_tva_profils test_tva_plan_standard test_tva_listes test_packaging_windows_wsl
+      - name: Vérifier et intégrer les ressources officielles
+        run: python3 scripts/installer-ressources.py
+      - name: Construire Linux, WSL2 et le lecteur web local
+        run: |
+          set -euo pipefail
+          python3 packaging/solution-plus-v2/construire-installateurs.py --source . --sortie "$RUNNER_TEMP/Installateurs" --sans-mac
+          cd "$RUNNER_TEMP/Installateurs"
+          sha256sum -c SHA256SUMS
+      - name: Vérifier et reprendre le client Android signé existant
+        run: |
+          set -euo pipefail
+          cp installateurs/Android/Solution-Plus-V2-Android.apk "$RUNNER_TEMP/Installateurs/"
+          cd "$RUNNER_TEMP/Installateurs"
+          echo '474d6b6aae91c51e1d9bd39c4f0b28fe4f35ac434aac7107e82cb6e407ae06f9  Solution-Plus-V2-Android.apk' > SHA256SUMS-android
+          sha256sum -c SHA256SUMS-android
+          unzip -tq Solution-Plus-V2-Android.apk
+          cat SHA256SUMS-android >> SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solution-plus-v2-linux-wsl-web-android
+          path: |
+            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Linux-Chromebook.tar.gz
+            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Windows-WSL2.zip
+            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Lecteur-web.zip
+            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Android.apk
+            ${{ runner.temp }}/Installateurs/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+
+  macos-pack:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Vérifier et intégrer les ressources officielles
         run: python3 scripts/installer-ressources.py
-      - name: Vérifier les parcours de numérotation sur dossier fictif
-        run: PYTHONPATH=tests python3 -m unittest -v test_numerotation_journaux.Numerotation.test_journaux_et_reference_achat test_numerotation_journaux.Numerotation.test_legacy_inchange_et_rupture_reelle_bloquee test_numerotation_journaux.Numerotation.test_retrait_migre_confirme_sans_reutilisation_ni_saut_inconnu
-      - name: Vérifier Enseignement et préparation TVA sur dossiers fictifs
-        run: PYTHONPATH=tests python3 -m unittest -v test_mode_enseignement test_tva_preparation
-      - name: Compiler et vérifier les paquets
+      - name: Compiler et vérifier le DMG universel
         run: |
-          python3 packaging/solution-plus-v2/construire-installateurs.py --source . --sortie "$RUNNER_TEMP/Installateurs"
+          set -euo pipefail
+          python3 packaging/solution-plus-v2/construire-installateurs.py --source . --sortie "$RUNNER_TEMP/Installateurs" --mac-seulement
           cd "$RUNNER_TEMP/Installateurs"
           shasum -a 256 -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: solution-plus-v2-desktop
+          name: solution-plus-v2-macos
           path: |
             ${{ runner.temp }}/Installateurs/Solution-Plus-V2-macOS.dmg
-            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Linux-Chromebook.tar.gz
-            ${{ runner.temp }}/Installateurs/Solution-Plus-V2-Windows-WSL2.zip
             ${{ runner.temp }}/Installateurs/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
+
   publish:
-    needs: build
-    if: github.ref == 'refs/heads/solution-plus-v2'
-    runs-on: ubuntu-latest
+    needs: [local-packs, macos-pack]
+    if: github.ref == 'refs/heads/solution-plus-v2' && (github.event_name == 'push' || inputs.publier)
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: solution-plus-v2-desktop
-          path: dist
+          name: solution-plus-v2-linux-wsl-web-android
+          path: dist-local
+      - uses: actions/download-artifact@v4
+        with:
+          name: solution-plus-v2-macos
+          path: dist-mac
       - uses: actions/checkout@v4
         with:
-          path: sources
-      - name: Publier les installateurs et leurs empreintes
+          persist-credentials: false
+      - name: Vérifier puis publier les cinq paquets et leurs empreintes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="solution-plus-v2.0.5"
+          version="$(python3 -c 'from runpy import run_path; print(run_path("packaging/solution-plus-v2/construire-installateurs.py")["VERSION"])')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="solution-plus-v$version"
+          notes="$PWD/packaging/solution-plus-v2/notes-v$version.md"
+          test -s "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "La version $tag existe déjà. Aucun fichier ne sera remplacé automatiquement."
             exit 0
           fi
-          cd dist
+          (cd dist-local && sha256sum -c SHA256SUMS)
+          (cd dist-mac && sha256sum -c SHA256SUMS)
+          cat dist-local/SHA256SUMS dist-mac/SHA256SUMS > SHA256SUMS
+          cp dist-mac/Solution-Plus-V2-macOS.dmg dist-local/
+          mv SHA256SUMS dist-local/SHA256SUMS
+          cd dist-local
           sha256sum -c SHA256SUMS
-          cp ../sources/installateurs/Android/Solution-Plus-V2-Android.apk .
-          (cd ../sources && git archive --prefix=Solution-Plus-V2/ --format=zip HEAD -- solution_plus.py application epure compta-plus/web risk-plus/web risk-plus/desktop projet-plus/tablette gedon-plus/web scripts lecteur-web packaging/solution-plus-v2 SOLUTION-PLUS.md) > Solution-Plus-V2-Lecteur-web.zip
-          sha256sum Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip >> SHA256SUMS
           gh release create "$tag" \
             Solution-Plus-V2-macOS.dmg Solution-Plus-V2-Linux-Chromebook.tar.gz \
             Solution-Plus-V2-Windows-WSL2.zip Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip SHA256SUMS \
-            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.5 · GED&ON, Enseignement et préparation TVA" \
-            --notes "GED&ON : fiche du document et classement adaptés aux petits écrans. Enseignement : réglage par dossier et documents pédagogiques filigranés. Compta : aide à la préparation de la TVA avec repères CA3/CA12, contrôle des encaissements et de la TVA déductible, à compléter et vérifier avant déclaration ; aucune télétransmission. Windows : paquet WSL2 amélioré avec contrôle d’intégrité et installation versionnée. Pour un usage hors ligne, Ubuntu/WSL2 et Python doivent être préparés sur le profil utilisateur avant l’épreuve ; pas de version Windows native. macOS non notarié. Android inchangé, correctifs fournis par le serveur. Aucun dossier utilisateur inclus."
+            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V$version · TVA par taux et navigation des comptes" \
+            --notes-file "$notes"
