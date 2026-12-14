@@ -1,10 +1,22 @@
 @echo off
-setlocal
-start "Serveur local Solution Plus V2" wsl.exe --exec sh -lc "SOLUTION_PLUS_NO_OPEN=1 exec \"$HOME/.local/bin/solution-plus-v2\""
+setlocal DisableDelayedExpansion
+pushd "%~dp0" || exit /b 1
+wsl.exe --distribution Ubuntu --exec /bin/sh ./Ouvrir-wsl.sh verifier
+if errorlevel 1 (
+  popd
+  pause
+  exit /b 1
+)
+start "Serveur local Solution Plus V2" wsl.exe --distribution Ubuntu --exec /bin/sh ./Ouvrir-wsl.sh serveur
 for /l %%i in (1,1,25) do (
-  for /f "delims=" %%u in ('wsl.exe --exec sh -lc "python3 -c 'import json,os,urllib.request; p=os.path.join(os.environ.get(\"XDG_DATA_HOME\",os.path.expanduser(\"~/.local/share\")),\"solution-plus-v2/.instance.json\"); port=int(json.load(open(p))[\"port\"]); url=\"http://127.0.0.1:\"+str(port)+\"/\"; r=urllib.request.urlopen(url+\"api/dossiers\",timeout=1); assert isinstance(json.load(r),list); print(url)' 2>/dev/null"') do (start "" "%%u" & exit /b 0)
+  for /f "delims=" %%u in ('wsl.exe --distribution Ubuntu --exec /bin/sh ./Ouvrir-wsl.sh etat') do (
+    popd
+    start "" "%%u"
+    exit /b 0
+  )
   timeout.exe /t 1 /nobreak >nul
 )
-echo Solution Plus V2 ne repond pas. Verifiez la fenetre serveur WSL.
+popd
+echo Solution Plus V2 ne repond pas. Verifiez la fenetre Serveur local Solution Plus V2.
 pause
 exit /b 1

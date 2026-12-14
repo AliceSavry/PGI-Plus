@@ -55,8 +55,13 @@ const size=n=> n>=1024*1024?(n/(1024*1024)).toFixed(1).replace(".",",")+" Mo":Ma
 export function GEDNative(ui) {
   const {scope, esc, form, notify, refresh, call, action, link, title, urlFor, date,icon}=ui;
   const href=view=>urlFor("gedon",view);
-  const classementAvecPiece=(p,fields)=>'<div class="cp-form-piece"><div>'+fields+
-    '</div>'+renduPieces(esc,piecesEcriture({pieces_gedon:[p]}))+'</div>';
+  const classementAvecPiece=(p,fields,modeClassement=true)=>{
+    const preview=renduPieces(esc,piecesEcriture({pieces_gedon:[p]}));
+    const court=window.matchMedia("(max-width:760px), (max-height:500px)").matches;
+    return modeClassement?'<div class="cp-form-piece gedon-classement-piece"><div class="gedon-classement-champs">'+fields+'</div>'+
+      (preview?'<details class="gedon-classement-apercu"'+(court?'':' open')+'><summary>Aperçu du document</summary>'+preview+'</details>':"")+'</div>':
+      '<div class="cp-form-piece"><div>'+fields+'</div>'+preview+'</div>';
+  };
 
   const pieceHref=id=>href("document-"+id);
   const refHref=id=>href("reference-"+id);
@@ -190,20 +195,22 @@ export function GEDNative(ui) {
   }
   function piece(p,sourceLinks) {
     const c=p.classement;
+    const donnee=(label,valeur,code=false)=>'<div class="gedon-meta-ligne"><dt>'+esc(label)+'</dt><dd>'+
+      (code?'<code>'+esc(valeur)+'</code>':esc(valeur||"—"))+'</dd></div>';
     return heading(docTitle(p), p.nom===docTitle(p)?NATURES[p.nature]:p.nom,
       link("Retour à la bibliothèque",href("bibliotheque"))+action("Modifier le classement…","ged-classer",p.id)+
       link("Télécharger l’original",original(p.id,true),"primary"))+
       '<div class="gedon-espace"><div class="gedon-fiche">'+
       '<section class="card gestion-card gedon-apercu"><h2>Aperçu</h2><div data-gedon-apercu role="status">Vérification de l’original…</div></section>'+
       '<aside class="card gestion-card gedon-meta"><h2>Fiche du document</h2><dl>'+
-      Object.entries({...labels,...labelsLiens}).filter(([k])=>k!=="titre").map(([k,label])=>'<dt>'+esc(label)+'</dt><dd>'+
-        esc((k==="date_document"?date(c[k]):c[k])||"—")+'</dd>').join("")+
-      '<dt>Mots-clés</dt><dd>'+esc(c.mots_cles.join(", ")||"—")+'</dd>'+
-      '<dt>Nom d’origine</dt><dd>'+esc(p.nom)+" · "+esc(size(p.taille))+'</dd>'+
-      (p.nom_physique?'<dt>Nom sur le disque</dt><dd><code>'+esc(p.nom_physique)+'</code></dd>':"")+
-      '<dt>Déposé le</dt><dd>'+esc(date(p.depose_le.slice(0,10)))+'</dd>'+
-      '<dt>Rangement au dépôt</dt><dd>'+esc((p.chemin||[]).join(" / ")||"Sans sous-dossier de classement")+'</dd>'+
-      '<dt>Empreinte de la version</dt><dd><code>'+esc(p.version)+'</code></dd></dl>'+
+      Object.entries({...labels,...labelsLiens}).filter(([k])=>k!=="titre").map(([k,label])=>
+        donnee(label,k==="date_document"?date(c[k]):c[k])).join("")+
+      donnee("Mots-clés",c.mots_cles.join(", "))+
+      donnee("Nom d’origine",p.nom+" · "+size(p.taille))+
+      (p.nom_physique?donnee("Nom sur le disque",p.nom_physique,true):"")+
+      donnee("Déposé le",date(p.depose_le.slice(0,10)))+
+      donnee("Rangement au dépôt",(p.chemin||[]).join(" / ")||"Sans sous-dossier de classement")+
+      donnee("Empreinte de la version",p.version,true)+'</dl>'+
       (p.remplace_par?'<p>'+link("Ouvrir le document corrigé",pieceHref(p.remplace_par))+'</p>':"")+
       (p.remplace?'<p>'+link("Ouvrir la version précédente",pieceHref(p.remplace))+'</p>':"")+
       (!p.remplace && !p.remplace_par && pieces.some(x=>x.id!==p.id&&!x.remplace_par)?
@@ -419,11 +426,11 @@ export function GEDNative(ui) {
     const id="gedon-combo-"+key;
     return '<div class="gestion-field" data-gedon-combo="'+esc(key)+'">'+
       '<label for="'+id+'">'+esc(label)+'</label>'+
-      '<div style="display:flex;align-items:stretch;gap:4px">'+
+      '<div class="gedon-combo-ligne">'+
       '<input id="'+id+'" name="'+esc(key)+'" value="'+esc(value)+'" type="text" maxlength="'+max+
-      '" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="'+id+'-liste" autocomplete="off" style="flex:1;min-width:0">'+
-      '<button type="button" class="btn" aria-label="'+esc("Afficher les suggestions : "+label)+'" aria-controls="'+id+'-liste" aria-expanded="false" tabindex="-1" style="padding:0 10px">▾</button></div>'+
-      '<div id="'+id+'-liste" role="listbox" aria-label="'+esc(label)+' : suggestions" hidden style="max-height:10rem;overflow:auto"></div>'+
+      '" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="'+id+'-liste" autocomplete="off">'+
+      '<button type="button" class="btn" aria-label="'+esc("Afficher les suggestions : "+label)+'" aria-controls="'+id+'-liste" aria-expanded="false" tabindex="-1">▾</button></div>'+
+      '<div id="'+id+'-liste" role="listbox" aria-label="'+esc(label)+' : suggestions" hidden></div>'+
       '<small data-gedon-combo-note class="caption" aria-live="polite"></small></div>';
   }
   function classementFields(c={},relations={}) {
@@ -703,7 +710,7 @@ export function GEDNative(ui) {
       const doc=data.documents?.find(d=>d.id===key);
       if(!doc) throw Error("Ce document n’est plus disponible.");
       return form("Voir le document reçu",classementAvecPiece(doc,
-        '<p>'+esc(doc.nom)+'</p><p class="caption">Reçu le '+esc(date(doc.recu.slice(0,10)))+'</p>'),async()=>{},"Fermer l’aperçu");
+        '<p>'+esc(doc.nom)+'</p><p class="caption">Reçu le '+esc(date(doc.recu.slice(0,10)))+'</p>',false),async()=>{},"Fermer l’aperçu");
     }
     if(name==="ged-mail-classer"){
       const doc=data.documents?.find(d=>d.id===key);
@@ -714,10 +721,10 @@ export function GEDNative(ui) {
           classementFields(doc.classement,relations,valeurs)+
           '<div class="gedon-reception-commandes">'+
           '<button type="button" class="primary" data-reception-suite="document">Valider le document</button>'+
-          '<button type="button" data-reception-suite="compta">Passer l’écriture</button>'+
+          '<button type="button" data-reception-suite="compta">Passer l’écriture</button></div>'+
           '<details class="gedon-reception-options"><summary>Options de saisie</summary>'+
           '<label class="check"><input type="checkbox" name="lire_facture"> Lire la facture avant la saisie</label></details>'+
-          '</div><input type="hidden" name="suite" value="document">'),async f=>{
+          '<input type="hidden" name="suite" value="document">'),async f=>{
           const compta=f.suite==="compta";
           const buttons=[...document.querySelectorAll("[data-reception-suite]")];
           for(const btn of buttons) btn.disabled=true;
@@ -735,12 +742,13 @@ export function GEDNative(ui) {
       const formEl=document.querySelector("#action-form"), next=formEl.querySelector('button[type="submit"]');
       const suite=formEl.querySelector('input[name="suite"]');
       next.hidden=true;
+      formEl.querySelector("#actions-form-module").append(
+        formEl.querySelector(".gedon-reception-options"),formEl.querySelector(".gedon-reception-commandes"));
       formEl.querySelectorAll("[data-reception-suite]").forEach(btn=>btn.addEventListener("click",()=>{
         if(next.disabled||!formEl.reportValidity())return;
         suite.value=btn.dataset.receptionSuite;
         formEl.requestSubmit(next);
       }));
-      document.querySelector("#formulaire").addEventListener("close",()=>{next.hidden=false;},{once:true});
       return;
     }
     if(name==="ged-mail-config"){

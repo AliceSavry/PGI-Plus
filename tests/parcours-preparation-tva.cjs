@@ -1,0 +1,71 @@
+const assert=require("node:assert/strict");
+const {spawn}=require("node:child_process");
+const {once}=require("node:events");
+const {createInterface}=require("node:readline");
+const {join}=require("node:path");
+const {chromium}=require(process.env.PW||"playwright");
+
+(async()=>{
+ const server=spawn(process.env.PYTHON||"python3",[join(__dirname,"dossier_fictif_tva.py")],{stdio:["ignore","pipe","inherit"]});
+ let browser;
+ try {
+  const [url]=await Promise.race([once(createInterface({input:server.stdout}),"line"),
+   once(server,"exit").then(()=>{throw Error("Serveur de test arrêté.");})]);
+  browser=await chromium.launch({executablePath:process.env.CHROME||undefined,headless:true,
+                                  args:["--no-sandbox"]});
+  const p=await browser.newPage({viewport:{width:1366,height:840},reducedMotion:"reduce"});
+  p.setDefaultTimeout(7500);
+  const errors=[];
+  p.on("pageerror", e=>errors.push(String(e)));
+  const [dos]=await(await p.request.get(url+"api/dossiers")).json();
+  const base=url+"d/"+dos.id+"/";
+  const bouton=nom=>p.getByRole("button",{name:nom,exact:true});
+  await p.goto(base+"#compta/declarations-tva");
+  await p.locator("#intro").waitFor({state:"hidden"});
+  await bouton("Configurer la TVA").click();
+  let dialog=p.getByRole("dialog",{name:"Paramètres des déclarations"});
+  await dialog.getByLabel("Format de préparation TVA").selectOption("ca3");
+  await dialog.getByLabel("Exigibilité de la TVA sur les prestations").selectOption("encaissements");
+  await dialog.getByRole("button",{name:"Enregistrer",exact:true}).click();
+  await dialog.waitFor({state:"hidden"});
+  await bouton("Choisir la période…").click();
+  dialog=p.getByRole("dialog",{name:"Période de préparation TVA"});
+  await dialog.getByLabel("Du",{exact:true}).fill("2026-03-01");
+  await dialog.getByLabel("Au",{exact:true}).fill("2026-03-31");
+  await dialog.getByRole("button",{name:"Préparer",exact:true}).click();
+  await dialog.waitFor({state:"hidden"});
+  await p.getByText("Sous-totaux partiels et simulation de travail", {exact:false}).waitFor();
+  await p.getByText("FAC-DÉMO-MIXTE",{exact:true}).waitFor();
+  await bouton("Ventiler…").click();
+  dialog=p.getByRole("dialog",{name:"Ventiler un règlement rapproché"});
+  await dialog.getByLabel("HT exigible à 20 %").fill("50");
+  await dialog.getByLabel("HT exigible à 10 %").fill("40");
+  await dialog.getByLabel("Part TTC non retenue pour ce règlement").fill("0");
+  await dialog.getByLabel("Référence du détail de règlement et de l’imputation (obligatoire)").fill("Preuve fictive : détail du virement ventilé");
+  await dialog.getByRole("checkbox").check();
+  await bouton("Inclure dans la simulation").click();
+  await dialog.getByRole("alert").getByText("doivent reconstituer le règlement",{exact:false}).waitFor();
+  await dialog.getByLabel("HT exigible à 10 %").fill("50");
+  await bouton("Inclure dans la simulation").click();
+  await dialog.waitFor({state:"hidden"});
+  await p.getByText("Preuve fictive : détail du virement ventilé",{exact:false}).waitFor();
+  await p.getByRole("row",{name:/^16 · TVA brute/}).getByText(/15,00/).waitFor();
+  await bouton("Cocher les services non réglés…").click();
+  dialog=p.getByRole("dialog",{name:"Services non réglés à reporter"});
+  await dialog.getByRole("checkbox").check();
+  await bouton("Afficher le contrôle").click();
+  await p.getByText("Non réglé · à reporter",{exact:true}).waitFor();
+  await p.getByRole("row",{name:/^23 · TVA déductible/}).getByText(/0,00/).first().waitFor();
+  await bouton("Renseigner les reports et taxes vérifiés…").click();
+  dialog=p.getByRole("dialog",{name:"Saisie manuelle · simulation non déclarative"});
+  await dialog.getByLabel("Taxes assimilées vérifiées séparément").fill("2");
+  await dialog.getByLabel("Crédit de TVA antérieur vérifié").fill("20");
+  await dialog.getByLabel("Référence du rapprochement / justificatif").fill("CA3 de test");
+  await bouton("Calculer la simulation").click();
+  await dialog.waitFor({state:"hidden"});
+  await p.getByRole("row",{name:/^25 · Crédit de TVA/}).getByText(/5,00/).waitFor();
+  await p.getByRole("row",{name:/^32 · Total indicatif/}).getByText(/2,00/).waitFor();
+  assert.deepEqual(errors,[]);
+  console.log("TVA via Chromium : configuration, ventilation équilibrée, contrôle service et taxes séparées OK");
+ } finally {if(browser)await browser.close();server.kill();}
+})().catch(err=>{console.error(err);process.exitCode=1;});

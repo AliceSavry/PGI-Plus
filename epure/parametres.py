@@ -40,6 +40,12 @@ def profils_utilisateurs(settings):
     return roster,default if default in roster else ""
 
 
+IDENTIFIANTS_REELS = ("siren", "siret", "vat_number", "rcs", "iban", "bic", "nda", "nova")
+DONNEES_GESTION = ("partners", "items", "documents", "commitments", "settlements",
+                   "remittances", "stock_movements", "inventories", "planning_slots",
+                   "equipments", "analytical_sections", "quality_docs")
+
+
 class Parametres:
     def __init__(self, dossier, store, key):
         self.dossier, self.store, self.key = dossier, store, key
@@ -50,6 +56,28 @@ class Parametres:
             return ouvrir_livre(files,self.book_id)
         return None
 
+    def enseignement(self, book):
+        """Une vraie comptabilité ne devient pas un exercice par erreur de clic."""
+        d = self.dossier
+        actif = model.education_enabled(d)
+        # Compta Plus peut déjà avoir identifié cet exercice comme pédagogique
+        # lors d’une reprise d’un dossier de l’ancienne version.
+        livre_education = bool(book and book.table("dossier").get("type", ["", ""])[1] == "education")
+        # Ne jamais défiligraner les documents d’un dossier de formation : le
+        # filigrane de l’export est calculé à partir du mode actuel du dossier.
+        rempli = (any(d.data.get(c) for c in DONNEES_GESTION)
+                  or any(d.company.get(c) for c in IDENTIFIANTS_REELS)
+                  or bool(book)
+                  or bool(self.store.lire(self.key,"compta-brouillard")[0]))
+        modifiable = not rempli or (not actif and livre_education)
+        if modifiable:
+            raison = ""
+        elif actif:
+            raison = "Ce dossier contient déjà des données. Le mode reste actif pour conserver le filigrane des pièces de formation. Créez un dossier séparé pour le travail réel."
+        else:
+            raison = "Ce dossier est déjà utilisé. Pour ne pas relâcher ses contrôles, créez un dossier de formation séparé depuis l’accueil."
+        return {"actif":actif,"modifiable":modifiable,"raison":raison}
+
     def lire(self):
         d = self.dossier
         _, state = self.store.lire(self.key,"compta")
@@ -57,6 +85,7 @@ class Parametres:
         users,default=profils_utilisateurs(d.settings)
         return {
             "company":webapp.api_bootstrap(d)["company"],
+            "enseignement":self.enseignement(book),
             "tva_ventes":model.sale_vat_default(d),
             "regimes_tva_ventes":model.VAT_SALES_DEFAULTS,
             "logo":bool(d.company.get("logo_data") or d.company.get("logo_path")),
@@ -99,6 +128,23 @@ class Parametres:
             elif operation == "logo":
                 self.enregistrer_logo(payload)
                 message = "Logo du dossier mis à jour."
+            elif operation == "enseignement":
+                if type(payload.get("revision")) is not int or payload["revision"] != d.revision:
+                    raise ValueError("Les paramètres ont changé. Rouvrez l’écran avant d’enregistrer.")
+                actif = payload.get("actif")
+                if type(actif) is not bool:
+                    raise ValueError("Choisissez explicitement l’état du mode Enseignement.")
+                mode = self.enseignement(self.livre(files))
+                if actif == mode["actif"]:
+                    return {"message":"Le mode Enseignement est inchangé."}
+                if not mode["modifiable"]:
+                    raise ValueError(mode["raison"])
+                if actif and texte(payload,"confirmation",required=False).strip().upper() != "ENSEIGNEMENT":
+                    raise ValueError("Tapez ENSEIGNEMENT pour confirmer l’usage de données fictives.")
+                d.settings.setdefault("education", {})["enabled"] = actif
+                d.log("Mode Enseignement", "Activé · dossier de formation" if actif else "Désactivé · contrôles standard")
+                message = ("Mode Enseignement activé pour ce dossier." if actif else
+                           "Mode Enseignement désactivé : contrôles standard rétablis.")
             elif operation == "exercice":
                 self.enregistrer_exercice(payload,book)
                 message = "Dates de l’exercice enregistrées."

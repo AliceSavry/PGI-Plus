@@ -28,6 +28,8 @@ jobs:
         run: python3 scripts/installer-ressources.py
       - name: Vérifier les parcours de numérotation sur dossier fictif
         run: PYTHONPATH=tests python3 -m unittest -v test_numerotation_journaux.Numerotation.test_journaux_et_reference_achat test_numerotation_journaux.Numerotation.test_legacy_inchange_et_rupture_reelle_bloquee test_numerotation_journaux.Numerotation.test_retrait_migre_confirme_sans_reutilisation_ni_saut_inconnu
+      - name: Vérifier Enseignement et préparation TVA sur dossiers fictifs
+        run: PYTHONPATH=tests python3 -m unittest -v test_mode_enseignement test_tva_preparation
       - name: Compiler et vérifier les paquets
         run: |
           python3 packaging/solution-plus-v2/construire-installateurs.py --source . --sortie "$RUNNER_TEMP/Installateurs"
@@ -63,7 +65,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="solution-plus-v2.0.4"
+          tag="solution-plus-v2.0.5"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "La version $tag existe déjà. Aucun fichier ne sera remplacé automatiquement."
             exit 0
@@ -76,5 +78,5 @@ jobs:
           gh release create "$tag" \
             Solution-Plus-V2-macOS.dmg Solution-Plus-V2-Linux-Chromebook.tar.gz \
             Solution-Plus-V2-Windows-WSL2.zip Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip SHA256SUMS \
-            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.4 · Avertissements de numérotation" \
-            --notes "Compta : aucun avertissement quand la séquence est continue. Une même rupture de migration vérifiée et déjà confirmée ne redemande pas de confirmation ; une rupture différente est détectée et les trous inexpliqués restent bloquants. Aucun renumérotage ni modification des écritures existantes. macOS : application non notariée. Windows : WSL2. Chromebook : environnement Linux. Serveur local : Python 3.12 recommandé. Android : APK inchangé, le correctif est fourni par le serveur à mettre à jour. Aucun dossier utilisateur inclus."
+            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V2.0.5 · GED&ON, Enseignement et préparation TVA" \
+            --notes "GED&ON : fiche du document et classement adaptés aux petits écrans. Enseignement : réglage par dossier et documents pédagogiques filigranés. Compta : aide à la préparation de la TVA avec repères CA3/CA12, contrôle des encaissements et de la TVA déductible, à compléter et vérifier avant déclaration ; aucune télétransmission. Windows : paquet WSL2 amélioré avec contrôle d’intégrité et installation versionnée. Pour un usage hors ligne, Ubuntu/WSL2 et Python doivent être préparés sur le profil utilisateur avant l’épreuve ; pas de version Windows native. macOS non notarié. Android inchangé, correctifs fournis par le serveur. Aucun dossier utilisateur inclus."

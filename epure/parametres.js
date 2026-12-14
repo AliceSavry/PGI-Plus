@@ -16,12 +16,16 @@ export function parametresDossier({esc,date,title,action,link,table,metrics,form
     ["bic","BIC"],["doc_header_text","Mentions d’en-tête"],["doc_footer_text","Mentions de pied de document"],
   ];
   function render(data) {
-    const {company:c,logo,exercise,exercises,declarations}=data;
+    const {company:c,logo,exercise,exercises,declarations,enseignement}=data;
     return title("Paramètres du dossier",c.name)+`<div class="stack">
       ${card("Identité et logo",`<div class="dossier-identite">${logo?'<img src="api/dossier/logo" alt="Logo du dossier">':""}
         <div>${metrics([["Raison sociale",c.name],["SIREN",c.siren||"—"],["SIRET",c.siret||"—"],
           ["NAF / APE",c.naf||c.ape||"—"],["NDA",c.nda||"—"],["N° TVA",c.vat_number||"—"]])}</div></div>`,
         action("Modifier le logo","pd-logo")+action("Modifier l’identité","pd-identite","","primary"))}
+      ${card("Mode Enseignement",`<p><strong>${enseignement.actif?"Actif · dossier de formation":"Inactif · contrôles standard"}</strong></p>
+        <p class="caption">Pour travailler uniquement avec des données fictives. Les pièces exportées en PDF portent le filigrane « ÉDUCATION ».</p>
+        ${enseignement.raison?`<p class="caption">${esc(enseignement.raison)}</p>`:""}`,
+        action("Configurer le mode Enseignement","pd-enseignement"))}
       ${card("TVA des ventes",metrics([["Régime des nouvelles pièces",data.tva_ventes]])+
         '<p class="caption">La franchise en base et l’exonération formation impriment des mentions différentes. Le régime est modifiable sur un brouillon.</p>',
         action("Modifier le régime par défaut","pd-tva-ventes"))}
@@ -61,6 +65,17 @@ export function parametresDossier({esc,date,title,action,link,table,metrics,form
       };
       for(const field of [siret,country]) field.addEventListener("input",synchroniser);
       synchroniser();
+    } else if(name==="pd-enseignement") {
+      const mode=data.enseignement;
+      const intro='<p>Le mode Enseignement est réservé aux exercices fictifs. Il rend certains contrôles non bloquants, notamment le SIRET, et filigrane les pièces commerciales PDF « ÉDUCATION ». Ne l’utilisez pas pour une facturation réelle.</p>';
+      if(!mode.modifiable) return form("Mode Enseignement",intro+
+        `<p class="caption">${esc(mode.raison)}</p>`,()=>{},"Compris");
+      if(mode.actif) return form("Désactiver le mode Enseignement",
+        '<p>Les contrôles standard de ce dossier vide seront rétablis.</p>',
+        ()=>save("enseignement",{actif:false,revision:data.revision}),"Désactiver");
+      return form("Activer le mode Enseignement",intro+
+        '<label class="gestion-field">Tapez ENSEIGNEMENT pour confirmer<input name="confirmation" required maxlength="20" autocomplete="off"></label>',
+        f=>save("enseignement",{actif:true,confirmation:f.confirmation,revision:data.revision}),"Activer pour ce dossier");
     } else if(name==="pd-tva-ventes") {
       form("TVA par défaut des ventes",
         '<label class="gestion-field">Régime des nouvelles pièces<select name="regime" required>'+

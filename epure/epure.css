@@ -598,29 +598,106 @@ dialog.piece-apercu-flottant {width:min(1120px,calc(100vw - 20px));max-height:ca
 .gedon-liste-scroll td:first-child {min-width:160px}
 .gedon-liste-scroll td:nth-child(5) {white-space:nowrap}
 .gedon-liste-scroll a {font-weight:650;text-decoration:underline;text-underline-offset:2px}
-.gedon-fiche {display:grid;grid-template-columns:minmax(0,2fr) minmax(265px,1fr);align-items:start;gap:14px}
+.gedon-fiche {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(275px,1fr);align-items:start;gap:14px}
 .gedon-form-grille {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .gedon-apercu object {display:block;width:100%;height:min(68vh,880px);min-height:320px;border:1px solid var(--line);border-radius:11px}
 .gedon-apercu img {display:block;max-width:100%;max-height:76vh;margin-inline:auto;object-fit:contain}
 .gedon-apercu pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:70vh;overflow:auto;background:var(--base);padding:12px}
-.gedon-espace code,.gedon-meta dd {overflow-wrap:anywhere}
-.gedon-meta dl {margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px}
-.gedon-meta dd {margin:0}
-.gedon-meta dt {font-weight:650;color:var(--dark)}
+.gedon-espace code,.gedon-meta :is(dt,dd) {overflow-wrap:anywhere}
+.gedon-meta {container:gedon-meta / inline-size}
+.gedon-meta dl {margin:0}
+.gedon-meta-ligne {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:3px 14px;
+  padding:8px 0;border-bottom:1px solid var(--line);align-items:baseline;
+}
+.gedon-meta-ligne:last-child {border-bottom:0}
+.gedon-meta dd {min-width:0;margin:0;font-size:1rem}
+.gedon-meta dt {min-width:0;font-weight:650;font-size:.88rem;color:var(--dark)}
+.gedon-meta dd code {font-size:.87rem;font-variant-numeric:tabular-nums}
+@container gedon-meta (min-width:390px) {
+  .gedon-meta-ligne {grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr)}
+}
 .gedon-reprises {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 @media (max-width:1050px) {.gedon-filtres {grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:830px) {.gedon-fiche {grid-template-columns:minmax(0,1fr)}}
+@media (max-width:830px) {
+  .gedon-fiche {grid-template-columns:minmax(0,1fr)}
+  .gedon-fiche .gedon-apercu object {height:clamp(170px,48dvh,520px);min-height:0}
+  .gedon-fiche .gedon-apercu :is(img,pre) {max-height:clamp(160px,48dvh,520px)}
+}
 @media (max-width:540px) {
   .gedon-filtres,.gedon-form-grille {grid-template-columns:minmax(0,1fr)}
   .gedon-filtres > .check {grid-column:auto}
-  .gedon-meta dl {grid-template-columns:minmax(0,1fr);gap:6px}
 }
 
 
-/* Actions courtes au bas du classement GED&ON, sans seconde zone de décision. */
-.gedon-reception-commandes {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
-.gedon-reception-commandes>button {font-size:.88rem;min-height:36px;padding:6px 12px}
-.gedon-reception-options {flex:0 0 100%;font-size:.82rem;color:var(--ink-soft)}
+/* Classement GED&ON : le formulaire défile, pas les commandes. */
+#actions-form-module:empty {display:none}
+#formulaire[open]:has(.gedon-form-grille) {
+  display:grid;grid-template-rows:auto minmax(0,1fr);padding:0;overflow:hidden;
+  width:min(820px,calc(100vw - 24px));height:min(760px,calc(100dvh - 24px));max-height:calc(100dvh - 24px);
+}
+#formulaire[open]:has(.gedon-classement-piece .gedon-form-grille) {width:min(1360px,calc(100vw - 24px))}
+#formulaire:has(.gedon-form-grille) .dialog-head {
+  flex-wrap:nowrap;margin:0;padding:10px clamp(12px,2.4vw,22px);border-bottom:1px solid var(--line);background:var(--nav);
+}
+#formulaire:has(.gedon-form-grille) #titre-form {min-width:0;line-height:1.25;overflow-wrap:anywhere}
+#formulaire:has(.gedon-form-grille) .dialog-head>button {flex:none;min-width:44px;min-height:44px}
+#formulaire:has(.gedon-form-grille) #action-form {
+  display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0;
+}
+#formulaire:has(.gedon-form-grille) #champs {
+  display:block;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;
+  padding:12px clamp(12px,2.4vw,22px);scroll-padding:10px;
+}
+#formulaire:has(.gedon-form-grille) #champs>p {margin-block:0 10px;overflow-wrap:anywhere}
+#formulaire:has(.gedon-form-grille) #champs>.gestion-field {margin-block:8px}
+#formulaire:has(.gedon-form-grille) #actions-form {
+  min-width:0;padding:8px clamp(12px,2.4vw,22px);border-top:1px solid var(--line);background:var(--paper);
+}
+#formulaire:has(.gedon-form-grille) #erreur {min-height:0;margin:0 0 6px;max-height:20dvh;overflow:auto;overflow-wrap:anywhere}
+#formulaire:has(.gedon-form-grille) #erreur:empty {display:none}
+.gedon-classement-champs>p:first-child {margin:0 0 10px}
+.gedon-form-grille {align-items:start;gap:12px 14px}
+.gedon-form-grille [data-gedon-combo="tags"] {grid-column:1/-1}
+.gedon-form-grille .gestion-field {font-size:14px;overflow-wrap:anywhere}
+.gedon-form-grille :is(input,select) {min-width:0;max-width:100%}
+.gedon-combo-ligne {display:flex;align-items:stretch;gap:4px;min-width:0}
+.gedon-combo-ligne input {flex:1;min-width:0}
+.gedon-combo-ligne button {flex:none;min-width:42px;padding:0 8px}
+.gedon-form-grille [role=listbox] {
+  max-height:clamp(72px,24dvh,160px);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--line);border-radius:8px;padding:3px;background:var(--paper);
+}
+.gedon-form-grille [data-gedon-combo-note] {margin-block:4px 0}
+.gedon-form-grille [data-gedon-combo-note]:empty {display:none}
+.gedon-form-grille [role=option] {overflow-wrap:anywhere;padding:6px 8px;border-radius:4px}
+.gedon-form-grille [role=option]:is(:hover,.is-active) {background:var(--nav)}
+.gedon-reception-commandes {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gedon-reception-commandes>button {min-height:42px;padding:6px 12px}
+.gedon-reception-options {margin:0 0 4px;font-size:.88rem;color:var(--muted)}
 .gedon-reception-options>summary {width:max-content;max-width:100%;cursor:pointer;padding:4px 0}
 .gedon-reception-options .check {margin:3px 0 0}
-#action-form>button[hidden] {display:none!important}
+.gedon-classement-apercu {min-width:0;border:1px solid var(--line);border-radius:11px;background:var(--base)}
+.gedon-classement-apercu>summary {min-height:40px;padding:8px 11px;font-weight:650;cursor:pointer}
+.gedon-classement-apercu>.piece-apercu {border:0;border-top:1px solid var(--line);border-radius:0 0 10px 10px}
+.gedon-classement-apercu .piece-apercu-entete>h3 {display:none}
+.gedon-classement-piece .piece-apercu-visuel {max-height:clamp(90px,44dvh,540px)}
+@media(min-width:901px) {
+  .gedon-classement-apercu {position:sticky;top:0}
+}
+@media(max-width:900px) {
+  .gedon-classement-apercu {grid-row:1}
+  .gedon-classement-piece .piece-apercu-visuel {max-height:clamp(76px,24dvh,210px);min-height:0}
+}
+@media(max-width:600px) {
+  #formulaire[open]:has(.gedon-form-grille) {width:calc(100vw - 12px);height:min(760px,calc(100dvh - 12px));max-height:calc(100dvh - 12px)}
+  .gedon-form-grille {grid-template-columns:minmax(0,1fr);gap:10px}
+  .gedon-form-grille :is(input,select) {font-size:16px;min-height:44px}
+  .gedon-combo-ligne button {min-width:44px}
+  .gedon-reception-commandes>button {flex:1 1 124px}
+  #formulaire:has(.gedon-form-grille) #actions-form>button {width:100%;min-height:44px}
+}
+@media(max-height:460px) {
+  #formulaire:has(.gedon-form-grille) .dialog-head {padding-block:5px}
+  #formulaire:has(.gedon-form-grille) #actions-form {padding-block:5px}
+}

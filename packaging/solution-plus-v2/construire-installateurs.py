@@ -4,7 +4,7 @@ import argparse, hashlib, os, plistlib, shutil, subprocess, sys, tarfile, zipfil
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parent
-VERSION="2.0.4"
+VERSION="2.0.5"
 APP="Solution Plus V2"
 TREE=("application","epure","compta-plus/web","risk-plus/web","projet-plus/tablette","gedon-plus/web")
 PATHS=["solution_plus.py","SOLUTION-PLUS.md"]
@@ -81,11 +81,14 @@ def build_dmg(payload, out):
     return app
 
 def digest(f):
-    return hashlib.file_digest(f.open("rb"),"sha256").hexdigest()
+    with f.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 def build_linux(payload,out):
     base=out/"linux"/APP
     shutil.copytree(payload,base/"application-v2")
-    shutil.copy2(HERE/"Installer.sh",base/"Installer.sh")
+    installer = (HERE/"Installer.sh").read_text(encoding="utf-8").replace("@VERSION@", VERSION)
+    (base/"Installer.sh").write_text(installer, encoding="utf-8")
+    (base/"Installer.sh").chmod(0o755)
     (base/"Lisez-moi.txt").write_text(
         "Prérequis : Python 3.10+, navigateur, session Linux. Chromebook : activer l’environnement de développement Linux.\n"
         "Décompressez l’archive, ouvrez ce dossier dans un terminal Linux, puis exécutez sh Installer.sh.\n"
@@ -103,11 +106,19 @@ def build_linux(payload,out):
 
 def build_windows(archive,out):
     # The V2 engine needs POSIX file-descriptor semantics for GED. Do not market this as native Windows.
+    expected = digest(archive)
     with zipfile.ZipFile(out/"Solution-Plus-V2-Windows-WSL2.zip","w") as z:
         z.write(archive,archive.name)
         for n in ("Installer-Solution-Plus-V2.cmd","Ouvrir-Solution-Plus-V2.cmd"):
+            script = (HERE/n).read_text(encoding="ascii").replace("@PAYLOAD_SHA256@", expected)
+            z.writestr(n, script.replace("\n", "\r\n").encode("ascii"))
+        for n in ("Installer-wsl.sh","Ouvrir-wsl.sh"):
             z.write(HERE/n,n)
-        z.writestr("Lisez-moi.txt", "Windows 11 + WSL2 avec Ubuntu et Python 3.10+ requis. Décompressez entièrement, lancez Installer-Solution-Plus-V2.cmd, puis Ouvrir-Solution-Plus-V2.cmd. Ce paquet lance le moteur Linux dans WSL2 ; ce n’est pas un EXE natif Windows. Les données restent dans le dossier utilisateur Linux de cette distribution. Ne retirez pas la distribution sans sauvegarde.\r\n")
+        z.writestr("Lisez-moi.txt", "Windows 11 + WSL2, distribution officielle Ubuntu (nom Ubuntu) et Python 3.10+ requis.\r\n"
+            "Telechargez uniquement depuis la publication GitHub officielle. Comparez le SHA-256 du ZIP au fichier SHA256SUMS de la publication.\r\n"
+            "Fermez Solution Plus s’il est ouvert, decompressez l’integralite du ZIP, puis lancez Installer-Solution-Plus-V2.cmd et Ouvrir-Solution-Plus-V2.cmd.\r\n"
+            "Ne desactivez pas SmartScreen ni Defender. Sur un poste gere, contactez votre administrateur si WSL ou les scripts sont bloques.\r\n"
+            "Ni EXE natif ni installation automatique de WSL. Les donnees restent dans votre repertoire utilisateur Linux. Sauvegardez-les avant de retirer Ubuntu.\r\n")
         if z.testzip(): raise ValueError("Archive Windows invalide")
 
 def main():

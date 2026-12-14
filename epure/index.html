@@ -39,7 +39,10 @@
   </dialog>
   <dialog id="formulaire" aria-labelledby="titre-form">
     <div class="dialog-head"><h2 id="titre-form"></h2><button data-close="formulaire" aria-label="Fermer">×</button></div>
-    <form id="action-form"><div id="champs"></div><p id="erreur" role="alert"></p><button class="primary" type="submit">Enregistrer</button></form>
+    <form id="action-form">
+      <div id="champs"></div>
+      <div id="actions-form"><p id="erreur" role="alert"></p><div id="actions-form-module"></div><button class="primary" type="submit">Enregistrer</button></div>
+    </form>
   </dialog>
   <div id="intro" hidden role="dialog" aria-modal="true" aria-label="Introduction Solution Plus">
     <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="9" width="48" height="13" rx="4"/><rect x="8" y="27" width="23" height="29" rx="4"/><rect x="36" y="27" width="20" height="19" rx="4"/></svg>

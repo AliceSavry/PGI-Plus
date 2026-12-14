@@ -77,7 +77,7 @@ function nav() {
   const extras=(rubriques[active]||[]).filter(r=>rubriquesActives().includes(r.id));
   const navLink=([key,label,mark])=>`<a href="${urlFor(active,key)}" ${(key===view||key&&view.startsWith(key+"-")) ? 'aria-current="page"' : ""}>${icon(mark)}${label}</a>`;
   const personnalisation=rubriques[active] ? navLink(["rubriques","Personnaliser "+rubriquesTitres[active],"settings"]) : "";
-  $("#navigation").innerHTML = `<a class="workspace-switch" href="/" title="Changer de dossier">${icon("folder")}<span><small>Dossier ouvert</small><strong>${esc(espace.entreprise)}</strong></span>${icon("switch")}</a>
+  $("#navigation").innerHTML = `<a class="workspace-switch" href="/" title="Changer de dossier">${icon("folder")}<span><small>Dossier ouvert</small><strong>${esc(espace.entreprise)}${espace.enseignement?" · Enseignement":""}</strong></span>${icon("switch")}</a>
     <div class="rail-section"><span class="rail-label">${esc(app.name)}</span><nav aria-label="Rubriques">
       ${app.navigation.map(navLink).join("")}
       ${extras.length?`<span class="rail-label gestion-rail-extras">Mon espace</span>${extras.map(r=>navLink([r.id,r.label,r.icon])).join("")}`:""}
@@ -117,7 +117,7 @@ function home() {
     ${action(icon("plus")+"Nouveau dossier","dossier")}</div>
     <div class="hero-art" aria-hidden="true"><img src="/epure/assets/monogramme-clair.svg" alt=""></div></div>
     <div class="launcher-body"><section><div class="section-head"><h2>Vos dossiers <span class="count">${dossiers.length}</span></h2>${action(icon("settings")+"Préférences","preferences")}</div>
-    <div class="folder-grid">${itemList(dossiers, d => `<a class="folder" href="${href(d)}"><span class="folder-icon">${icon("folder")}</span><span class="folder-name"><strong>${esc(d.nom)}</strong><small>Exercice ${esc(d.exercice)}</small></span>${icon("arrow")}</a>`, "Créez un dossier de travail pour commencer.")}</div></section>
+    <div class="folder-grid">${itemList(dossiers, d => `<a class="folder" href="${href(d)}"><span class="folder-icon">${icon("folder")}</span><span class="folder-name"><strong>${esc(d.nom)}</strong><small>Exercice ${esc(d.exercice)}${d.enseignement?" · Enseignement":""}</small></span>${icon("arrow")}</a>`, "Créez un dossier de travail pour commencer.")}</div></section>
     <section class="launcher-apps"><h2>Module à ouvrir</h2><div class="app-list">${applications.filter(a=>a.status==="available" || a.id===preferred).map(a=>`<a href="#${a.id}" ${preferred===a.id?'aria-current="true"':""}>${moduleIcon(a)}<span>${esc(a.name)}${a.status==="planned"?" · En préparation":""}</span>${preferred===a.id?' <small>Sélectionnée</small>':""}</a>`).join("")}</div></section></div></div>`;
 }
 function preferenceKey() { return `bento:${scope}:${active}`; }
@@ -521,8 +521,13 @@ const extra = () => sel("client","Client",named(espace.clients)) + sel("article"
   field("montant","Montant HT (€)","number",'step="0.01" min="0.01"');
 function form(name, fields, submit, verb="Enregistrer") {
   const dialog = $("#formulaire"), el = $("#action-form"), btn = el.querySelector('button[type="submit"]');
-  $("#titre-form").textContent = name;
-  $("#champs").innerHTML = fields;
+  const titre = $("#titre-form"), champs = $("#champs");
+  titre.textContent = name;
+  champs.innerHTML = fields;
+  $("#actions-form-module").replaceChildren();
+  const classement = !!champs.querySelector(".gedon-form-grille");
+  if (classement) titre.tabIndex = -1;
+  else titre.removeAttribute("tabindex");
   $("#erreur").textContent = "";
   btn.textContent = verb;
   btn.hidden = false;
@@ -542,7 +547,11 @@ function form(name, fields, submit, verb="Enregistrer") {
   };
   formDirty=false;
   dialog.showModal();
-  $("#champs").querySelector("input,select")?.focus();
+  if (classement) {
+    // Ouvrir en haut, sans agrandir le clavier tactile ou masquer le titre.
+    champs.scrollTop = 0;
+    titre.focus({preventScroll:true});
+  } else champs.querySelector("input,select")?.focus();
 }
 function abandonForm() {
   if (saving) return false;
@@ -632,8 +641,10 @@ async function act(name,key) {
   if (name==="apps") return commandPalette(true);
   if (name==="preferences") return form("Préférences",`<label class="check"><input name="sans" type="checkbox" ${local("no-intro",false)?"checked":""}>Passer l’introduction au démarrage</label>`,
     async d=>remember("no-intro",d.sans==="on"));
-  if (name==="dossier") return form("Nouveau dossier",field("nom","Nom de l’entreprise"),async data=>{
-    const d = await request("/api/dossiers",data);
+  if (name==="dossier") return form("Nouveau dossier",field("nom","Nom de l’entreprise")+
+    '<label class="check"><input type="checkbox" name="enseignement">Créer un dossier d’enseignement (données fictives uniquement)</label>'+
+    '<p class="caption">En mode Enseignement, les contrôles de conformité sont allégés et les pièces PDF portent le filigrane « ÉDUCATION ».</p>',async data=>{
+    const d = await request("/api/dossiers",{nom:data.nom,enseignement:data.enseignement==="on"});
     location.href = `/d/${d.id}/#${active}`;
   },"Créer le dossier");
   if (name==="personnaliser") { editing=!editing; show(); return; }

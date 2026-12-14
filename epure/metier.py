@@ -263,7 +263,8 @@ class Services:
                          "statut": native.get("status", ""), "client": native.get("client_name", ""),
                          "devis": links["quote"], "facture": links["invoice"],
                          "facturable": bool(native.get("to_invoice", True)) and native.get("status") != "Annulé"})
-        return {"entreprise": d.company.get("name", ""), "analytique": self.bilan(),
+        return {"entreprise": d.company.get("name", ""), "enseignement":model.education_enabled(d),
+                "analytique": self.bilan(),
                 "pieces": [self.piece(doc) for doc in reversed(d.documents)],
                 "clients": [{"id": p["id"], "nom": p["name"]} for p in d.partners
                             if p.get("kind") == "customer" and int(p.get("active_state", 0)) != 2],

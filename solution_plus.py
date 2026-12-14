@@ -201,7 +201,7 @@ class Server(webapp.GestionPlusServer):
         model.apply_display_settings(previous.settings)
         return previous
 
-    def ajouter(self, name="", source=None):
+    def ajouter(self, name="", source=None, enseignement=False):
         key = uuid4().hex
         if source:
             if not model._read_dossier_header(source):
@@ -212,6 +212,8 @@ class Server(webapp.GestionPlusServer):
         else:
             data = model.Dossier.create_blank(str(self.data / f"{key}.json"),
                                               company={"name": name}, persist=False).data
+            if enseignement is True:
+                data["settings"]["education"]["enabled"] = True
         self.store.nouveau(key,data)
         return key
 
@@ -220,7 +222,8 @@ class Server(webapp.GestionPlusServer):
         for key,data in self.store.tous():
             settings = data["settings"]
             rows.append({"id":key,"nom":settings["company"].get("name") or "Dossier sans nom",
-                         "exercice":settings["exercise_start"][:4]})
+                         "exercice":settings["exercise_start"][:4],
+                         "enseignement":(settings.get("education") or {}).get("enabled") is True})
         return rows
 
 
@@ -353,8 +356,12 @@ class Handler(webapp.WebHandler):
     def registre(self, method):
         with self.server.lock:
             if method == "POST":
-                name = texte(self._read_json(), "nom")
-                key = self.server.ajouter(name)
+                payload = self._read_json()
+                name = texte(payload, "nom")
+                enseignement = payload.get("enseignement",False)
+                if type(enseignement) is not bool:
+                    raise ValueError("Choisissez explicitement le mode de création du dossier.")
+                key = self.server.ajouter(name,enseignement=enseignement)
                 return self._json(201, {"id": key})
             if method == "GET":
                 return self._json(200, self.server.lister())
@@ -614,8 +621,10 @@ class Handler(webapp.WebHandler):
                     if "tva" not in config["rubriques"]:
                         raise ValueError("Activez la TVA dans les paramètres des déclarations.")
                     if config["tva_format"] in ("autre","sans-ca3"):
-                        raise ValueError("Le dossier n’est pas paramétré pour une préparation CA3.")
-                    if config["tva_format"]=="ca3" and config["debits_confirmes_depuis"]:
+                        raise ValueError("Le dossier n’est pas paramétré pour une préparation CA3 ou CA12.")
+                    params["format"] = config["tva_format"]
+                    params["exigibilite"] = config["tva_exigibilite"]
+                    if config["tva_format"] in ("ca3","ca12") and config["tva_exigibilite"]=="debits" and config["debits_confirmes_depuis"]:
                         params["debits_confirmes_depuis"]=config["debits_confirmes_depuis"]
                     else:
                         params.pop("debits_confirmes_depuis",None)
