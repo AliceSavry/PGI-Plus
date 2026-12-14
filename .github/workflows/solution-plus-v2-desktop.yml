@@ -100,17 +100,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: solution-plus-v2-linux-wsl-web-android
-          path: dist-local
-      - uses: actions/download-artifact@v4
-        with:
-          name: solution-plus-v2-macos
-          path: dist-mac
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: solution-plus-v2-linux-wsl-web-android
+          path: ${{ runner.temp }}/dist-local
+      - uses: actions/download-artifact@v4
+        with:
+          name: solution-plus-v2-macos
+          path: ${{ runner.temp }}/dist-mac
       - name: Vérifier puis publier les cinq paquets et leurs empreintes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,12 +126,14 @@ jobs:
             echo "La version $tag existe déjà. Aucun fichier ne sera remplacé automatiquement."
             exit 0
           fi
-          (cd dist-local && sha256sum -c SHA256SUMS)
-          (cd dist-mac && sha256sum -c SHA256SUMS)
-          cat dist-local/SHA256SUMS dist-mac/SHA256SUMS > SHA256SUMS
-          cp dist-mac/Solution-Plus-V2-macOS.dmg dist-local/
-          mv SHA256SUMS dist-local/SHA256SUMS
-          cd dist-local
+          local_packs="$RUNNER_TEMP/dist-local"
+          mac_packs="$RUNNER_TEMP/dist-mac"
+          (cd "$local_packs" && sha256sum -c SHA256SUMS)
+          (cd "$mac_packs" && sha256sum -c SHA256SUMS)
+          cat "$local_packs/SHA256SUMS" "$mac_packs/SHA256SUMS" > "$RUNNER_TEMP/SHA256SUMS-combined"
+          cp "$mac_packs/Solution-Plus-V2-macOS.dmg" "$local_packs/"
+          mv "$RUNNER_TEMP/SHA256SUMS-combined" "$local_packs/SHA256SUMS"
+          cd "$local_packs"
           sha256sum -c SHA256SUMS
           gh release create "$tag" \
             Solution-Plus-V2-macOS.dmg Solution-Plus-V2-Linux-Chromebook.tar.gz \
