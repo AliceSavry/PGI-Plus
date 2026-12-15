@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Vérifier les parcours sur dossiers fictifs
-        run: PYTHONPATH=tests python3 -m unittest -v test_numerotation_journaux test_mode_enseignement test_tva_preparation test_tva_profils test_tva_plan_standard test_tva_listes test_packaging_windows_wsl
+        run: PYTHONPATH=tests python3 -m unittest -v test_numerotation_journaux test_mode_enseignement test_tva_preparation test_tva_profils test_tva_plan_standard test_tva_listes test_tva_declaration test_packaging_windows_wsl
       - name: Vérifier et intégrer les ressources officielles
         run: python3 scripts/installer-ressources.py
       - name: Construire Linux, WSL2 et le lecteur web local
@@ -138,5 +138,5 @@ jobs:
           gh release create "$tag" \
             Solution-Plus-V2-macOS.dmg Solution-Plus-V2-Linux-Chromebook.tar.gz \
             Solution-Plus-V2-Windows-WSL2.zip Solution-Plus-V2-Android.apk Solution-Plus-V2-Lecteur-web.zip SHA256SUMS \
-            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V$version · TVA par taux et navigation des comptes" \
+            --target "$GITHUB_SHA" --latest=false --title "Solution Plus V$version" \
             --notes-file "$notes"

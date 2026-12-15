@@ -617,18 +617,8 @@ class Handler(webapp.WebHandler):
                         raise ValueError("Activez la rubrique URSSAF du dirigeant.")
                     return self._json(200,MicroUrssaf(self.server.store,key,service).load(params.get("mois")))
                 if operation=="preparer-tva":
-                    config=declarations_compta.configuration(service.dossier)
-                    if "tva" not in config["rubriques"]:
-                        raise ValueError("Activez la TVA dans les paramètres des déclarations.")
-                    if config["tva_format"] in ("autre","sans-ca3"):
-                        raise ValueError("Le dossier n’est pas paramétré pour une préparation CA3 ou CA12.")
-                    params["format"] = config["tva_format"]
-                    params["exigibilite"] = config["tva_exigibilite"]
-                    if config["tva_format"] in ("ca3","ca12") and config["tva_exigibilite"]=="debits" and config["debits_confirmes_depuis"]:
-                        params["debits_confirmes_depuis"]=config["debits_confirmes_depuis"]
-                    else:
-                        params.pop("debits_confirmes_depuis",None)
-                    return self._json(200,TvaDeclaration(self.server.store,key,service).lire(params))
+                    preparation=declarations_compta.parametres_tva(service.dossier,params)
+                    return self._json(200,TvaDeclaration(self.server.store,key,service).lire(preparation))
                 if operation=="a-nouveaux":
                     return self._json(200,compta.a_nouveaux(params.get("exercice")))
                 if operation=="etats-financiers":
@@ -637,6 +627,12 @@ class Handler(webapp.WebHandler):
                     return self._json(200,compta.revision_comptable())
                 return self._json(200,compta.lire_etat(operation,params))
             if method == "POST":
+                if operation=="controler-tva-achat":
+                    payload=self._read_json(max_body=4096)
+                    preparation=declarations_compta.parametres_tva(service.dossier,payload)
+                    if preparation["format"] not in ("ca3","ca12"):
+                        raise ValueError("Confirmez d’abord le format de la déclaration.")
+                    return self._json(200,TvaDeclaration(self.server.store,key,service).controler_achat(preparation,payload))
                 if operation in ("apercu-csv","importer-csv"):
                     return self._json(200,import_csv_compta.operation(compta,operation,
                         self._read_json(max_body=import_csv_compta.MAX_REQUETE)))

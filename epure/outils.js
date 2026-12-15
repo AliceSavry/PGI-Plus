@@ -64,7 +64,8 @@ export function outils({esc, euro, date, title, action, table, field, sel, form,
       const numeroPiece=entry?.numero_piece_achat
         ? `<p><strong>N° de pièce achat : ${esc(entry.numero_piece_achat)}</strong></p>` : "";
       if(direct) {
-        const retour={"grand-livre":"Retour au grand livre","grand-livre-auxiliaire":"Retour au grand livre auxiliaire"};
+        const retour={"grand-livre":"Retour au grand livre","grand-livre-auxiliaire":"Retour au grand livre auxiliaire",
+          "declarations-tva":"Retour à la préparation de TVA"};
         const back='<a class="button" href="#compta/'+(Object.hasOwn(retour,focus?.[2])?focus[2]:"journaux")+'">'+
           (Object.hasOwn(retour,focus?.[2])?retour[focus[2]]:"Retour aux journaux")+'</a>';
 

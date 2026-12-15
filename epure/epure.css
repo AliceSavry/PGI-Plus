@@ -94,6 +94,10 @@ input,select{width:100%;min-height:40px;border:1px solid #9faea3;border-radius:8
 label{display:grid;gap:4px;font-weight:600}
 input[type="checkbox"]{width:auto;min-height:auto;accent-color:var(--dark)}
 .check{display:flex;align-items:center;gap:8px;font-weight:500}
+.tva-revue-ligne{padding:.75rem 0;border-bottom:1px solid var(--line)}
+.tva-revue-ligne .check{align-items:flex-start}
+.tva-revue-ligne .caption{display:block}
+.tva-revue-ligne>a,.tva-revue-ligne>span{display:inline-block;margin-left:1.55rem;font-size:.9em}
 #champs{display:grid;gap:12px}
 #erreur{color:var(--danger);min-height:24px;margin:6px 0}
 #intro{position:fixed;inset:0;z-index:20;background:radial-gradient(circle,#365649,#152d25 67%);display:flex;flex-direction:column;align-items:center;justify-content:center;color:white;gap:10px;overflow:hidden}

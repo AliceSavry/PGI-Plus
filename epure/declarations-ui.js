@@ -7,9 +7,11 @@ const sources={
   espace:"https://www.impots.gouv.fr/professionnel"
 };
 const views=["declarations","declarations-controle-ca","declarations-parametres","declarations-urssaf","declarations-tva","declarations-is","declarations-vehicules"];
-export function declarationsUI({esc,euro,date,title,action,link,table,form,notify,opts,input,cell,money,refresh,cotisations,api,configuration}) {
+export function declarationsUI({esc,euro,date,title,action,link,table,form,notify,opts,input,cell,money,refresh,cotisations,api,configuration,ouvrirBalance}) {
   let period={}, revueTva={}, hypotheseTva=null, encaissementsTva={};
   const valeurTva = v=>v==null ? "—":euro(v);
+  const lienJournal = (t,id,label,ligne="")=>link(esc(label),
+    "#compta/journaux-piece-"+encodeURIComponent(JSON.stringify(["epure-"+t.dossier_id,id,"declarations-tva",ligne])));
   const ligneTva = (metadonnees, code, label)=>metadonnees?.net[code] ? metadonnees.net[code]+" · "+label : label;
   const numeroTva = (value,label)=>{
     if(value===undefined||value==="")return null;
@@ -18,7 +20,7 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
     const [entier,decimales=""]=normalized.split(".");
     return Number(entier)*100+Number(decimales.padEnd(2,"0"));
   };
-  const CLE_TVA = t=>JSON.stringify([t.dossier_id,t.format,t.debut,t.fin]);
+  const CLE_TVA = t=>JSON.stringify([t.dossier_id,t.format,t.exigibilite,t.debut,t.fin,t.revision_livre]);
   const MANUELS_TVA = [
     ["livraisons","Livraisons de biens intracommunautaires exonérées · base HT"],
     ["services_ventes","Prestations B2B rendues non imposables en France · base HT"],
@@ -68,6 +70,42 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
       ${cell(e.label)}${cell(e.period)}${cell(date(e.date))}${cell(e.done?"Dépôt noté":"À préparer / déposer")}
       ${cell(e.preuve||"—")}<td>${action("Modifier","cp-decl-echeance",e.id)}</td></tr>`),"Aucune échéance renseignée.");
   }
+  function balance(t) {
+    const b=t.controle_balance;
+    if(!b.filtres.length)return '<p class="caption">Aucun exercice de la balance générale ne couvre cette période.</p>';
+    return `<h3>Contrôle avec la balance</h3>
+      <p class="caption">Mouvements validés sur la même période, hors solde antérieur. L’écart compare la TVA comptabilisée à la TVA retenue dans cette préparation.</p>
+      ${t.exigibilite==="encaissements"?'<p class="caption">La TVA facturée et la TVA encaissée peuvent relever de périodes différentes.</p>':""}
+      ${table(["Compte","Rubrique","Balance nette","TVA retenue","Écart"],b.rapprochements.map(l=>`<tr>
+        ${cell(l.compte)}${cell(l.libelle)}${money(l.balance)}${money(l.preparation)}${money(l.ecart)}</tr>`),"Aucun compte de TVA.")}
+      <details><summary>Détail des comptes de TVA, ventes, clients et trésorerie</summary>
+      ${table(["Compte","Libellé","Débit","Crédit","Variation nette (D − C)"],b.lignes.map(l=>`<tr>
+        ${cell(l.compte)}${cell(l.libelle)}${money(l.debit)}${money(l.credit)}${money(l.debit-l.credit)}</tr>`),"Aucun mouvement sur ces comptes.")}</details>
+      <div class="row-actions">${b.filtres.map((scope,i)=>action(b.filtres.length===1?"Ouvrir la balance générale":"Ouvrir la balance "+scope.exercice,"cp-decl-balance",i)).join("")}</div>`;
+  }
+  function recettes(t) {
+    const parJournal=new Map();
+    for(const l of t.encaissements) {
+      const cumuls=parJournal.get(l.journal)||[0,0,0];
+      cumuls[0]+=l.montant_centimes;
+      cumuls[1]+=l.retenu_centimes;
+      cumuls[2]+=l.reste_centimes;
+      parJournal.set(l.journal,cumuls);
+    }
+    return `<h3>Encaissements clients validés</h3>
+      <p class="caption">Les règlements de banque ou de caisse alimentent la TVA des prestations quand ils sont affectés à une facture de vente validée. Les encaissements partiels sont pris à leur date de règlement.</p>
+      ${table(["Journal","Reçu TTC","Retenu TTC","Hors calcul automatique"],[...parJournal].map(([journal,totaux])=>`<tr>
+        ${cell({BQ:"Banque (BQ)",CA:"Caisse (CA)"}[journal]||journal)}${totaux.map(money).join("")}</tr>`),
+        "Aucun encaissement client validé sur la période.")}
+      ${t.encaissements.length?`<details><summary>Détail des règlements (${t.encaissements.length})</summary>
+      ${table(["Date","Journal / référence","Reçu TTC","Retenu TTC","Affectation et état"],t.encaissements.map(l=>`<tr>
+        ${cell(date(l.date))}<td>${lienJournal(t,l.id,[l.journal,l.numero,l.reference].filter(Boolean).join(" · "))}</td>
+        ${money(l.montant_centimes)}${money(l.retenu_centimes)}
+        <td>${l.motif?'<div>'+esc(l.motif)+'</div>':""}${l.details.map(d=>
+          '<div>'+esc(d.piece+" · "+euro(d.montant_centimes)+" · "+d.motif)+'</div>').join("")}
+          ${!l.motif&&l.details.reduce((a,d)=>a+d.montant_centimes,0)<l.montant_centimes?"Part du règlement à affecter.":""}</td></tr>`),"")}</details>`:""}
+      ${t.encaissements.some(l=>l.reste_centimes)?link("Ouvrir le lettrage client","#compta/lettrage"):""}`;
+  }
   function tva(r) {
     const t=r.tva, m=t?.modele;
     const head=title("Préparation TVA","Feuille de travail non déposée. Aucun dépôt, aucun paiement.",
@@ -87,25 +125,33 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
       parTauxEnc.set(x.taux,{base:row.base+x.base,tva:row.tva+x.tva});
     }
     const cases= (m?.intra||{});
-    const mouvements=t.mouvements_4456;
     const enAttente=new Set(revueTva[cle]||[]);
     const casInterieur=t.format==="ca3"?"A1 · ":"";
     const caVentile=ventilations.flatMap(x=>x.groupes).reduce((a,r)=>a+r.base,0);
     const caConnu=t.base_ventes_classees_centimes+caVentile;
+    const lignesFiscales=t.lignes.filter(l=>l.ligne_id);
+    const retenues=lignesFiscales.filter(l=>["retenu","confirme"].includes(l.statut));
+    const controleAchats=t.lignes.filter(l=>l.controle_achat);
+    const attente=lignesFiscales.filter(l=>l.statut==="a-verifier").length;
     return head+nav(r)+`<div class="stack">
       ${r.config.tva_format==="indetermine"?'<p class="plan-warning">Formulaire à confirmer dans les paramètres ; aucun numéro de case n’est proposé.</p>':""}
       <div class="card row-actions">${action("Choisir la période…","cp-decl-periode")}
-        ${action("Configurer la TVA","cp-decl-config")}
+        ${action("Choisir l’exigibilité…","cp-decl-exigibilite")}
+        ${action("Configurer le formulaire…","cp-decl-config")}
         ${action("Ajouter une échéance","cp-decl-echeance")}</div>
       <section class="card gestion-card compta-etat" data-compta-etat="tva-prepa">
         <div class="card-head"><h2>${esc(m?.nom||"Formulaire à confirmer")} · non déposée</h2>${action("Imprimer la préparation","cp-imprimer-etat","tva-prepa")}</div>
         <p>Du ${esc(date(t.debut))} au ${esc(date(t.fin))} · ${esc(t.libelle_statut)}.</p>
-        <p><strong>Prestations :</strong> ${esc(r.exigibilites_tva[t.exigibilite]||"À confirmer")}
-        ${r.config.debits_confirmes_depuis?" · depuis "+esc(date(r.config.debits_confirmes_depuis)):""}.</p>
+        <p><strong>${t.nombre_ecritures_validees} écritures validées sur la période</strong>
+          · ${retenues.length} lignes fiscales retenues · ${attente} à vérifier.</p>
+        <p><strong>TVA des prestations</strong> · ${esc(r.exigibilites_tva[t.exigibilite]||"À confirmer")}
+        ${t.exigibilite==="debits"&&r.config.debits_confirmes_depuis?" · depuis "+esc(date(r.config.debits_confirmes_depuis)):""}
+        ${t.exigibilite==="encaissements"&&r.config.encaissements_depuis?" · depuis "+esc(date(r.config.encaissements_depuis)):""}.</p>
         <p class="plan-warning">Sous-totaux partiels et simulation de travail : ne pas reporter tels quels sur le formulaire. Les opérations ou encaissements non justifiés sont exclus. Aucune déclaration n’est marquée prête au dépôt.</p>
         <p class="caption">Repères du formulaire ${esc(m?.millesime||"non sélectionné")}. Vérifier le formulaire de la période ; une absence de données ne vaut pas déclaration à néant.</p>
         ${t.alertes.map(x=>`<p class="plan-warning">${esc(x)}</p>`).join("")}
         ${t.format==="ca12"?`<p class="caption">${link("Transition du régime simplifié en 2027",t.transition)}</p>`:""}
+        ${balance(t)}
 
         <h3>${t.format==="ca3"?"A · Montant des opérations réalisées":"I · TVA brute"}</h3>
         <p class="caption">La ventilation utilise le taux et la base de la pièce et de l’écriture appariées. Un profil de compte n’établit ni l’exigibilité ni le droit à déduction.</p>
@@ -116,7 +162,8 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
             cell(c.compte)+cell(c.libelle)+cell(c.mouvement?"Oui":"—")+"</tr>"),"")}</details>`:""}
         ${table(["Rubrique / référence","Montant HT rapproché","Taux","TVA rapprochée"],t.ventes_par_taux.map(l=>`<tr>
           ${cell(l.case||"—")}${cell(valeurTva(l.base_centimes))}${cell(l.taux_centiemes/100+" %")}${cell(valeurTva(l.tva_centimes))}</tr>`),"Aucun taux calculable.")}
-        <p><strong>${esc(casInterieur+"Total HT des ventes taxables rapprochées :")}</strong> ${euro(t.base_ventes_classees_centimes)}.
+        <p><strong>${esc(casInterieur+"Total HT des ventes taxables rapprochées :")}</strong>
+        ${valeurTva(retenues.some(l=>l.nature==="collectee")?t.base_ventes_classees_centimes:null)}.
         Ce sous-total ne comprend pas les autres opérations imposables et ne leur sert pas de substitut.</p>
         ${caVentile?'<p><strong>Sous-total HT des ventes taxables avec les encaissements ventilés :</strong> '+euro(caConnu)+'.</p>':""}
         ${t.ventes_a_rapprocher.length?`<details><summary>Factures de vente validées à rapprocher du journal (${t.ventes_a_rapprocher.length})</summary>
@@ -124,16 +171,18 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
             ${cell(date(l.date))}${cell(l.reference)}${cell(valeurTva(l.base_facture_centimes))}${cell(valeurTva(l.tva_facture_centimes))}</tr>`),"")}</details>`:""}
 
         ${t.exigibilite==="encaissements"?`
-        <h3>Prestations sur encaissements · ventilation manuelle des règlements rapprochés</h3>
+        ${recettes(t)}
+        ${t.encaissements_a_ventiler.length?`
+        <h4>Règlements à ventiler par taux ou par nature</h4>
         <p>Ne renseignez que les bases imposables à l’encaissement et non déjà déclarées. Ne pas répartir au prorata sans justificatif. Tout règlement ou versement non rapproché reste à traiter séparément.</p>
         ${table(["Date","Règlement journalisé","Facture","Somme affectée TTC","Contrôle"],t.encaissements_a_ventiler.map(l=>`<tr>
           ${cell(date(l.date))}${cell(l.reglement)}${cell(l.piece)}${money(l.montant_centimes)}
           <td>${encaissementsTva[cle]?.[l.id]?"Ventilation simulée · ":""}${action("Ventiler…","cp-decl-tva-encaissement",l.id)}</td></tr>`),
-          "Aucun règlement d’une prestation ou facture mixte rapproché avec une écriture bancaire exploitable. Aucun montant automatique n’est retenu.")}
+          "Aucun règlement à ventiler.")}
         ${ventilations.length?table(["Taux","Base HT ventilée en simulation","TVA simulée"],[...parTauxEnc]
           .sort((a,b)=>a[0]-b[0]).map(([taux,v])=>`<tr>${cell(taux/100+" %")}${money(v.base)}${money(v.tva)}</tr>`),""):""}
         ${ventilations.map(l=>`<p class="caption">${esc(l.reglement+" · "+l.piece+" · "+l.preuve)}
-          ${action("Retirer de la simulation","cp-decl-tva-encaissement-retirer",l.id)}</p>`).join("")}`:""}
+          ${action("Retirer de la simulation","cp-decl-tva-encaissement-retirer",l.id)}</p>`).join("")}`:""}`:""}
 
         <h3>Opérations intracommunautaires · à rapprocher séparément</h3>
         ${table(["Repère","Nature","Montant saisi"],MANUELS_TVA.slice(0,6).map(([k,label])=>`<tr>
@@ -144,14 +193,18 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
         Pour la CA3, « dont acquisitions » ne doit pas être ajouté une seconde fois à la TVA brute officielle.</p>
 
         <h3>${t.format==="ca12"?"II · TVA déductible":"B · Décompte de la TVA · TVA déductible"}</h3>
-        ${table(["Compte","Débits sur la période","Crédits sur la période","Variation"],mouvements.map(l=>`<tr>
-          ${cell(l.compte)}${money(l.debit_centimes)}${money(l.credit_centimes)}${money(l.variation_centimes)}</tr>`),
-          "Aucun mouvement 4456 retrouvé sur la période.")}
-        <p class="caption">Mouvements validés sur la période, y compris les opérations diverses, pour le rapprochement uniquement. Le calcul déductible ci-dessous exclut les écritures sans facture identifiable et sans preuve d’exigibilité.</p>
         ${table(["Repère","TVA rapprochée (avant contrôles utilisateur)"],[
-          ["immobilisations","Immobilisations",t.tva_immobilisations_classee_centimes],
-          ["autres_biens_services","Autres biens et services",t.tva_autres_biens_services_classee_centimes]
-        ].map(([k,label,v])=>`<tr>${cell(ligneTva(m,k,label))}${money(v)}</tr>`),"Aucun montant automatique.")}
+          ["immobilisations","Immobilisations",t.tva_immobilisations_classee_centimes,"44562"],
+          ["autres_biens_services","Autres biens et services",t.tva_autres_biens_services_classee_centimes,"44566"]
+        ].map(([k,label,v,prefix])=>`<tr>${cell(ligneTva(m,k,label))}
+          ${cell(valeurTva(retenues.some(l=>l.nature==="deductible"&&l.compte.startsWith(prefix))?v:null))}</tr>`),"Aucune ligne retenue.")}
+        ${controleAchats.length?`
+        <h4>Déductions à contrôler sur justificatif</h4>
+        <p>Confirmez la réception de la facture, l’exigibilité chez le fournisseur et le montant déductible. Le contrôle est enregistré dans la préparation du dossier et reprend la ligne à la date confirmée.</p>
+        ${table(["Date comptable","Pièce","Compte","TVA","Déduction","Action"],controleAchats.map(l=>`<tr>
+          ${cell(date(l.date))}${cell(l.reference||l.numero)}${cell(l.compte)}${money(l.montant_centimes)}
+          ${cell(l.confirmation_achat?[date(l.confirmation_achat.date),l.confirmation_achat.preuve].join(" · "):"À vérifier")}
+          <td>${action(l.confirmation_achat?"Modifier le contrôle…":"Contrôler la déduction…","cp-decl-tva-achat",l.ligne_id)}</td></tr>`),"")}`:""}
         <h4>Achats de services et pièces mixtes · exigibilité à contrôler</h4>
         <p>Ces lignes ne sont pas incluses automatiquement. Pour les prestations d’un fournisseur à l’encaissement, attendre l’exigibilité et un justificatif permettant la déduction. Si le fournisseur applique les débits, une facture impayée peut déjà ouvrir un droit à déduction : vérifier la mention et le justificatif.</p>
         ${t.achats_service_a_verifier.length?action("Cocher les services non réglés…","cp-decl-tva-revue"):""}
@@ -166,11 +219,11 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
         ${m?action("Renseigner les reports et taxes vérifiés…","cp-decl-tva-simulation"):""}
         <h3>${t.format==="ca12"?"III · TVA nette et décompte final":"TVA due ou crédit de TVA"}</h3>
         ${table(["Repère","Sous-total rapproché","Simulation avec saisie manuelle"],[
-          ["brute","TVA brute",t.totaux.collectee_centimes,simulation?.brute],
+          ["brute","TVA brute",retenues.some(l=>l.nature==="collectee")?t.totaux.collectee_centimes:null,simulation?.brute],
           ["credit_precedent","Crédit antérieur",null,h?.montants.credit_precedent],
-          ["deductible","TVA déductible",t.totaux.deductible_centimes,simulation?.ded],
-          ["due","TVA due",Math.max(0,t.totaux.solde_centimes),simulation?.due],
-          ["credit","Crédit de TVA",Math.max(0,-t.totaux.solde_centimes),simulation?.credit],
+          ["deductible","TVA déductible",retenues.some(l=>l.nature==="deductible")?t.totaux.deductible_centimes:null,simulation?.ded],
+          ["due","TVA due",retenues.length?Math.max(0,t.totaux.solde_centimes):null,simulation?.due],
+          ["credit","Crédit de TVA",retenues.length?Math.max(0,-t.totaux.solde_centimes):null,simulation?.credit],
           ...(t.format==="ca12"?[["acomptes","Acomptes payés ou restant dus",null,h?.montants.acomptes],["solde","Solde dû avant décompte final",null,simulation?.net],
              ["excedent","Excédent de versement",null,simulation?.excedent],
              ["excedentaire","Solde excédentaire",null,simulation?.excedentaire]]:[]),
@@ -181,7 +234,8 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
         ${h||ventilations.length||enAttente.size?'<p class="caption">Saisies et coches de contrôle non enregistrées : imprimer cette feuille avant de quitter.</p>':""}
         <h3>Écritures et contrôles</h3>
         ${table(["Date","Journal","N° / Référence","Compte","Taux","Base HT","TVA","Contrôle"],t.lignes.map(l=>`<tr>
-          ${cell(date(l.date))}${cell(l.journal)}${cell([l.numero,l.reference].filter(Boolean).join(" · "))}
+          ${cell(date(l.date))}${cell(l.journal)}<td>${lienJournal(t,l.ecriture_id,[l.numero,l.reference].filter(Boolean).join(" · "),
+            l.origine==="encaissement"?"":l.ligne_id)}</td>
           ${cell(l.compte)}${cell(l.taux_centiemes?l.taux_centiemes/100+" %":"—")}${cell(valeurTva(l.base_centimes))}
           ${l.montant_centimes==null?cell("—"):money(l.montant_centimes)}${cell(l.motif||l.statut)}</tr>`),
           "Aucune ligne à afficher. Vérifiez la couverture du journal et de la période.")}
@@ -225,20 +279,36 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
       nav(r)+`<section class="card gestion-card"><p>${esc(detail)}</p>
       ${action("Ajouter une échéance","cp-decl-echeance")}${calendrier(r,kind)}</section>`;
   }
+  function champsExigibilite(r) {
+    return opts("tva_exigibilite","TVA des prestations de services",Object.entries(r.exigibilites_tva),r.config.tva_exigibilite)+
+      input("debits_confirmes_depuis","Début de l’option sur les débits",r.config.debits_confirmes_depuis,"date")+
+      input("encaissements_depuis","Retour aux encaissements après une option (facultatif)",r.config.encaissements_depuis,"date")+
+      '<p class="caption">En cas de retour aux encaissements, renseignez les deux dates d’effet pour conserver l’ancienne période sur les débits. Laissez les dates vides quand les encaissements s’appliquent à tout l’historique.</p>';
+  }
   function act(name,key,view,r) {
     if(!r) return;
     if(view==="declarations-urssaf"&&name.startsWith("cp-decl-micro-")) return micro.act(name,r.micro);
     if(view==="declarations-urssaf"&&name.startsWith("cp-suivi-")) return cotisations.act(name,key,"cotisations",r.suivi);
+    if(name==="cp-decl-balance"&&r.tva){
+      const scope=r.tva.controle_balance.filtres[Number(key)];
+      if(scope)return ouvrirBalance(scope);
+    }
+    if(name==="cp-decl-exigibilite") return form("Exigibilité de la TVA",
+      champsExigibilite(r)+
+      '<p class="caption">Sur les débits, les prestations éligibles remontent du journal des ventes. Sur les encaissements, la TVA des prestations remonte des règlements clients validés en banque ou en caisse.</p>',
+      async f=>{
+        const out=await configuration("declarations-compta",{...r.config,...f,revision:r.revision});
+        await refresh(out.message);
+      });
     if(name==="cp-decl-config") return form("Paramètres des déclarations",
       Object.entries(r.rubriques).map(([k,label])=>`<label class="check">
         <input type="checkbox" name="${k}" ${r.config.rubriques.includes(k)?"checked":""}>${esc(label)}</label>`).join("")+
       opts("tva_format","Format de préparation TVA",Object.entries(r.formats),r.config.tva_format)+
-      opts("tva_exigibilite","Exigibilité de la TVA sur les prestations",Object.entries(r.exigibilites_tva),r.config.tva_exigibilite)+
-      input("debits_confirmes_depuis","Date d’effet de l’option (si débits)",r.config.debits_confirmes_depuis,"date")+
-      '<p class="caption">Activer une rubrique ne confirme pas ton assujettissement. Pour les prestations concernées, renseigne la date d’option uniquement si elle est réellement confirmée.</p>',async f=>{
+      champsExigibilite(r),async f=>{
         const out=await configuration("declarations-compta",{revision:r.revision,
           rubriques:Object.keys(r.rubriques).filter(k=>f[k]==="on"),
-          tva_format:f.tva_format,tva_exigibilite:f.tva_exigibilite,debits_confirmes_depuis:f.debits_confirmes_depuis});
+          tva_format:f.tva_format,tva_exigibilite:f.tva_exigibilite,debits_confirmes_depuis:f.debits_confirmes_depuis,
+          encaissements_depuis:f.encaissements_depuis});
         await refresh(out.message);
       });
     if(name==="cp-decl-periode")return form("Période de préparation TVA",
@@ -247,14 +317,51 @@ export function declarationsUI({esc,euro,date,title,action,link,table,form,notif
         if(f.fin<f.debut) throw Error("La fin de période doit suivre le début.");
         period=f;revueTva={};hypotheseTva=null;encaissementsTva={};await refresh("Préparation TVA actualisée.");
       },"Préparer");
+    if(name==="cp-decl-tva-achat"&&r.tva) {
+      const t=r.tva;
+      const ligne=t.lignes.find(l=>l.ligne_id===key&&l.controle_achat);
+      if(!ligne)return;
+      const controle=ligne.confirmation_achat;
+      const scope={debut:t.debut,fin:t.fin,ligne_id:key,revision:t.revision_controles,empreinte:ligne.controle_achat.empreinte};
+      return form("Contrôler la déduction",
+        `<p>${esc(ligne.reference||ligne.numero)} · ${euro(ligne.montant_centimes)} de TVA comptabilisée.
+          ${ligne.controle_achat.reception?"Facture reçue le "+esc(date(ligne.controle_achat.reception))+".":""}</p>
+          <p>Reprenez une ligne entière et sa date de déduction vérifiée. Une facture de services peut exiger un contrôle du paiement ou de l’option sur les débits du fournisseur. Une déduction partielle reste à traiter séparément.</p>`+
+        input("date","Date de déduction vérifiée",controle?.date||"","date")+
+        input("preuve","Référence du justificatif",controle?.preuve||"","text",'maxlength="180"')+
+        '<label class="check"><input name="confirm" type="checkbox">J’ai le justificatif et je confirme que toute cette ligne est déductible à la date saisie, sans déclaration antérieure.</label>'+
+        (controle?'<label class="check"><input name="retirer" type="checkbox">Retirer ce contrôle de la préparation</label>':""),
+        async f=>{
+          const out=await api("controler-tva-achat",{...scope,date:f.date,preuve:f.preuve,
+            confirme:f.confirm==="on",retirer:f.retirer==="on"});
+          await refresh(out.message);
+        },"Enregistrer le contrôle");
+    }
     if(name==="cp-decl-tva-revue"&&r.tva) {
       const t=r.tva, cle=CLE_TVA(t), lignes=t.achats_service_a_verifier;
-      return form("Services non réglés à reporter",
-        '<p>Cette vérification ne déduit aucune TVA et ne modifie aucune écriture. Cochez uniquement après contrôle du fournisseur, de la facture et du règlement. Ces coches ne sont pas conservées en quittant la préparation.</p>'+
-        lignes.map((l,i)=>`<label class="check"><input type="checkbox" name="ligne_${i}" ${(revueTva[cle]||[]).includes(l.ligne_id)?"checked":""}>
-          ${esc([date(l.date),l.reference,l.compte,euro(l.montant_centimes)].join(" · "))}</label>`).join(""),
-        async f=>{revueTva={[cle]:lignes.filter((_,i)=>f["ligne_"+i]==="on").map(l=>l.ligne_id)};await refresh("Contrôle des services actualisé.");},
+      const garder=f=>{revueTva={[cle]:lignes.filter((_,i)=>f["ligne_"+i]==="on").map(l=>l.ligne_id)};};
+      form("Services non réglés à reporter",
+        '<p>Cochez les lignes après avoir vérifié la facture et le règlement. Les coches sont conservées pendant la session.</p>'+
+        lignes.map((l,i)=>`<div class="tva-revue-ligne">
+          <label class="check"><input type="checkbox" name="ligne_${i}" ${(revueTva[cle]||[]).includes(l.ligne_id)?"checked":""}>
+            <span><strong>${esc(l.libelle||l.piece||l.numero)}</strong>
+              <small class="caption">${esc([date(l.date),l.reference,l.compte,euro(l.montant_centimes)].join(" · "))}</small></span>
+          </label>
+          ${l.fournisseur?`<a class="tva-fiche-fournisseur" href="#gestion/tiers-${encodeURIComponent(l.fournisseur.id)}">${esc(l.fournisseur.nom)}</a>`:
+            '<span class="caption">Fiche fournisseur indisponible</span>'}
+        </div>`).join(""),
+        async f=>{garder(f);await refresh("Contrôle des services actualisé.");},
         "Afficher le contrôle");
+      const dialog=document.querySelector("#formulaire");
+      const saisie=dialog.querySelector("form");
+      for(const lien of saisie.querySelectorAll(".tva-fiche-fournisseur")){
+        lien.addEventListener("click",event=>{
+          if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+          garder(Object.fromEntries(new FormData(saisie)));
+          dialog.close();
+        });
+      }
+      return;
     }
     if(name==="cp-decl-tva-encaissement-retirer"&&r.tva) {
       const cle=CLE_TVA(r.tva);

@@ -36,7 +36,11 @@ export function extensionsCompta(ui) {
   const suivis=suivisCompta({esc,euro,date,title,action,link,table,form,notify,opts,input,cell,money,refresh,
     api:(path,body)=>call(route(path),body)});
   const declarations=declarationsUI({esc,euro,date,title,action,link,table,form,notify,opts,input,cell,money,refresh,
-    cotisations:suivis,api:(path,body)=>call(route(path),body),configuration:(path,body)=>call("dossier/"+path,body)});
+    cotisations:suivis,api:(path,body)=>call(route(path),body),configuration:(path,body)=>call("dossier/"+path,body),
+    ouvrirBalance:scope=>{
+      queries.set("balance-comptable",scope);
+      location.hash="compta/balance-comptable";
+    }});
   async function load(view) {
     if(declarations.views.includes(view)) return {declarations:await declarations.load(view)};
     if(suivis.views.includes(view)) return {suivi:await suivis.load(view)};
